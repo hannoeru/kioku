@@ -11,7 +11,8 @@
     "lint:fix": "eslint . --fix",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
-    "check": "pnpm lint && pnpm typecheck && pnpm test"
+    "check": "pnpm lint && pnpm typecheck && pnpm test",
+    "probe:vectorize": "pnpm --filter @kioku/vectorize-probe probe"
   },
   "devDependencies": {
     "@antfu/eslint-config": "10.0.0",

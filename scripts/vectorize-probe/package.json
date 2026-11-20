@@ -1,0 +1,16 @@
+{
+  "name": "@kioku/vectorize-probe",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "probe": "node src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "4.6.6"
+  },
+  "devDependencies": {
+    "vitest": "5.1.1"
+  }
+}

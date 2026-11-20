@@ -12,6 +12,7 @@ packages:
   - worker
   - dashboard
   - cli
+  - scripts/vectorize-probe
 
 allowBuilds:
   esbuild: true
