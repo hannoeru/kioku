@@ -1,0 +1,32 @@
+import { describe, expect, it } from 'vitest'
+import { reciprocalRankFusion } from '../src/search/fuse'
+import { codePointLength, escapeLike, splitTerms, toMatchExpression } from '../src/search/query'
+
+describe('query building', () => {
+  it('counts code points, not UTF-16 units', () => {
+    expect(codePointLength('東京')).toBe(2)
+    expect(codePointLength('𠮷野')).toBe(2)
+    expect('𠮷野'.length).toBe(3)
+  })
+
+  it('quotes every term as an FTS5 string and joins with OR', () => {
+    expect(toMatchExpression(splitTerms('a"b  NEAR(x y) -c title:d *'))).toBe(
+      '"a""b" OR "NEAR(x" OR "y)" OR "-c" OR "title:d" OR "*"',
+    )
+  })
+
+  it('escapes LIKE wildcards and the escape character', () => {
+    expect(escapeLike('100%_\\x')).toBe('100\\%\\_\\\\x')
+  })
+})
+
+describe('reciprocal rank fusion', () => {
+  it('sums 1 / (k + rank) over every list', () => {
+    const scores = reciprocalRankFusion([
+      ['a', 'b'],
+      ['b'],
+    ], 60)
+    expect(scores.get('a')).toBeCloseTo(1 / 61)
+    expect(scores.get('b')).toBeCloseTo(1 / 62 + 1 / 61)
+  })
+})
