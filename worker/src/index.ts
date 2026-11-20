@@ -1,13 +1,44 @@
+import type { AuthBindings } from './auth/routes'
+import { OAuthProvider } from '@cloudflare/workers-oauth-provider'
+import { env } from 'cloudflare:workers'
 import { Hono } from 'hono'
+import { parsePublicOrigin } from './auth/config'
+import { authRoutes } from './auth/routes'
+import { memoryScopes } from './auth/scopes'
+import { mcpApiHandler } from './mcp/handler'
 
 export { VaultDurableObject } from './vault'
 
-const app = new Hono<{ Bindings: Env }>()
+const publicOrigin = parsePublicOrigin(env.PUBLIC_ORIGIN)
 
+const app = new Hono<{ Bindings: AuthBindings }>()
 app.get('/api/health', c => c.json({ ok: true }))
+app.route('/', authRoutes(publicOrigin))
+
+const oauthProvider = new OAuthProvider<Env>({
+  apiRoute: '/mcp',
+  apiHandler: mcpApiHandler(publicOrigin),
+  defaultHandler: {
+    fetch: (request, env, ctx) => app.fetch(request, env, ctx),
+  },
+  authorizeEndpoint: '/authorize',
+  tokenEndpoint: '/oauth/token',
+  clientRegistrationEndpoint: '/oauth/register',
+  clientIdMetadataDocumentEnabled: true,
+  scopesSupported: [...memoryScopes],
+  requiredScopes: ['memory:read'],
+  resourceMetadata: {
+    resource: `${publicOrigin}/mcp`,
+    authorization_servers: [publicOrigin],
+    bearer_methods_supported: ['header'],
+    resource_name: 'Kioku',
+  },
+})
 
 export default {
-  fetch: app.fetch,
+  fetch(request, env, ctx) {
+    return oauthProvider.fetch(request, env, ctx)
+  },
   async queue(batch) {
     batch.ackAll()
   },

@@ -5,6 +5,7 @@
   "compatibility_date": "2026-11-20",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "observability": { "enabled": true },
+  "vars": { "PUBLIC_ORIGIN": "http://localhost:8788" },
   "secrets": {
     "required": ["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "COOKIE_SECRET", "ALLOWED_GITHUB_IDS"]
   },

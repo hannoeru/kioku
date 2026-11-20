@@ -15,5 +15,6 @@ packages:
   - scripts/vectorize-probe
 
 allowBuilds:
+  core-js-pure: false
   esbuild: true
   workerd: true
