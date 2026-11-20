@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "kioku",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-20",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "observability": { "enabled": true },
+  "durable_objects": {
+    "bindings": [{ "name": "VAULT", "class_name": "VaultDurableObject" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["VaultDurableObject"] }],
+  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
+  "r2_buckets": [{ "binding": "MIRROR", "bucket_name": "kioku-mirror" }],
+  "queues": {
+    "producers": [{ "binding": "INDEX_QUEUE", "queue": "kioku-index" }],
+    "consumers": [{ "queue": "kioku-index", "max_batch_size": 10, "max_retries": 5 }]
+  },
+  "ai": { "binding": "AI" },
+  "vectorize": [{ "binding": "VECTORIZE", "index_name": "kioku-notes" }]
+}

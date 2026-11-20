@@ -1,0 +1,21 @@
+{
+  "name": "kioku",
+  "type": "module",
+  "private": true,
+  "packageManager": "pnpm@12.18.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "check": "pnpm lint && pnpm typecheck && pnpm test"
+  },
+  "devDependencies": {
+    "@antfu/eslint-config": "10.0.0",
+    "eslint": "10.15.0",
+    "typescript": "6.0.3"
+  }
+}
