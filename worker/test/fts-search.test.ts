@@ -1,0 +1,212 @@
+import type { VaultDurableObject } from '../src/vault'
+import { runInDurableObject } from 'cloudflare:test'
+import { env } from 'cloudflare:workers'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { notes } from './fixtures/notes'
+
+let vault: DurableObjectStub<VaultDurableObject>
+
+async function ids(query: string): Promise<string[]> {
+  return (await vault.search(query)).map(hit => hit.id)
+}
+
+beforeEach(async () => {
+  vault = env.VAULT.getByName(crypto.randomUUID())
+  for (const note of notes)
+    await vault.putNote(note)
+})
+
+describe('english search through porter', () => {
+  it('finds "run" and "runs" for the query "running"', async () => {
+    expect(await ids('running')).toEqual(['run', 'marathon'])
+  })
+
+  it('folds diacritics, so "cafe" finds "Café"', async () => {
+    expect(await ids('cafe')).toEqual(['cafe'])
+  })
+
+  it('ranks an exact title match first even when BM25 prefers another note', async () => {
+    const hits = await vault.search('durable objects')
+    expect(hits.map(hit => [hit.id, hit.exactTitle])).toEqual([
+      ['do', true],
+      ['do-limits', false],
+    ])
+  })
+})
+
+describe('japanese search through trigram', () => {
+  it('finds 東京都庁 for the 3-character query 東京都', async () => {
+    expect(await ids('東京都')).toEqual(['tocho'])
+  })
+
+  it('finds 東京都庁 for the 4-character query 東京都庁', async () => {
+    expect(await ids('東京都庁')).toEqual(['tocho'])
+  })
+
+  it('finds a katakana word inside a title and keeps voicing marks distinct', async () => {
+    expect(await ids('データセンター')).toEqual(['cf-tokyo'])
+    expect(await ids('カード')).toEqual(['card'])
+    expect(await ids('カート')).toEqual(['cart'])
+  })
+})
+
+describe('like fallback on titles for queries shorter than 3 code points', () => {
+  it('orders 東京 by exact title, then title prefix, then shorter title', async () => {
+    const hits = await vault.search('東京')
+    expect(hits.map(hit => hit.id)).toEqual([
+      'tokyo',
+      'tocho',
+      'tokyo-station',
+      'cf-tokyo',
+    ])
+    expect(hits[0]!.exactTitle).toBe(true)
+  })
+
+  it('does not search bodies, so a note with 東京 only in the body is missed', async () => {
+    expect(await ids('東京')).not.toContain('trip')
+  })
+
+  it('handles a 1-character query', async () => {
+    expect(await ids('東')).toEqual([
+      'tokyo',
+      'tocho',
+      'tokyo-station',
+      'cf-tokyo',
+    ])
+  })
+
+  it('counts code points, so a 2-code-point query with a surrogate pair uses the fallback', async () => {
+    await vault.putNote({
+      id: 'yoshinoya',
+      title: '𠮷野家の牛丼',
+      body: '並盛り。',
+      tags: [],
+    })
+    expect(await ids('𠮷野')).toEqual(['yoshinoya'])
+  })
+
+  it('treats %, _ and the escape character as literal text', async () => {
+    expect(await ids('%')).toEqual(['percent'])
+    expect(await ids('_')).toEqual(['snake'])
+    expect(await ids('\\')).toEqual([])
+  })
+
+  it('matches ASCII case-insensitively and puts the exact title first', async () => {
+    expect(await ids('go')).toEqual(['go', 'percent'])
+  })
+})
+
+describe('mixed queries', () => {
+  it('fuses porter, trigram and the short-term title list for "Cloudflare 東京"', async () => {
+    expect(await ids('Cloudflare 東京')).toEqual([
+      'cf-tokyo',
+      'tokyo',
+      'cf-workers',
+      'do',
+      'd1',
+      'vectorize',
+      'do-limits',
+      'tocho',
+      'tokyo-station',
+    ])
+  })
+})
+
+describe('hostile query strings', () => {
+  const hostile = [
+    '"',
+    '""',
+    '*',
+    '-',
+    ':',
+    '(',
+    ')',
+    'NEAR',
+    'NEAR(a b)',
+    'AND',
+    'OR',
+    'NOT',
+    'a AND',
+    '^run',
+    'run*',
+    '{title body}: run',
+    '\'; DROP TABLE notes; --',
+    '\u0000x',
+    '\u0000',
+    '😀😀😀',
+    'x'.repeat(10_000),
+  ]
+
+  it.each(hostile)('does not throw for %j', async (query) => {
+    await expect(vault.search(query)).resolves.toBeInstanceOf(Array)
+  })
+
+  it('does not let a NUL character turn the like pattern into a match-all', async () => {
+    expect(await ids('\u0000zz')).toEqual([])
+  })
+
+  it('does not apply NOT, so the excluded term still matches', async () => {
+    expect(await ids('Cloudflare NOT 東京')).toContain('cf-tokyo')
+  })
+
+  it('does not apply a column filter', async () => {
+    expect(await ids('title:cafe')).not.toContain('cafe')
+  })
+
+  it('does not apply a prefix query, so run* matches the token run and not runner', async () => {
+    await vault.putNote({
+      id: 'runner',
+      title: 'Runner shoes',
+      body: 'Light runner shoes.',
+      tags: [],
+    })
+    expect(await ids('run*')).not.toContain('runner')
+  })
+
+  it('keeps the notes table after a SQL injection attempt', async () => {
+    await vault.search('\'; DROP TABLE notes; --')
+    expect(await ids('cafe')).toEqual(['cafe'])
+  })
+})
+
+describe('sync between notes and both fts tables', () => {
+  async function integrityCheck(): Promise<void> {
+    await runInDurableObject(vault, (_instance, state) => {
+      for (const table of ['notes_fts', 'notes_fts_tri'])
+        state.storage.sql.exec(`INSERT INTO ${table} (${table}, rank) VALUES ('integrity-check', 1)`)
+    })
+  }
+
+  it('replaces old terms with new terms after an update', async () => {
+    await vault.putNote({
+      id: 'sushi',
+      title: 'ラーメンの好み',
+      body: '味噌ラーメンが好き。',
+      tags: ['preference'],
+    })
+    expect(await ids('寿司の')).toEqual([])
+    expect(await ids('サーモン')).toEqual([])
+    expect(await ids('味噌ラーメン')).toEqual(['sushi'])
+    expect(await ids('preference')).toEqual(['sushi'])
+    await integrityCheck()
+  })
+
+  it('removes a deleted note from both tables', async () => {
+    await vault.deleteNote('cafe')
+    expect(await ids('cafe')).toEqual([])
+    expect(await ids('opening hours')).toEqual([])
+    await integrityCheck()
+  })
+
+  it('passes the integrity check against the content table after the fixture load', async () => {
+    await expect(integrityCheck()).resolves.toBeUndefined()
+  })
+
+  it('fails the integrity check when an update skips the triggers', async () => {
+    await runInDurableObject(vault, (_instance, state) => {
+      state.storage.sql.exec('DROP TRIGGER notes_fts_tri_au')
+      state.storage.sql.exec('UPDATE notes SET body = ? WHERE id = ?', '新しい本文', 'tokyo')
+    })
+    await expect(integrityCheck()).rejects.toThrow()
+  })
+})
