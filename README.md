@@ -163,26 +163,27 @@ The same setup works from the terminal with `cf user tokens create`, `cf builds 
 
 The same Worker serves a dashboard on your origin. Open `https://<host>/` and sign in with GitHub. Without a session, the dashboard sends you to the sign-in page and back.
 
+![The Kioku dashboard: the notes list beside an open note](docs/assets/dashboard.png)
+
 Use the dashboard to review and correct memory:
 
-- Browse notes with filters, and search by keyword or by meaning. The search page shows which mode answered.
-- Read a note with its links. A link to a note that does not exist yet is marked.
-- Edit a note. If an agent changed it while you edited, the dashboard shows the current text and a diff, and you choose which text to keep.
-- See the history of a note, compare any two versions, and restore an old version.
-- Archive a note, or delete it for good. After a delete, the dashboard shows until when backup copies remain.
-- Create and revoke personal access tokens. The dashboard shows a new token only once.
-- Revoke a connected app, such as Claude or ChatGPT.
-- Read the audit log and the drift report, and download the vault as a zip.
+- **Notes** (`/vaults/<vault>/notes`). Filter the list by type, status and folder, and sort it. Choose a note to open it beside the list. On a narrow screen the note fills the page. The note has three tabs: Read shows the text with its links, and marks a link to a note that does not exist yet. Edit changes the note. If an agent changed it while you edited, the dashboard shows the current text and a diff, and you choose which text to keep. History compares any two versions and restores an old one.
+- **Archive or delete** a note from its panel. After a delete, the dashboard shows until when backup copies remain.
+- **Search** with ⌘K (Ctrl+K on Windows and Linux) from any page, or open the search page (`/vaults/<vault>/search`) for the search mode and filters. The search page shows which mode answered.
+- **Activity** (`/vaults/<vault>/activity`) is the audit log. **Health** (`/vaults/<vault>/health`) is the drift report of the nightly reconcile job.
+- **Settings** has three pages: Tokens (`/settings/tokens`) creates and revokes personal access tokens and shows a new token only once, Connected clients (`/settings/clients`) revokes an app such as Claude or ChatGPT, and Export (`/settings/export`) downloads a vault as a zip.
 
-The dashboard treats note text as untrusted. It shows raw HTML as text, opens only web and mail links, and never loads images from notes. `dashboard/public/_headers` sets a Content-Security-Policy that allows scripts only from your origin.
+The dashboard treats note text as untrusted. It builds the page from the Markdown syntax tree and never from an HTML string. It shows raw HTML as text, opens only web and mail links, and never loads images from notes. `dashboard/public/_headers` sets a Content-Security-Policy that allows scripts, styles, images, fonts and requests only from your origin. The dashboard bundles its icons and uses system fonts, so it loads nothing from another host.
 
 These paths always go to the Worker: `/api/*`, `/mcp`, `/oauth/*`, `/authorize`, `/login` and `/.well-known/*` (`assets.runWorkerFirst` in `worker/cloudflare.config.ts`). Every other page address gets the dashboard.
 
 ### Work on the dashboard
 
+- The dashboard is Vue 3 with [Nuxt UI](https://ui.nuxt.com) 4 on Tailwind CSS 4, laid out like the Nuxt UI dashboard template. The primary color is a custom palette named `ai` (藍, Japanese indigo) in `dashboard/src/main.css`.
 - `pnpm dev` in `worker/` serves the Worker and the dashboard from one Vite server on http://localhost:8788, with hot reload for `dashboard/`. Sign in at http://localhost:8788/ as in [Run locally](#run-locally). The session cookie has the `__Host-` prefix, so it needs a secure context. Chrome and Firefox treat `http://localhost` as secure, so use one of them.
 - Vite builds the Worker and its assets from `worker/`. So `worker/vite.config.ts` adds the dashboard plugins from `dashboard/plugins.ts`, and `worker/index.html` loads `dashboard/src/main.ts`. `pnpm build` puts the dashboard in the assets of the Build Output, and Workers Builds needs no extra step.
-- The dashboard takes its API types from `worker/src/api/v1/contract.ts`. `pnpm --filter @kioku/dashboard typecheck` first writes declarations of the worker to `worker/.cloudflare/dashboard-types/`, then runs `vue-tsc`. Run it once so that your editor finds the types.
+- Nuxt UI creates some `<style>` elements at runtime, and the Content-Security-Policy blocks them. `dashboard/plugins.ts` turns these off at build time, and `src/main.css` defines the color variables instead. If a Nuxt UI update changes that code, the build stops with a message that names the patch to update.
+- `pnpm --filter @kioku/dashboard typecheck` first writes declarations of the worker to `worker/.cloudflare/dashboard-types/` for the API types from `worker/src/api/v1/contract.ts`. Then a build without output writes `dashboard/auto-imports.d.ts` and `dashboard/components.d.ts` for the Nuxt UI components and composables, and `vue-tsc` runs. Git ignores these files. Run the typecheck once so that your editor finds the types.
 - `pnpm --filter @kioku/dashboard test` runs the component tests in happy-dom against a fake API.
 
 ## Abuse limits

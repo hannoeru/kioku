@@ -14,12 +14,13 @@ const canRetry = computed(() => !(props.error instanceof ApiFailure) || props.er
 </script>
 
 <template>
-  <div class="panel border-shu bg-shusoft p-4 flex flex-wrap items-center gap-3" role="alert">
-    <p class="m-0 flex-1">
-      {{ message }}
-    </p>
-    <button v-if="canRetry" type="button" class="btn" @click="emit('retry')">
-      Try again
-    </button>
-  </div>
+  <UAlert
+    color="error"
+    variant="subtle"
+    icon="i-lucide-circle-alert"
+    :title="message"
+    role="alert"
+    :actions="canRetry ? [{ label: 'Try again', color: 'error', variant: 'outline', onClick: () => emit('retry') }] : []"
+    orientation="horizontal"
+  />
 </template>

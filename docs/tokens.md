@@ -6,7 +6,7 @@ Use OAuth for interactive clients (claude.ai, ChatGPT, Claude Code in a terminal
 
 ## Create a token
 
-1. Open `https://<your-host>/settings/tokens` (Access tokens in the dashboard). If you are not signed in, Kioku sends you to GitHub. Only the GitHub user IDs in `ALLOWED_GITHUB_IDS` can sign in.
+1. Open `https://<your-host>/settings/tokens` (Settings, Tokens in the dashboard). If you are not signed in, Kioku sends you to GitHub. Only the GitHub user IDs in `ALLOWED_GITHUB_IDS` can sign in.
 2. Enter a name that tells you where the token is used, for example `laptop hooks`.
 3. Select the scopes:
    - `memory:read`: search and read notes.

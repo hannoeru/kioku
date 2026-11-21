@@ -16,13 +16,35 @@ async function open(url: string, server: FakeServer) {
   return mounted
 }
 
-function button(app: Mounted, name: string | RegExp) {
-  const found = app.wrapper.findAll('button').find(candidate => typeof name === 'string'
-    ? candidate.text() === name
-    : name.test(candidate.text()))
+function button(name: string | RegExp, root: ParentNode = document.body): HTMLButtonElement {
+  const found = [
+    ...root.querySelectorAll('button'),
+  ].find(candidate => typeof name === 'string'
+    ? candidate.textContent?.trim() === name
+    : name.test(candidate.textContent ?? ''))
   if (!found)
-    throw new Error(`no button ${String(name)} in:\n${app.wrapper.text()}`)
+    throw new Error(`no button ${String(name)} in:\n${document.body.textContent}`)
   return found
+}
+
+function dialog(): HTMLElement {
+  const found = document.body.querySelector<HTMLElement>('[role="dialog"]')
+  if (!found)
+    throw new Error(`no dialog in:\n${document.body.textContent}`)
+  return found
+}
+
+async function type(selector: string, value: string) {
+  const input = document.body.querySelector<HTMLInputElement>(selector)
+  if (!input)
+    throw new Error(`no input ${selector}`)
+  input.value = value
+  input.dispatchEvent(new Event('input'))
+  await settle()
+}
+
+function pageText(): string {
+  return document.body.textContent ?? ''
 }
 
 describe('dashboard journeys', () => {
@@ -52,7 +74,7 @@ describe('dashboard journeys', () => {
     const [first] = server.callsTo('GET /api/v1/vaults/personal/notes')
     expect(Object.fromEntries(first!.query)).toEqual({ type: 'fact', sort: 'title', limit: '50' })
 
-    await button(app, 'Show more notes').trigger('click')
+    button('Show more notes').click()
     await vi.waitFor(() => expect(app.wrapper.text()).toContain('Note 3'))
     expect(server.callsTo('GET /api/v1/vaults/personal/notes')[1]!.query.get('cursor')).toBe('c2')
     expect(app.wrapper.text()).toContain('Showing 3 notes')
@@ -83,6 +105,38 @@ describe('dashboard journeys', () => {
     expect(app.wrapper.text()).toContain('Durable Objects hold the vault.')
   })
 
+  it('finds notes from the search palette and links to the note and the full search', async () => {
+    const server = new FakeServer()
+      .on('GET /api/v1/vaults/personal/notes', { items: [], next_cursor: null })
+      .on('GET /api/v1/vaults/personal/search', {
+        mode_used: 'hybrid',
+        results: [
+          {
+            id: noteId,
+            title: '主な保存先',
+            type: 'decision',
+            path: 'decisions/primary-store',
+            status: 'active',
+            updated_at: '2026-11-21T09:00:00.000Z',
+            score: 1,
+            snippet: [],
+          },
+        ],
+      })
+    await open('/vaults/personal/notes', server)
+    button(/Search notes/).click()
+    await vi.waitFor(() => expect(dialog().querySelector('input')).not.toBeNull())
+
+    await type('[role="dialog"] input', '保存先')
+    await vi.waitFor(() => expect(dialog().textContent).toContain('主な保存先'))
+    expect(Object.fromEntries(server.callsTo('GET /api/v1/vaults/personal/search')[0]!.query)).toEqual({ q: '保存先', limit: '8' })
+    const links = [
+      ...dialog().querySelectorAll('a'),
+    ].map(link => link.getAttribute('href'))
+    expect(links).toContain(`/vaults/personal/notes/${noteId}`)
+    expect(links).toContain(`/vaults/personal/search?q=${encodeURIComponent('保存先')}`)
+  })
+
   it('shows the current text on an edit conflict and retries on the new version', async () => {
     const current = note({ version: 3, body: 'Someone else changed this.\n' })
     const server = new FakeServer()
@@ -109,8 +163,8 @@ describe('dashboard journeys', () => {
       ],
     })
 
-    await button(app, 'Save my version over version 3').trigger('click')
-    await vi.waitFor(() => expect(app.wrapper.text()).toContain('Saved. This is now version 4.'))
+    button('Save my version over version 3').click()
+    await vi.waitFor(() => expect(pageText()).toContain('Saved. This is now version 4.'))
     expect(server.callsTo(`PATCH ${notePath}`)[1]!.body).toEqual({
       if_version: 3,
       ops: [
@@ -153,45 +207,72 @@ describe('dashboard journeys', () => {
     expect(app.wrapper.find('.line[data-kind="added"]').text()).toContain('Durable Objects hold the vault.')
     expect(app.wrapper.find('.changes').text()).toContain('Store')
 
-    await button(app, 'Restore').trigger('click')
-    const dialog = app.wrapper.find('dialog')
-    expect((dialog.element as HTMLDialogElement).open).toBe(true)
-    expect(dialog.text()).toContain('Restore version 1?')
-    const element = dialog.element as HTMLDialogElement
-    element.returnValue = 'confirm'
-    element.close('confirm')
-    await settle()
+    button('Restore').click()
+    await vi.waitFor(() => expect(dialog().textContent).toContain('Restore version 1?'))
+    expect(server.callsTo(`POST ${notePath}/restore`)).toHaveLength(0)
+    button('Restore', dialog()).click()
     await vi.waitFor(() => expect(server.callsTo(`POST ${notePath}/restore`)).toHaveLength(1))
     expect(server.callsTo(`POST ${notePath}/restore`)[0]!.body).toEqual({ version: 1, if_version: 2 })
-    await vi.waitFor(() => expect(app.wrapper.text()).toContain('Restored. The note is now version 3.'))
+    await vi.waitFor(() => expect(pageText()).toContain('Restored. The note is now version 3.'))
   })
 
-  it('deletes only after the typed confirmation and then shows until when copies remain', async () => {
+  it('deletes from the note panel only after the typed confirmation and then shows until when copies remain', async () => {
     const server = new FakeServer()
       .on(`GET ${notePath}`, {
         note: note(),
       })
+      .on('GET /api/v1/vaults/personal/notes', { items: [], next_cursor: null })
       .on(`POST ${notePath}/forget`, {
         results: [
           { id: noteId, result: 'deleted' },
         ],
         residual_copies: { do_point_in_time_recovery_until: '2026-12-21T09:00:00.000Z', r2_snapshots_until: '2026-12-22T09:00:00.000Z' },
       })
-    const app = await open(`/vaults/personal/notes/${noteId}/forget`, server)
-    const remove = () => button(app, 'Delete this note')
+    const app = await open(`/vaults/personal/notes/${noteId}`, server)
+    button('Archive or delete').click()
+    await vi.waitFor(() => expect(dialog().textContent).toContain('Delete for good'))
+    const remove = () => button('Delete this note', dialog())
 
-    expect(remove().attributes('disabled')).toBeDefined()
-    await app.wrapper.find('input[id$="-delete-reason"]').setValue('Wrong note')
-    await app.wrapper.find('input[id$="-confirm"]').setValue('delet')
-    expect(remove().attributes('disabled')).toBeDefined()
-    await app.wrapper.find('input[id$="-confirm"]').setValue('delete')
-    expect(remove().attributes('disabled')).toBeUndefined()
+    expect(remove().disabled).toBe(true)
+    await type('input[data-field="delete-reason"]', 'Wrong note')
+    await type('input[data-field="delete-confirm"]', 'delet')
+    expect(remove().disabled).toBe(true)
+    await type('input[data-field="delete-confirm"]', 'delete')
+    expect(remove().disabled).toBe(false)
 
-    await remove().element.closest('form')!.dispatchEvent(new Event('submit'))
-    await vi.waitFor(() => expect(app.wrapper.text()).toContain('Note deleted'))
+    remove().click()
+    await vi.waitFor(() => expect(dialog().textContent).toContain('Note deleted'))
     expect(server.callsTo(`POST ${notePath}/forget`)[0]!.body).toEqual({ mode: 'delete', reason: 'Wrong note' })
-    expect(app.router.currentRoute.value.name).toBe('deleted')
-    expect(app.wrapper.findAll('time').map(time => time.attributes('datetime'))).toEqual(['2026-12-21T09:00:00.000Z', '2026-12-22T09:00:00.000Z'])
+    expect([
+      ...dialog().querySelectorAll('time'),
+    ].map(time => time.getAttribute('datetime'))).toEqual(['2026-12-21T09:00:00.000Z', '2026-12-22T09:00:00.000Z'])
+
+    button('Back to notes', dialog()).click()
+    await vi.waitFor(() => expect(app.router.currentRoute.value.name).toBe('notes'))
+    expect(server.callsTo(`GET ${notePath}`)).toHaveLength(1)
+  })
+
+  it('archives from the note panel with a reason', async () => {
+    const server = new FakeServer()
+      .on(`GET ${notePath}`, {
+        note: note(),
+      })
+      .on('GET /api/v1/vaults/personal/notes', { items: [], next_cursor: null })
+      .on(`POST ${notePath}/forget`, {
+        results: [
+          { id: noteId, result: 'archived' },
+        ],
+      })
+    await open(`/vaults/personal/notes/${noteId}`, server)
+    button('Archive or delete').click()
+    await vi.waitFor(() => expect(dialog().textContent).toContain('Archive'))
+    expect(button('Archive this note', dialog()).disabled).toBe(true)
+    await type('input[data-field="archive-reason"]', 'Old plan')
+
+    button('Archive this note', dialog()).click()
+    await vi.waitFor(() => expect(server.callsTo(`POST ${notePath}/forget`)).toHaveLength(1))
+    expect(server.callsTo(`POST ${notePath}/forget`)[0]!.body).toEqual({ mode: 'archive', reason: 'Old plan' })
+    await vi.waitFor(() => expect(pageText()).toContain('Archived.'))
   })
 
   it('shows a new token once and forgets it after the owner dismisses it', async () => {
@@ -212,8 +293,8 @@ describe('dashboard journeys', () => {
     const app = await open('/settings/tokens', server)
 
     await app.wrapper.find('input[placeholder="Claude Code on my laptop"]').setValue('laptop')
-    await app.wrapper.find('form[aria-labelledby$="-title"]').trigger('submit')
-    await vi.waitFor(() => expect(app.wrapper.text()).toContain('kioku_pat_secret-value'))
+    await app.wrapper.find('form[aria-label="Create a token"]').trigger('submit')
+    await vi.waitFor(() => expect(dialog().textContent).toContain('kioku_pat_secret-value'))
     expect(server.callsTo('POST /api/v1/tokens')[0]!.body).toEqual({
       name: 'laptop',
       scopes: ['memory:read', 'memory:write'],
@@ -222,8 +303,8 @@ describe('dashboard journeys', () => {
     })
     expect(server.callsTo('POST /api/v1/tokens')[0]!.headers.get('X-Kioku-CSRF')).toBe('csrf-token-1')
 
-    await button(app, 'I saved the token').trigger('click')
-    expect(app.wrapper.text()).not.toContain('kioku_pat_secret-value')
+    button('I saved the token', dialog()).click()
+    await vi.waitFor(() => expect(pageText()).not.toContain('kioku_pat_secret-value'))
     await vi.waitFor(() => expect(app.wrapper.find('button[aria-label="Revoke laptop"]').exists()).toBe(true))
   })
 })

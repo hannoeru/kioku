@@ -1,9 +1,9 @@
-import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vitest/config'
+import { dashboard } from './plugins.ts'
 
 export default defineConfig({
   plugins: [
-    vue(),
+    dashboard(),
   ],
   test: {
     environment: 'happy-dom',

@@ -12,73 +12,84 @@ export function createDashboardRouter(api: Api, queryClient: QueryClient, histor
       {
         path: '/',
         name: 'home',
-        component: () => import('./views/NotFoundView.vue'),
+        component: () => import('./pages/not-found.vue'),
       },
       {
         path: '/vaults/:vault/notes',
-        name: 'notes',
-        component: () => import('./views/NotesView.vue'),
-      },
-      {
-        path: '/vaults/:vault/search',
-        name: 'search',
-        component: () => import('./views/SearchView.vue'),
-      },
-      {
-        path: '/vaults/:vault/notes/:id',
-        component: () => import('./views/NoteLayout.vue'),
+        component: () => import('./pages/notes.vue'),
         children: [
           {
             path: '',
-            name: 'note',
-            component: () => import('./views/NoteReadView.vue'),
+            name: 'notes',
+            component: () => import('./pages/notes/index.vue'),
           },
           {
-            path: 'edit',
-            name: 'note-edit',
-            component: () => import('./views/NoteEditView.vue'),
-          },
-          {
-            path: 'history',
-            name: 'note-history',
-            component: () => import('./views/NoteHistoryView.vue'),
-          },
-          {
-            path: 'forget',
-            name: 'note-forget',
-            component: () => import('./views/NoteForgetView.vue'),
+            path: ':id',
+            component: () => import('./pages/note.vue'),
+            children: [
+              {
+                path: '',
+                name: 'note',
+                component: () => import('./pages/note/read.vue'),
+              },
+              {
+                path: 'edit',
+                name: 'note-edit',
+                component: () => import('./pages/note/edit.vue'),
+              },
+              {
+                path: 'history',
+                name: 'note-history',
+                component: () => import('./pages/note/history.vue'),
+              },
+            ],
           },
         ],
       },
       {
-        path: '/vaults/:vault/deleted',
-        name: 'deleted',
-        component: () => import('./views/NoteDeletedView.vue'),
+        path: '/vaults/:vault/search',
+        name: 'search',
+        component: () => import('./pages/search.vue'),
       },
       {
-        path: '/vaults/:vault/audit',
-        name: 'audit',
-        component: () => import('./views/AuditView.vue'),
+        path: '/vaults/:vault/activity',
+        name: 'activity',
+        component: () => import('./pages/activity.vue'),
       },
       {
-        path: '/vaults/:vault/drift',
-        name: 'drift',
-        component: () => import('./views/DriftView.vue'),
+        path: '/vaults/:vault/health',
+        name: 'health',
+        component: () => import('./pages/health.vue'),
       },
       {
-        path: '/settings/tokens',
-        name: 'tokens',
-        component: () => import('./views/TokensView.vue'),
-      },
-      {
-        path: '/settings/clients',
-        name: 'clients',
-        component: () => import('./views/ClientsView.vue'),
+        path: '/settings',
+        component: () => import('./pages/settings.vue'),
+        children: [
+          {
+            path: '',
+            redirect: { name: 'tokens' },
+          },
+          {
+            path: 'tokens',
+            name: 'tokens',
+            component: () => import('./pages/settings/tokens.vue'),
+          },
+          {
+            path: 'clients',
+            name: 'clients',
+            component: () => import('./pages/settings/clients.vue'),
+          },
+          {
+            path: 'export',
+            name: 'export',
+            component: () => import('./pages/settings/export.vue'),
+          },
+        ],
       },
       {
         path: '/:rest(.*)*',
         name: 'not-found',
-        component: () => import('./views/NotFoundView.vue'),
+        component: () => import('./pages/not-found.vue'),
       },
     ],
   })

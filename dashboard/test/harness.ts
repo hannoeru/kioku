@@ -1,4 +1,5 @@
 import type { VueWrapper } from '@vue/test-utils'
+import ui from '@nuxt/ui/vue-plugin'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory } from 'vue-router'
@@ -105,6 +106,7 @@ export async function mountApp(url: string, server: FakeServer): Promise<Mounted
           VueQueryPlugin,
           { queryClient },
         ],
+        ui,
       ],
       provide: { [apiKey as symbol]: api },
     },

@@ -31,7 +31,7 @@ The Worker uses the `cf` CLI and `worker/cloudflare.config.ts`. Do not add a Wra
 ## Layout
 
 - `worker/`: the Worker, the vault Durable Object and the Queue consumer.
-- `dashboard/`: the Vue 3 dashboard (Vite, UnoCSS, TanStack Query). The Worker build serves it as static assets; see the README Dashboard section.
+- `dashboard/`: the Vue 3 dashboard (Vite, Nuxt UI 4 on Tailwind CSS 4, TanStack Query). The Worker build serves it as static assets; see the README Dashboard section.
 - `cli/`: citty and tsdown (`kioku init`, import, export). Not created yet.
 
 ## Conventions
