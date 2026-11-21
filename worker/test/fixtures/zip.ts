@@ -1,5 +1,7 @@
 export interface ReadEntry {
   name: string
+  madeBy: number
+  externalAttributes: number
   flags: number
   method: number
   crc: number
@@ -37,6 +39,7 @@ export function readZip(bytes: Uint8Array): ReadEntry[] {
   for (let index = 0; index < count; index++) {
     if (view.getUint32(at, true) !== 0x02014B50)
       throw new Error(`central header ${index} has a bad signature`)
+    const madeBy = view.getUint16(at + 4, true)
     const flags = view.getUint16(at + 8, true)
     const method = view.getUint16(at + 10, true)
     const dosTime = view.getUint16(at + 12, true)
@@ -47,6 +50,7 @@ export function readZip(bytes: Uint8Array): ReadEntry[] {
     const nameLength = view.getUint16(at + 28, true)
     const extraLength = view.getUint16(at + 30, true)
     const commentLength = view.getUint16(at + 32, true)
+    const externalAttributes = view.getUint32(at + 38, true)
     const local = view.getUint32(at + 42, true)
     const name = decoder.decode(bytes.subarray(at + 46, at + 46 + nameLength))
     at += 46 + nameLength + extraLength + commentLength
@@ -67,6 +71,8 @@ export function readZip(bytes: Uint8Array): ReadEntry[] {
     expectedLocal = start + size
     entries.push({
       name,
+      madeBy,
+      externalAttributes,
       flags,
       method,
       crc,

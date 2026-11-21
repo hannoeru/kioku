@@ -48,6 +48,8 @@ describe('zip writer', () => {
     for (const [index, entry] of entries.entries()) {
       expect(entry.method, 'STORE').toBe(0)
       expect(entry.flags & 0x0800, 'UTF-8 name flag').toBe(0x0800)
+      expect(entry.madeBy >> 8, 'Unix host, so Info-ZIP unzip keeps the UTF-8 name bytes').toBe(3)
+      expect((entry.externalAttributes >>> 16).toString(8), 'regular file, mode 644').toBe('100644')
       expect(entry.crc).toBe(crc32(files[index]!.data))
       expect(entry.data).toEqual(files[index]!.data)
     }

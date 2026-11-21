@@ -8,6 +8,9 @@ const LOCAL_HEADER = 0x04034B50
 const CENTRAL_HEADER = 0x02014B50
 const END_OF_CENTRAL_DIRECTORY = 0x06054B50
 const VERSION = 20
+// Host 3 (Unix): Info-ZIP unzip translates names of MS-DOS host entries from a DOS code page and ignores the UTF-8 flag.
+const VERSION_MADE_BY = (3 << 8) | VERSION
+const REGULAR_FILE_644 = 0o100644 << 16 >>> 0
 const UTF8_NAMES = 0x0800
 const STORE = 0
 const MAX_ENTRIES = 0xFFFF
@@ -70,7 +73,7 @@ function centralHeader(entry: Written): Uint8Array {
   const bytes = new Uint8Array(46 + entry.name.length)
   const view = new DataView(bytes.buffer)
   view.setUint32(0, CENTRAL_HEADER, true)
-  view.setUint16(4, VERSION, true)
+  view.setUint16(4, VERSION_MADE_BY, true)
   view.setUint16(6, VERSION, true)
   view.setUint16(8, UTF8_NAMES, true)
   view.setUint16(10, STORE, true)
@@ -80,6 +83,7 @@ function centralHeader(entry: Written): Uint8Array {
   view.setUint32(20, entry.size, true)
   view.setUint32(24, entry.size, true)
   view.setUint16(28, entry.name.length, true)
+  view.setUint32(38, REGULAR_FILE_644, true)
   view.setUint32(42, entry.offset, true)
   bytes.set(entry.name, 46)
   return bytes
