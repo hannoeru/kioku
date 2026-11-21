@@ -224,7 +224,7 @@ export class VaultStore {
     this.audit(actor, op, note.id, summary, note.updated_at)
   }
 
-  rejection(actor: Actor, op: 'write' | 'edit', noteId: string | null, rules: string[]): void {
+  rejection(actor: Actor, op: 'write' | 'edit' | 'restore', noteId: string | null, rules: string[]): void {
     this.audit(actor, `${op}_rejected`, noteId, `secret scan: ${rules.join(',')}`, new Date().toISOString())
   }
 

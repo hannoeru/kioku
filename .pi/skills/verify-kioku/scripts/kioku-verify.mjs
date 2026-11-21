@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { Buffer } from 'node:buffer'
 import { execFileSync, spawn } from 'node:child_process'
-import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { dirname, join, resolve } from 'node:path'
@@ -22,6 +22,8 @@ const usage = `usage:
   kioku-verify rpc <run> <method> [json]  send any MCP JSON-RPC method with the run's PAT
   kioku-verify context <run> [query]      GET /api/context?<query> with the run's PAT
   kioku-verify export <run> [query]       GET /api/export?<query> with the run's PAT, save the zip, print its path
+  kioku-verify session <run>              sign a dashboard session cookie for the allowlisted user
+  kioku-verify api <run> <method> <path> [json]   call /api/v1<path> with the run's session (and CSRF for writes)
   kioku-verify http <run> <method> <path> [curl args...]   raw request, response saved as evidence
   kioku-verify mirror <run> <note path>   print the R2 mirror file of a note
   kioku-verify down <run>                 stop the instance and delete its state; evidence stays`
@@ -334,6 +336,69 @@ async function exportZip(run, query = '') {
     process.exit(1)
 }
 
+function devVar(dir, name) {
+  const line = readFileSync(join(dir, '.dev.vars'), 'utf8').split('\n').find(entry => entry.startsWith(`${name}=`))
+  if (!line)
+    fail(`run has no ${name} in .dev.vars`)
+  return line.slice(name.length + 1)
+}
+
+// Signs the cookie the same way sessionCookie in worker/src/auth/session.ts does (Hono signed cookie, HMAC-SHA256).
+function session(run) {
+  const { dir } = runPaths(run)
+  const value = JSON.stringify({
+    sid: randomBytes(32).toString('base64url'),
+    githubId: verifyGithubId,
+    login: 'verify',
+    expiresAt: Math.floor(Date.now() / 1000) + 12 * 60 * 60,
+  })
+  const signature = createHmac('sha256', devVar(dir, 'COOKIE_SECRET')).update(value).digest('base64')
+  const cookie = `__Host-kioku_session=${encodeURIComponent(`${value}.${signature}`)}`
+  writeFileSync(join(dir, 'session'), cookie)
+  console.log(`session cookie for GitHub ID ${verifyGithubId} saved to ${join(dir, 'session')}`)
+}
+
+function sessionFor(run, dir) {
+  const path = join(dir, 'session')
+  if (!existsSync(path))
+    fail(`run ${run} has no session yet; run: kioku-verify session ${run}`)
+  return readFileSync(path, 'utf8')
+}
+
+async function api(run, method, path, body) {
+  const { dir, meta } = runPaths(run)
+  const cookie = sessionFor(run, dir)
+  const headers = { cookie }
+  if (method !== 'GET') {
+    const current = await fetch(`${meta.origin}/api/v1/session`, { headers })
+    if (!current.ok)
+      fail(`GET /api/v1/session answered ${current.status}`)
+    headers.origin = meta.origin
+    headers['x-kioku-csrf'] = (await current.json()).csrfToken
+  }
+  if (body !== undefined)
+    headers['content-type'] = 'application/json'
+  const response = await fetch(`${meta.origin}/api/v1${path}`, {
+    method,
+    headers,
+    ...(body !== undefined && { body }),
+  })
+  const type = response.headers.get('content-type') ?? ''
+  const data = type.startsWith('application/zip')
+    ? `<zip, ${(await response.arrayBuffer()).byteLength} bytes>`
+    : (await response.text()).replace(/"csrfToken":"[^"]*"/g, '"csrfToken":"<redacted>"')
+  const shown = [...response.headers].filter(([name]) => ['content-type', 'content-disposition', 'cache-control'].includes(name)).map(([name, value]) => `< ${name}: ${value}`).join('\n')
+  const file = saveEvidence(run, `api-${method}-${path}`, `> ${method} /api/v1${path} (session cookie${method === 'GET'
+    ? ''
+    : ', Origin, X-Kioku-CSRF'})${body === undefined
+    ? ''
+    : `\n> ${body}`}\n< HTTP ${response.status}\n${shown}\n${data}\n`)
+  console.log(data)
+  console.error(`HTTP ${response.status}; evidence ${file}`)
+  if (!response.ok)
+    process.exit(1)
+}
+
 function http(run, method, path, extra) {
   const { meta } = runPaths(run)
   const out = execFileSync('curl', [
@@ -393,6 +458,7 @@ async function down(run) {
     'state',
     '.dev.vars',
     'tokens',
+    'session',
     'vite-cache',
   ])
     rmSync(join(dir, name), { recursive: true, force: true })
@@ -417,6 +483,10 @@ switch (command) {
   case 'context': await context(run, rest[0])
     break
   case 'export': await exportZip(run, rest[0])
+    break
+  case 'session': session(run)
+    break
+  case 'api': await api(run, rest[0], rest[1], rest[2])
     break
   case 'http': http(run, rest[0], rest[1], rest.slice(2))
     break

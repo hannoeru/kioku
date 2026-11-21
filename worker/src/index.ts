@@ -5,6 +5,8 @@ import { Hono } from 'hono'
 import { contextRoutes } from './api/context'
 import { exportRoutes } from './api/export'
 import { reindexRoutes } from './api/reindex'
+import { API_BASE } from './api/v1/contract'
+import { apiV1Routes } from './api/v1/routes'
 import { parsePublicOrigin } from './auth/config'
 import { defaultVaults } from './auth/props'
 import { authRoutes } from './auth/routes'
@@ -33,6 +35,7 @@ app.route('/', authRoutes(publicOrigin))
 app.route('/', tokenRoutes(publicOrigin))
 app.route('/', exportRoutes())
 app.route('/', reindexRoutes())
+app.route(API_BASE, apiV1Routes(publicOrigin))
 
 const oauthProvider = new OAuthProvider<Env>({
   apiRoute: '/mcp',

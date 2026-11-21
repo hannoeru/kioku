@@ -46,6 +46,8 @@ Never drive a port or instance that `doctor` does not accept. Never drive the ow
 - **Other MCP methods:** `$V rpc $RUN <method> '<json params>'` (for example `tools/list` or `resources/read`).
 - **Context endpoint:** `$V context $RUN '[query]'` sends `GET /api/context?<query>` with the run's PAT, or with `KIOKU_VERIFY_TOKEN`. The evidence file does not hold the token.
 - **Export:** `$V export $RUN '[query]'` sends `GET /api/export?<query>` with the run's PAT, or with `KIOKU_VERIFY_TOKEN`. On 200 it saves the zip as `evidence/NNN-export_<query>.zip` and prints its path, so `Z=$($V export $RUN)` works. The `.txt` with the same number holds the status and the headers.
+- **Dashboard session:** `$V session $RUN` signs a `__Host-kioku_session` cookie for the allowlisted ID with the run's `COOKIE_SECRET`, the same way `sessionCookie` does, and saves it in the run directory. Only the GitHub sign-in that would set it is skipped.
+- **REST API:** `$V api $RUN <METHOD> <path> ['<json body>']` calls `/api/v1<path>` with the run's session cookie. For a method other than GET it first reads the CSRF token from `GET /api/v1/session` and sends it in `X-Kioku-CSRF` with a same-origin `Origin`. The evidence file does not hold the cookie or the CSRF token.
 - **Raw HTTP:** `$V http $RUN <METHOD> <path> [curl args...]` returns headers and body. Use it for unauthenticated paths.
 - **Mirror:** `$V mirror $RUN <note path>` prints the R2 object `notes/personal/<path>.md` with `cf r2 objects get --local --persist-to <state>`, or exits 1 when it does not exist.
 
@@ -53,7 +55,7 @@ Use the feature map in [features/README.md](features/README.md) for each journey
 
 ## Evidence
 
-Every `mcp`, `rpc`, `context`, `export`, `http` and `mirror` call writes the request and the response to `.verify-runs/<run>/evidence/NNN-<label>.txt`, numbered in order. The server log is `.verify-runs/<run>/dev.log`.
+Every `mcp`, `rpc`, `context`, `export`, `api`, `http` and `mirror` call writes the request and the response to `.verify-runs/<run>/evidence/NNN-<label>.txt`, numbered in order. The server log is `.verify-runs/<run>/dev.log`.
 
 - Prove each claim with the real call a client makes, not with test-only paths. A PAT minted by `token` is a real token on the real `resolveExternalToken` path. Only the GitHub sign-in that would create it is skipped.
 - Show the action and the state after it. After a write, also `memory_read` or `memory_search` it. After a change that the Queue processes, also run `mirror`.
@@ -61,4 +63,4 @@ Every `mcp`, `rpc`, `context`, `export`, `http` and `mirror` call writes the req
 
 ## Cleanup
 
-Run `$V down $RUN`. It stops only this run's process group, waits until the port is free, and deletes `state/`, `.dev.vars`, `tokens` and `vite-cache/`. It keeps `evidence/`, `dev.log`, `run.json` and `vite.config.mjs`. Run it after every failed attempt too. Never kill `cf`, Vite or workerd by name, because the owner may be running their own dev server. Delete old runs with `rm -rf .verify-runs/<run>` only when their evidence is no longer needed.
+Run `$V down $RUN`. It stops only this run's process group, waits until the port is free, and deletes `state/`, `.dev.vars`, `tokens`, `session` and `vite-cache/`. It keeps `evidence/`, `dev.log`, `run.json` and `vite.config.mjs`. Run it after every failed attempt too. Never kill `cf`, Vite or workerd by name, because the owner may be running their own dev server. Delete old runs with `rm -rf .verify-runs/<run>` only when their evidence is no longer needed.

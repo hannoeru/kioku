@@ -8,6 +8,8 @@ export interface AuthProps extends GithubIdentity {
   clientDomain?: string
 }
 
+export type GrantMetadata = Pick<AuthProps, 'clientName' | 'clientDomain'>
+
 const CLIENT_NAME_MAX_LENGTH = 80
 
 export function normalizeClientName(name: string): string | undefined {

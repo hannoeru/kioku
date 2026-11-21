@@ -630,6 +630,42 @@ describe('consent', () => {
     expect(wider.response.status).toBe(200)
   })
 
+  it('shows consent again to a client that the owner revoked in the dashboard, and skips it again after a new approval', async () => {
+    const browser = new Browser(call)
+    const callbackUri = 'https://chatgpt.com/connector/oauth/callback'
+    await fullSignIn(browser, await registerClient())
+    const client = await registerClient(callbackUri, 'Revoked client')
+    const first = await startAuthorization(browser, client, callbackUri)
+    clientRedirect(await submitConsent(browser, await first.response.text(), 'approve'), first.authorization)
+    const remembered = await startAuthorization(browser, client, callbackUri)
+    expect(clientRedirect(remembered.response, remembered.authorization).get('code')).toBeTruthy()
+
+    const session = await (await browser.fetch(`${origin}/api/v1/session`)).json<{ csrfToken: string }>()
+    const revoked = await browser.fetch(`${origin}/api/v1/clients/${encodeURIComponent(client)}`, {
+      method: 'DELETE',
+      headers: { 'Origin': origin, 'X-Kioku-CSRF': session.csrfToken },
+    })
+    expect(revoked.status).toBe(204)
+    expect(browser.cookies.has('__Host-oauth-approvals')).toBe(true)
+
+    const again = await startAuthorization(browser, client, callbackUri)
+    expect(again.response.status).toBe(200)
+    const page = await again.response.text()
+    expect(page).toContain('Revoked client')
+
+    clientRedirect(await submitConsent(browser, page, 'approve'), again.authorization)
+    const skipped = await startAuthorization(browser, client, callbackUri)
+    expect(clientRedirect(skipped.response, skipped.authorization).get('code')).toBeTruthy()
+  })
+
+  it('names the client in the grant metadata, so the dashboard can list it', async () => {
+    const browser = new Browser(call)
+    const client = await registerClient(claudeCallback, 'Named client')
+    await fullSignIn(browser, client)
+    const { items } = await oauthHelpers().listUserGrants(encodeURIComponent(`github:${owner.id}`))
+    expect(items.find(grant => grant.clientId === client)?.metadata).toEqual({ clientName: 'Named client' })
+  })
+
   it('ignores a session cookie signed with another secret', async () => {
     const browser = new Browser(call)
     await fullSignIn(browser, await registerClient())

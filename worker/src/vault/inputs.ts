@@ -123,6 +123,18 @@ export const forgetInputSchema = z.strictObject({
   reason: forgetReasonSchema,
 })
 
+export const restoreInputSchema = z.strictObject({
+  id: noteIdSchema,
+  version: ifVersionSchema,
+  if_version: ifVersionSchema,
+})
+
+export const auditInputSchema = z.strictObject({
+  note_id: noteIdSchema.optional(),
+  cursor: listCursorSchema.optional(),
+  limit: listLimitSchema.default(50),
+})
+
 export const applyDerivedInputSchema = z.strictObject({
   noteId: noteIdSchema,
   version: z.int().positive(),
@@ -145,8 +157,11 @@ export type ListInput = z.input<typeof listInputSchema>
 export type SearchInput = z.input<typeof searchInputSchema>
 export type ContextInput = z.input<typeof contextInputSchema>
 export type ForgetInput = z.input<typeof forgetInputSchema>
+export type RestoreInput = z.input<typeof restoreInputSchema>
+export type AuditInput = z.input<typeof auditInputSchema>
 export type VectorHitInput = z.input<typeof vectorHitsSchema>[number]
 
 export type ListParams = z.output<typeof listInputSchema>
 export type SearchParams = z.output<typeof searchInputSchema>
 export type ContextParams = z.output<typeof contextInputSchema>
+export type AuditParams = z.output<typeof auditInputSchema>
