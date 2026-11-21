@@ -68,7 +68,7 @@ export interface Committed {
 
 const SIMILAR_TITLE_MIN = 0.6
 const SIMILAR_TITLE_HITS = 5
-export const SIMILAR_MEANING_MIN = 0.8
+export const SIMILAR_MEANING_MIN = 0.75
 
 function toNote(row: NoteRow): Note {
   return {

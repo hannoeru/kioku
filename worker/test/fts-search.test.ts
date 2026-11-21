@@ -3,6 +3,7 @@ import type { VaultDurableObject } from '../src/vault'
 import type { FixtureNote } from './fixtures/notes'
 import { runInDurableObject } from 'cloudflare:test'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { RANKING } from '../src/search/fuse'
 import { searchNotes } from '../src/search/search'
 import { notes } from './fixtures/notes'
 import { openVault } from './fixtures/vault'
@@ -29,8 +30,8 @@ function deleteNote(id: string): Promise<void> {
   })
 }
 
-function search(query: string): Promise<SearchHit[]> {
-  return runInDurableObject(vault, (_instance, state) => searchNotes(state.storage.sql, query))
+function search(query: string, vector: { id: string, score: number, chunk: number }[] = []): Promise<SearchHit[]> {
+  return runInDurableObject(vault, (_instance, state) => searchNotes(state.storage.sql, query, { vector }))
 }
 
 async function ids(query: string): Promise<string[]> {
@@ -235,5 +236,45 @@ describe('sync between notes and both fts tables', () => {
       state.storage.sql.exec('UPDATE notes SET body = ? WHERE id = ?', '新しい本文', 'tokyo')
     })
     await expect(integrityCheck()).rejects.toThrow()
+  })
+})
+
+describe('natural-language queries', () => {
+  it('does not match notes through stopwords such as "the" or "I"', async () => {
+    await putNote({
+      id: 'storage',
+      title: 'The vault storage choice',
+      body: 'I picked the SQLite store for the vault.',
+      tags: [],
+    })
+    await putNote({
+      id: 'sushi',
+      title: 'Sushi preference',
+      body: 'Favorite fish: salmon and tuna.',
+      tags: [],
+    })
+    expect(await ids('what fish do I like')).toEqual(['sushi'])
+  })
+})
+
+describe('vector hits', () => {
+  it('drops vector hits that score below RANKING.vectorMinScore and keeps the rest', async () => {
+    await putNote({
+      id: 'close',
+      title: 'Close in meaning',
+      body: 'x',
+      tags: [],
+    })
+    await putNote({
+      id: 'far',
+      title: 'Far in meaning',
+      body: 'x',
+      tags: [],
+    })
+    const hits = await search('zzz-no-keyword-match', [
+      { id: 'close', score: RANKING.vectorMinScore, chunk: 0 },
+      { id: 'far', score: RANKING.vectorMinScore - 0.01, chunk: 0 },
+    ])
+    expect(hits.map(hit => hit.id)).toEqual(['close'])
   })
 })

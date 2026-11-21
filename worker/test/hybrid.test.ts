@@ -46,15 +46,15 @@ async function releaseNotes(connection: Connection) {
 }
 
 describe('memory_search modes', () => {
-  it('fuses keyword and vector hits in auto mode: both lists first, then keyword only, then vector only', async () => {
+  it('fuses keyword and vector hits in auto mode: both lists first, then the top vector-only hit, then keyword only', async () => {
     const connection = await writer()
     const { both, keywordOnly, vectorOnly } = await releaseNotes(connection)
     const result = await tool(connection, 'memory_search', { query: 'release steps' })
     expect(result.structuredContent.mode_used).toBe('hybrid')
     expect(result.structuredContent.notice).toBeUndefined()
-    // both: rank 1 in the two BM25 lists (weight 1) and rank 2 in the vector list (weight 0.8).
-    // keywordOnly: rank 2 in the two BM25 lists, 2/62, beats vectorOnly: rank 1 in the vector list only, 0.8/61.
-    expect(ids(result)).toEqual([both.id, keywordOnly.id, vectorOnly.id])
+    // both: rank 1 in the two BM25 lists (weight 1) and rank 2 in the vector list (weight 4), with k = 5.
+    // vectorOnly: rank 1 in the vector list only, 4/6, beats keywordOnly: rank 2 in the two BM25 lists, 2/7.
+    expect(ids(result)).toEqual([both.id, vectorOnly.id, keywordOnly.id])
     expect(text(result)).toContain('(hybrid search)')
   })
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { reciprocalRankFusion } from '../src/search/fuse'
-import { codePointLength, escapeLike, splitTerms, toMatchExpression } from '../src/search/query'
+import { codePointLength, escapeLike, keywordTerms, splitTerms, toMatchExpression } from '../src/search/query'
 
 describe('query building', () => {
   it('counts code points, not UTF-16 units', () => {
@@ -34,5 +34,19 @@ describe('reciprocal rank fusion', () => {
     ], 60)
     expect(scores.get('a')).toBeCloseTo(1 / 61)
     expect(scores.get('b')).toBeCloseTo(1 / 62 + 0.5 / 61)
+  })
+})
+
+describe('keyword terms', () => {
+  it('drops English stopwords, ignoring case and surrounding punctuation', () => {
+    expect(keywordTerms('What fish does the user like to eat?')).toEqual(['fish', 'user', 'like', 'eat?'])
+  })
+
+  it('keeps every term when the query has only stopwords', () => {
+    expect(keywordTerms('Who are you')).toEqual(['Who', 'are', 'you'])
+  })
+
+  it('keeps Japanese terms and words that only contain a stopword', () => {
+    expect(keywordTerms('東京 the theme ID')).toEqual(['東京', 'theme', 'ID'])
   })
 })

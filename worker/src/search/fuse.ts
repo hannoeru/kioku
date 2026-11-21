@@ -1,10 +1,11 @@
 import type { NoteType } from '../markdown/note'
 
 export const RANKING = {
-  rrfK: 60,
+  rrfK: 5,
   keyword: 1,
-  vector: 0.8,
+  vector: 4,
   exactMatch: 1,
+  vectorMinScore: 0.4,
   pinned: 1.2,
   recency: {
     types: ['event', 'task'] as readonly NoteType[],
