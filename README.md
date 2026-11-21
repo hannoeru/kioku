@@ -148,10 +148,10 @@ After the first deploy, you can connect the repository so that each push to `mai
 
 - The build image reads pnpm's version from `packageManager` in `package.json`, so you do not set it.
 - Keep previews off. A preview runs on another host, and OAuth refuses it.
-- The build token needs Workers Scripts, Workers KV Storage, Workers R2 Storage, Queues, Vectorize and Workers AI write access, plus Account Settings read.
+- The build token needs Workers Scripts, Workers KV Storage, Workers R2 Storage, Queues, Vectorize and Workers AI write access and Account Settings read on the account, plus Memberships read and User Details read on your user.
 - Secrets stay on the Worker. Builds do not need them.
 
-The same setup works from the terminal with `cf builds tokens create` and `cf builds workers create --body '<json>'`. Run `cf schema builds workers create` for the request shape. In the request, each build variable is an object, `{"value": "...", "is_secret": false}`.
+The same setup works from the terminal with `cf user tokens create`, `cf builds tokens create` and `cf builds workers create --body '<json>'`. Run `cf schema builds workers create` for the request shape. In the request, each build variable is an object, `{"value": "...", "is_secret": false}`.
 
 ## Abuse limits
 

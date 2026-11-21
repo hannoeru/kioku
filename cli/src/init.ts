@@ -407,7 +407,12 @@ export async function init(session: Session, options: InitOptions): Promise<void
 
   if (options.builds) {
     session.say('7. Workers Builds')
-    await connectBuilds(session, cf, { origin, root: checkout.root, yes: options.yes })
+    await connectBuilds(session, cf, {
+      origin,
+      root: checkout.root,
+      accountId: account.id,
+      yes: options.yes,
+    })
   }
   session.io.info(session.dryRun
     ? '\nDry run complete. Nothing changed.'

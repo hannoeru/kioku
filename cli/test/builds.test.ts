@@ -11,7 +11,38 @@ const repo = {
   default_branch: 'main',
   owner: { id: 16288797, login: 'octocat' },
 }
-const options = { origin: 'https://kioku.example.com', root: REPO_ROOT, yes: false }
+const options = {
+  origin: 'https://kioku.example.com',
+  root: REPO_ROOT,
+  accountId: ACCOUNT.id,
+  yes: false,
+}
+const groupNames = [
+  'Account Settings Read',
+  'Queues Write',
+  'Vectorize Write',
+  'Workers AI Write',
+  'Workers KV Storage Write',
+  'Workers R2 Storage Write',
+  'Workers Scripts Write',
+  'Memberships Read',
+  'User Details Read',
+]
+const groups = [
+  { id: 'unrelated', name: 'DNS Write' },
+  ...groupNames.map(name => ({ id: `id:${name}`, name })),
+]
+const NEW_TOKEN_VALUE = 'created-token-value'
+
+function captureBuildTokenFile(f: ReturnType<typeof fake>) {
+  const seen: { path?: string, content?: unknown } = {}
+  f.cf('builds tokens create', (call: Call) => {
+    seen.path = call.args.at(-1)!.slice(1)
+    seen.content = JSON.parse(readFileSync(seen.path, 'utf8'))
+    return ok({ build_token_uuid: 'new-uuid' })
+  })
+  return seen
+}
 
 function setup() {
   const f = fake()
@@ -23,6 +54,14 @@ function setup() {
   f.cf('builds repos connections replace', ok('{}'))
   f.cf('builds workers create', ok('{}'))
   f.command('gh', 'api repos/{owner}/{repo}', ok(repo))
+  f.cf('user tokens permission-groups list', groups)
+  f.cf('user get', { id: 'user123', email: 'someone@example.com' })
+  f.cf('user tokens create', {
+    id: 'new-token-id',
+    name: 'kioku build token',
+    status: 'active',
+    value: NEW_TOKEN_VALUE,
+  })
   return {
     f,
     cf: createCf(f.session, { bin: '/bin/cf', cwd: REPO_ROOT, accountId: ACCOUNT.id }),
@@ -74,8 +113,77 @@ describe('connectBuilds', () => {
     })
   })
 
-  it('registers a pasted API token without putting it in argv or output', async () => {
+  it('creates the API token with account and user policies and registers it without printing its value', async () => {
     const { f, cf } = setup()
+    const seen = captureBuildTokenFile(f)
+    await connectBuilds(f.session, cf, options)
+    const create = f.calls.find(c => c.args.join(' ').startsWith('user tokens create'))!
+    expect(create.args.slice(0, 5)).toEqual([
+      'user',
+      'tokens',
+      'create',
+      '--name',
+      'kioku build token',
+    ])
+    expect(JSON.parse(create.args[create.args.indexOf('--policies') + 1]!)).toEqual([
+      {
+        effect: 'allow',
+        resources: { 'com.cloudflare.api.account.acc123': '*' },
+        permission_groups: groupNames.slice(0, 7).map(name => ({ id: `id:${name}` })),
+      },
+      {
+        effect: 'allow',
+        resources: { 'com.cloudflare.api.user.user123': '*' },
+        permission_groups: [
+          { id: 'id:Memberships Read' },
+          { id: 'id:User Details Read' },
+        ],
+      },
+    ])
+    expect(seen.content).toEqual({ build_token_name: 'kioku build token', build_token_secret: NEW_TOKEN_VALUE, cloudflare_token_id: 'new-token-id' })
+    expect(existsSync(seen.path!)).toBe(false)
+    expect(f.calls.flatMap(c => c.args).join(' ')).not.toContain(NEW_TOKEN_VALUE)
+    expect(f.output.join('\n')).not.toContain(NEW_TOKEN_VALUE)
+    expect(f.cfCalls()).not.toContainEqual(expect.stringMatching(/verify/))
+    expect(f.cfCalls().find(c => c.startsWith('builds workers create'))).toContain('"build_token_uuid":"new-uuid"')
+  })
+
+  it('names the API token to delete when Workers Builds does not register it', async () => {
+    const { f, cf } = setup()
+    f.cf('builds tokens create', apiError(12000, 'Bad token'))
+    await expect(connectBuilds(f.session, cf, options)).rejects.toThrow(/API token new-token-id exists, but Workers Builds did not register it/)
+  })
+
+  it('falls back to the paste prompt when a permission group is missing', async () => {
+    const { f, cf } = setup()
+    f.cf('user tokens permission-groups list', groups.filter(g => g.name !== 'Vectorize Write'))
+    await expect(connectBuilds(f.session, cf, { ...options, yes: true })).rejects.toThrow(/--yes cannot ask for the API token/)
+    expect(f.output.join('\n')).toContain('no group named "Vectorize Write"')
+    expect(f.cfCalls()).not.toContainEqual(expect.stringMatching(/^user tokens create/))
+  })
+
+  it('in a dry run passes --dry-run to the token and build commands and asks nothing', async () => {
+    const f = fake({ dryRun: true })
+    f.cf('workers get kioku', { id: 'worker-tag' })
+    f.cf('builds workers get worker-tag', apiError(12040, 'No build configuration'))
+    f.cf('builds tokens list', [])
+    f.cf('user tokens permission-groups list', groups)
+    f.cf('user get', { id: 'user123' })
+    f.cf('user tokens create', ok('{"command":"cf user tokens create"}'))
+    f.cf('builds tokens create', ok('{}'))
+    f.cf('builds repos connections replace', ok('{}'))
+    f.cf('builds workers create', ok('{}'))
+    f.command('gh', 'api repos/{owner}/{repo}', ok(repo))
+    await connectBuilds(f.session, createCf(f.session, { bin: '/bin/cf', cwd: REPO_ROOT, accountId: ACCOUNT.id }), options)
+    const changes = f.cfCalls().filter(c => /^(?:user tokens create|builds tokens create|builds repos|builds workers create)/.test(c))
+    expect(changes).toHaveLength(4)
+    for (const change of changes)
+      expect(change).toMatch(/--dry-run$/)
+  })
+
+  it('registers a pasted API token without putting it in argv or output when creation fails', async () => {
+    const { f, cf } = setup()
+    f.cf('user tokens create', apiError(9109, 'Unauthorized to access requested resource'))
     f.answers['Paste the API token'] = 'cf-api-token-value'
     f.cf('user tokens verify', (call: Call) => ok({
       id: call.options.env?.CLOUDFLARE_API_TOKEN === 'cf-api-token-value'
@@ -99,8 +207,9 @@ describe('connectBuilds', () => {
     expect(f.cfCalls().find(c => c.startsWith('builds workers create'))).toContain('"build_token_uuid":"new-uuid"')
   })
 
-  it('refuses to ask for a token with --yes', async () => {
+  it('refuses to ask for a token with --yes when creation fails', async () => {
     const { f, cf } = setup()
+    f.cf('user tokens create', apiError(9109, 'Unauthorized to access requested resource'))
     await expect(connectBuilds(f.session, cf, { ...options, yes: true })).rejects.toThrow(/--yes cannot ask for the API token/)
   })
 
