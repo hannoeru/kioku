@@ -31,7 +31,7 @@ These values are placeholders for all rules: `true`, `false`, `null` and similar
 
 ### Cost bound
 
-JavaScript regular expressions backtrack. Gitleaks uses Go's RE2, which does not. To keep the scan linear, each quantifier in the rules has an upper limit, and the character classes next to each other do not overlap where backtracking could repeat. The tests scan 64 KB inputs that target each rule (repeated prefixes, private key headers with no key, keys with no separator, JWT segments with no end) and require each scan to finish in less than 50 ms. In local runs, the slowest input takes approximately 7 ms.
+JavaScript regular expressions backtrack. Gitleaks uses Go's RE2, which does not. To keep the scan linear, each quantifier in the rules has an upper limit, and the character classes next to each other do not overlap where backtracking could repeat. The tests scan 64 KB inputs that target each rule (repeated prefixes, private key headers with no key, keys with no separator, JWT segments with no end) and require each scan to finish in less than 500 ms. Catastrophic backtracking on 64 KB takes seconds, so the bound catches it, and it leaves room for a loaded CI machine. In local runs, the slowest input takes approximately 7 ms.
 
 ## Rules
 

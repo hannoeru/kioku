@@ -375,10 +375,10 @@ describe('performance', () => {
     'many real secrets': Array.from({ length: 1500 }, () => `ghp_${random(ALNUM, 36)} `).join(''),
   }
 
-  it.each(Object.entries(inputs))('scans 64 KB of %s in under 50 ms', (_, text) => {
+  it.each(Object.entries(inputs))('scans 64 KB of %s in under 500 ms, so no rule backtracks catastrophically', (_, text) => {
     scanForSecrets(text)
     const start = performance.now()
     scanForSecrets(text)
-    expect(performance.now() - start).toBeLessThan(50)
+    expect(performance.now() - start).toBeLessThan(500)
   })
 })
