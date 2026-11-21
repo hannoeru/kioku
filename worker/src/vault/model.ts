@@ -25,7 +25,7 @@ export const noteTypeSchema = z.enum(noteTypes)
 export const noteStatusSchema = z.enum(noteStatuses)
 
 export const titleSchema = z.string().trim().min(1).max(300)
-export const tagSchema = z.string().trim().min(1).max(64).regex(/^[^\s"\\\p{Cc}]+$/u, 'a tag has no whitespace, quotes or backslashes')
+const tagSchema = z.string().trim().min(1).max(64).regex(/^[^\s"\\\p{Cc}]+$/u, 'a tag has no whitespace, quotes or backslashes')
 export const tagsSchema = z.array(tagSchema).max(32)
 export const topicKeySchema = z.string().trim().min(1).max(200)
 export const notePathSchema = z.string().max(300).refine(

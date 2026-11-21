@@ -55,9 +55,7 @@ export default {
     await handleIndexBatch(batch, {
       bucket: env.MIRROR,
       loadNote: (vault, id) => vaultStub(env, vault).exportNote(id),
-      applyDerived: async (vault, input) => {
-        await vaultStub(env, vault).applyDerived(input)
-      },
+      applyDerived: (vault, input) => vaultStub(env, vault).applyDerived(input),
     })
   },
 } satisfies ExportedHandler<Env>

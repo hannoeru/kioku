@@ -72,7 +72,7 @@ function rankedLists(sql: SqlStorage, query: string, filter: NoteFilter, titleOn
   ]
 }
 
-export function cleanQuery(rawQuery: string): string {
+function cleanQuery(rawQuery: string): string {
   return rawQuery.replace(/\p{Cc}/gu, ' ').trim()
 }
 

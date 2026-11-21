@@ -4,11 +4,11 @@ export function byteLength(text: string): number {
   return encoder.encode(text).byteLength
 }
 
-export function normalizeTitle(title: string): string {
+function normalizeTitle(title: string): string {
   return title.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase()
 }
 
-export function normalizeBody(body: string): string {
+function normalizeBody(body: string): string {
   return body.normalize('NFC').replace(/\r\n?/gu, '\n').split('\n').map(line => line.trimEnd()).join('\n').trim()
 }
 

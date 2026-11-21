@@ -87,9 +87,24 @@ const cursorSchema = z.tuple([
 ])
 
 const SORTS = {
-  updated: { column: 'updated_at', direction: 'DESC', compare: '<' },
-  created: { column: 'created_at', direction: 'DESC', compare: '<' },
-  title: { column: 'title COLLATE NOCASE', direction: 'ASC', compare: '>' },
+  updated: {
+    column: 'updated_at',
+    field: 'updated_at',
+    direction: 'DESC',
+    compare: '<',
+  },
+  created: {
+    column: 'created_at',
+    field: 'created_at',
+    direction: 'DESC',
+    compare: '<',
+  },
+  title: {
+    column: 'title COLLATE NOCASE',
+    field: 'title',
+    direction: 'ASC',
+    compare: '>',
+  },
 } as const
 
 function encodeCursor(sort: keyof typeof SORTS, value: string, id: string): string {
@@ -140,11 +155,7 @@ export function listNotes(sql: SqlStorage, input: ListParams): { items: NoteSumm
   const items = rows.slice(0, input.limit).map(toSummary)
   const last = items.at(-1)
   const next_cursor = rows.length > input.limit && last
-    ? encodeCursor(input.sort, input.sort === 'title'
-        ? last.title
-        : input.sort === 'created'
-          ? last.created_at
-          : last.updated_at, last.id)
+    ? encodeCursor(input.sort, last[sort.field], last.id)
     : null
   return { items, next_cursor }
 }

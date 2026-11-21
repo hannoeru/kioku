@@ -1,4 +1,4 @@
-export const RRF_K = 60
+const RRF_K = 60
 
 export function reciprocalRankFusion(rankedLists: string[][], k = RRF_K): Map<string, number> {
   const scores = new Map<string, number>()

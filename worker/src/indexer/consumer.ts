@@ -21,7 +21,7 @@ export interface DerivedInput extends Derived {
 
 export interface IndexerDeps {
   loadNote: (vault: string, id: string) => Promise<MirrorNote | null>
-  applyDerived: (vault: string, input: DerivedInput) => Promise<void>
+  applyDerived: (vault: string, input: DerivedInput) => Promise<unknown>
   bucket: R2Bucket
 }
 

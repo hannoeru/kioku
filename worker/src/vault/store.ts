@@ -3,7 +3,7 @@ import type { Derived } from '../markdown/derived'
 import type { JsonValue } from '../markdown/note'
 import type { Actor, IndexJob, Note, NoteStatus, NoteType } from './model'
 import type * as schema from './schema'
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, eq, isNull, sql } from 'drizzle-orm'
 import { monotonicFactory } from 'ulid'
 import { searchNotes } from '../search/search'
 import { audit, chunks, links, notes, noteVersions, observations, tombstones } from './schema'
@@ -58,7 +58,7 @@ export interface Committed {
 const SIMILAR_TITLE_MIN = 0.6
 const SIMILAR_TITLE_HITS = 5
 
-export function toNote(row: NoteRow): Note {
+function toNote(row: NoteRow): Note {
   return {
     id: row.id,
     path: row.path,
@@ -315,7 +315,7 @@ export class VaultStore {
     }
   }
 
-  resolveTarget(target: string): string | null {
+  private resolveTarget(target: string): string | null {
     const byPath = this.db.select({ id: notes.id }).from(notes).where(eq(notes.path, target)).get()
     if (byPath)
       return byPath.id
@@ -347,15 +347,5 @@ export class VaultStore {
       isNull(links.toId),
       sql`(${links.toTitle} = ${note.title} COLLATE NOCASE OR ${links.toTitle} = ${note.path})`,
     )).run()
-  }
-
-  notesByIds(ids: string[]): Note[] {
-    if (ids.length === 0)
-      return []
-    const byId = new Map(this.db.select().from(notes).where(inArray(notes.id, ids)).all().map(row => [
-      row.id,
-      toNote(row),
-    ]))
-    return ids.flatMap(id => byId.get(id) ?? [])
   }
 }

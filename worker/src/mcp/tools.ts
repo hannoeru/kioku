@@ -87,14 +87,7 @@ function fullNote(vault: string, note: ReadNote): z.infer<typeof fullNoteSchema>
   return {
     ...fields,
     url: memoryUrl(vault, note.path),
-    content: retrieved({
-      vault,
-      id: note.id,
-      path: note.path,
-      version: note.version,
-      updated_at: note.updated_at,
-      source: note.source,
-    }, body),
+    content: retrieved(vault, note, body),
   }
 }
 
@@ -271,14 +264,7 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
       title: item.title,
       type: item.type,
       ...(item.hop !== undefined && { hop: item.hop }),
-      content: retrieved({
-        vault: name,
-        id: item.id,
-        path: item.path,
-        version: item.version,
-        updated_at: item.updated_at,
-        source: item.source,
-      }, item.text),
+      content: retrieved(name, item, item.text),
     }))
     const output = {
       vault: name,

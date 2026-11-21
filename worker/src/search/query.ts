@@ -8,7 +8,7 @@ export function splitTerms(query: string): string[] {
   return query.split(/\s+/u).filter(term => term.length > 0)
 }
 
-export function quoteFtsString(term: string): string {
+function quoteFtsString(term: string): string {
   return `"${term.replaceAll('"', '""')}"`
 }
 

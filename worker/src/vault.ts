@@ -1,4 +1,3 @@
-import type { DrizzleSqliteDODatabase } from 'drizzle-orm/durable-sqlite'
 import type { DerivedInput } from './indexer/consumer'
 import type { MirrorNote } from './markdown/note'
 import type { ContextInput, EditInput, ForgetInput, ListInput, ReadInput, SearchInput, WriteInput } from './vault/inputs'
@@ -64,7 +63,6 @@ function checkBodySize(body: string): void {
 }
 
 export class VaultDurableObject extends DurableObject<Env> {
-  private readonly db: DrizzleSqliteDODatabase<typeof schema>
   private readonly store: VaultStore
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -72,10 +70,10 @@ export class VaultDurableObject extends DurableObject<Env> {
     const name = ctx.id.name
     if (name === undefined || !VAULT_NAME.test(name))
       throw new Error(`a vault Durable Object needs a vault name that matches ${VAULT_NAME.source}`)
-    this.db = drizzle(ctx.storage, { schema })
-    this.store = new VaultStore(this.db, ctx.storage.sql, name)
+    const db = drizzle(ctx.storage, { schema })
+    this.store = new VaultStore(db, ctx.storage.sql, name)
     void ctx.blockConcurrencyWhile(async () => {
-      await migrate(this.db, migrations)
+      await migrate(db, migrations)
     })
   }
 
@@ -247,14 +245,14 @@ export class VaultDurableObject extends DurableObject<Env> {
         : rest.slice(0, slash)
       if (vault !== this.store.vault)
         throw new Error(`${ref} names vault ${vault}, but this is vault ${this.store.vault}`)
+      if (slash < 0)
+        return undefined
       let path = rest.slice(slash + 1)
       try {
         path = decodeURIComponent(path)
       }
       catch {}
-      return slash < 0
-        ? undefined
-        : this.store.byPath(path)
+      return this.store.byPath(path)
     }
     return (ULID.test(ref)
       ? this.store.byId(ref)
