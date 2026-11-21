@@ -135,11 +135,12 @@ export class VaultDurableObject extends DurableObject<Env> {
       : note.supersede_topic
         ? this.store.activeByTopic(note.topic_key!)
         : []
-    const duplicates = this.store.duplicates(note.title, note.topic_key, new Set(supersede.map(old => old.id)))
+    const duplicates = this.store.duplicates(note.title, note.topic_key, note.similar, new Set(supersede.map(old => old.id)))
     if (duplicates.length > 0 && note.on_duplicate === 'return')
       return { status: 'duplicates', duplicates }
 
-    const committed = this.ctx.storage.transactionSync(() => this.store.create({ ...note, contentHash: hash }, who, supersede))
+    const { similar: _similar, ...fields } = note
+    const committed = this.ctx.storage.transactionSync(() => this.store.create({ ...fields, contentHash: hash }, who, supersede))
     await this.send(committed.map(change => change.job))
     const created = committed[0]!.note
     return {

@@ -1,5 +1,5 @@
 import type { JsonValue } from '../markdown/note'
-import type { NoteFilter } from '../search/search'
+import type { NoteFilter, SearchHit } from '../search/search'
 import type { ContextParams, ListParams, SearchParams } from './inputs'
 import type { NoteStatus, NoteType } from './model'
 import { z } from 'zod'
@@ -208,6 +208,8 @@ export function searchVault(sql: SqlStorage, input: SearchParams): SearchResult[
   const hits = searchNotes(sql, input.query, {
     limit: input.limit,
     filter: combine(parts),
+    keyword: input.mode !== 'semantic',
+    vector: input.vector,
   })
   if (hits.length === 0)
     return []
@@ -221,9 +223,22 @@ export function searchVault(sql: SqlStorage, input: SearchParams): SearchResult[
       ...row,
       title: hit.title,
       score: Math.round(hit.score * 10_000) / 10_000,
-      snippet: snippetLines(body, input.query),
+      snippet: snippetLines(snippetSource(sql, hit) ?? body, input.query),
     }
   })
+}
+
+function snippetSource(sql: SqlStorage, hit: SearchHit): string | undefined {
+  if (hit.keyword || hit.chunk === null)
+    return undefined
+  const chunk = sql.exec<{ text: string }>('SELECT text FROM chunks WHERE note_id = ? AND idx = ?', hit.id, hit.chunk).toArray()[0]
+  if (!chunk)
+    return undefined
+  const title = hit.title.trim()
+  const text = chunk.text.split('\n').filter(line => line.replace(/^#+\s*/u, '').trim() !== title).join('\n')
+  return text.trim().length > 0
+    ? text
+    : undefined
 }
 
 export interface ContextItem {
@@ -303,6 +318,8 @@ export function buildContext(sql: SqlStorage, input: ContextParams, now = Date.n
     let frontier = searchNotes(sql, input.topic, {
       limit: TOPIC_SEEDS,
       filter: { where: `notes.status = 'active'`, params: [] },
+      vector: input.vector,
+      now,
     }).map(hit => hit.id)
     const seen = new Set(frontier)
     related.push(...rowsFor(frontier).map(row => ({ row, hop: 0 })))

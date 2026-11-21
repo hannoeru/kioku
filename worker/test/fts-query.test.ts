@@ -21,12 +21,18 @@ describe('query building', () => {
 })
 
 describe('reciprocal rank fusion', () => {
-  it('sums 1 / (k + rank) over every list', () => {
+  it('sums weight / (k + rank) over every list', () => {
     const scores = reciprocalRankFusion([
-      ['a', 'b'],
-      ['b'],
+      {
+        ids: ['a', 'b'],
+        weight: 1,
+      },
+      {
+        ids: ['b'],
+        weight: 0.5,
+      },
     ], 60)
     expect(scores.get('a')).toBeCloseTo(1 / 61)
-    expect(scores.get('b')).toBeCloseTo(1 / 62 + 1 / 61)
+    expect(scores.get('b')).toBeCloseTo(1 / 62 + 0.5 / 61)
   })
 })

@@ -53,6 +53,11 @@ describe('tool surface', () => {
     expect(byName.get('memory_edit').inputSchema.required).toContain('if_version')
   })
 
+  it('publishes the same tool JSON Schemas as the snapshot, so a schema change cannot go unnoticed', async () => {
+    const { tools } = await rpc(await patConnection(['memory:read']), 'tools/list')
+    expect(tools).toMatchSnapshot()
+  })
+
   it('sends the memory protocol as server instructions at initialize', async () => {
     const result = await rpc(await patConnection(['memory:read']), 'initialize', {
       protocolVersion: '2025-11-25',
@@ -176,11 +181,11 @@ describe('memory_write', () => {
 })
 
 describe('memory_search', () => {
-  it('returns snippets and runs keyword search for every mode, with a notice for semantic', async () => {
+  it('returns snippets, with the mode that ran', async () => {
     const connection = await writer()
     const note = await write(connection, 'Vectorize limits', 'Free plan holds 4,882 vectors.\nOther line.')
-    const auto = await tool(connection, 'memory_search', { query: 'vectors' })
-    expect(auto.structuredContent).toMatchObject({
+    const result = await tool(connection, 'memory_search', { query: 'vectors', mode: 'keyword' })
+    expect(result.structuredContent).toMatchObject({
       mode_used: 'keyword',
       results: [
         {
@@ -190,13 +195,8 @@ describe('memory_search', () => {
         },
       ],
     })
-    expect(auto.structuredContent.notice).toBeUndefined()
-    expect(text(auto)).toContain('> Free plan holds 4,882 vectors.')
-
-    const semantic = await tool(connection, 'memory_search', { query: 'vectors', mode: 'semantic' })
-    expect(semantic.structuredContent.mode_used).toBe('keyword')
-    expect(semantic.structuredContent.notice).toContain('Semantic search is not available yet')
-    expect(semantic.structuredContent.results).toHaveLength(1)
+    expect(result.structuredContent.notice).toBeUndefined()
+    expect(text(result)).toContain('> Free plan holds 4,882 vectors.')
   })
 
   it('applies filters', async () => {

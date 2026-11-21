@@ -12,7 +12,18 @@ import { slugify, titleSimilarity } from './text'
 type Db = DrizzleSqliteDODatabase<typeof schema>
 type NoteRow = typeof notes.$inferSelect
 
-export type DuplicateReason = 'topic_key' | 'title' | 'similar_title'
+export const duplicateReasons = [
+  'topic_key',
+  'title',
+  'similar_title',
+  'similar_meaning',
+] as const
+export type DuplicateReason = typeof duplicateReasons[number]
+
+export interface SimilarNote {
+  id: string
+  score: number
+}
 
 export interface Duplicate {
   id: string
@@ -57,6 +68,7 @@ export interface Committed {
 
 const SIMILAR_TITLE_MIN = 0.6
 const SIMILAR_TITLE_HITS = 5
+export const SIMILAR_MEANING_MIN = 0.8
 
 function toNote(row: NoteRow): Note {
   return {
@@ -141,7 +153,7 @@ export class VaultStore {
     return this.db.select().from(notes).where(and(eq(notes.topicKey, topicKey), eq(notes.status, 'active'))).orderBy(sql`${notes.updatedAt} DESC`, sql`${notes.id} DESC`).all().map(toNote)
   }
 
-  duplicates(title: string, topicKey: string | undefined, exclude: Set<string>): Duplicate[] {
+  duplicates(title: string, topicKey: string | undefined, similar: SimilarNote[], exclude: Set<string>): Duplicate[] {
     const found = new Map<string, Duplicate>()
     const add = (note: Note, score: number, reason: DuplicateReason) => {
       if (exclude.has(note.id) || (found.get(note.id)?.score ?? -1) >= score)
@@ -174,6 +186,13 @@ export class VaultStore {
         : undefined
       if (note)
         add(note, score, 'similar_title')
+    }
+    for (const { id, score } of similar) {
+      const note = score >= SIMILAR_MEANING_MIN
+        ? this.byId(id)
+        : undefined
+      if (note?.status === 'active')
+        add(note, Math.round(score * 100) / 100, 'similar_meaning')
     }
     return [
       ...found.values(),

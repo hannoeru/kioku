@@ -2,39 +2,82 @@ import { z } from 'zod'
 import { editOpSchema } from './edit-ops'
 import { notePathSchema, noteStatusSchema, noteTypeSchema, sourceSchema, tagsSchema, titleSchema, topicKeySchema } from './model'
 
-const noteId = z.ulid()
+export const noteIdSchema = z.ulid()
 
-function oneOrMany<T extends z.ZodType>(item: T) {
+export function oneOrMany<T extends z.ZodType>(item: T) {
   return z.union([
     item,
     z.array(item).min(1),
-  ]).transform(value => (Array.isArray(value)
+  ])
+}
+
+function asList<T extends z.ZodType>(item: T) {
+  return oneOrMany(item).transform(value => (Array.isArray(value)
     ? value
     : [value]) as z.output<T>[])
 }
 
+export const bodySchema = z.string()
+export const editOpsSchema = z.array(editOpSchema).min(1).max(50)
+export const ifVersionSchema = z.int().positive()
+export const refsSchema = z.array(z.string().trim().min(1).max(400)).min(1).max(50)
+export const pathPrefixSchema = z.string().min(1).max(300)
+export const listCursorSchema = z.string().max(1000)
+export const listLimitSchema = z.int().min(1).max(100)
+export const searchQuerySchema = z.string().min(1).max(1000)
+export const searchTagsSchema = z.array(z.string().min(1).max(64)).max(16)
+export const sinceSchema = z.iso.datetime({ offset: true })
+export const searchLimitSchema = z.int().min(1).max(50)
+export const searchModes = ['auto', 'keyword', 'semantic'] as const
+export const searchModesUsed = ['keyword', 'hybrid', 'semantic'] as const
+export const contextTopicSchema = z.string().trim().min(1).max(300)
+export const contextDepthSchema = z.union([
+  z.literal(1),
+  z.literal(2),
+])
+export const timeframeSchema = z.string().regex(/^[1-9]\d{0,3}[hdw]$/u, 'timeframe is a count and a unit: h, d or w, such as 7d')
+export const budgetTokensSchema = z.int().min(100).max(50_000)
+export const forgetIdsSchema = z.array(noteIdSchema).min(1).max(50)
+export const forgetModes = ['archive', 'delete'] as const
+export const forgetReasonSchema = z.string().trim().min(1).max(500)
+export const onDuplicateModes = ['return', 'create'] as const
+
+export const VECTOR_HITS_MAX = 100
+
+const vectorHitsSchema = z.array(z.strictObject({
+  id: noteIdSchema,
+  score: z.number().min(-1).max(1),
+  chunk: z.int().min(0),
+})).max(VECTOR_HITS_MAX)
+
+const similarNotesSchema = z.array(z.strictObject({
+  id: noteIdSchema,
+  score: z.number().min(-1).max(1),
+})).max(VECTOR_HITS_MAX)
+
 export const writeInputSchema = z.strictObject({
   title: titleSchema,
-  body: z.string(),
+  body: bodySchema,
   type: noteTypeSchema,
   tags: tagsSchema.default([]),
   path: notePathSchema.optional(),
   topic_key: topicKeySchema.optional(),
-  supersedes: noteId.optional(),
+  supersedes: noteIdSchema.optional(),
   supersede_topic: z.boolean().default(false),
-  on_duplicate: z.enum(['return', 'create']).default('return'),
+  on_duplicate: z.enum(onDuplicateModes).default('return'),
   source: sourceSchema.default({}),
   pinned: z.boolean().default(false),
+  similar: similarNotesSchema.default([]),
 }).refine(input => !(input.supersedes && input.supersede_topic), 'use supersedes or supersede_topic, not both').refine(input => !input.supersede_topic || input.topic_key, 'supersede_topic needs a topic_key')
 
 export const editInputSchema = z.strictObject({
-  id: noteId,
-  if_version: z.int().positive(),
-  ops: z.array(editOpSchema).min(1).max(50),
+  id: noteIdSchema,
+  if_version: ifVersionSchema,
+  ops: editOpsSchema,
 })
 
 export const readInputSchema = z.strictObject({
-  refs: z.array(z.string().trim().min(1).max(400)).min(1).max(50),
+  refs: refsSchema,
   include_links: z.boolean().default(true),
   version: z.int().positive().optional(),
 })
@@ -42,46 +85,46 @@ export const readInputSchema = z.strictObject({
 export const listSorts = ['updated', 'created', 'title'] as const
 
 export const listInputSchema = z.strictObject({
-  path_prefix: z.string().min(1).max(300).optional(),
+  path_prefix: pathPrefixSchema.optional(),
   type: noteTypeSchema.optional(),
   status: noteStatusSchema.default('active'),
   sort: z.enum(listSorts).default('updated'),
-  cursor: z.string().max(1000).optional(),
-  limit: z.int().min(1).max(100).default(20),
+  cursor: listCursorSchema.optional(),
+  limit: listLimitSchema.default(20),
 })
 
 export const searchInputSchema = z.strictObject({
-  query: z.string().min(1).max(1000),
+  query: searchQuerySchema,
   filters: z.strictObject({
-    type: oneOrMany(noteTypeSchema).optional(),
-    tags: z.array(z.string().min(1).max(64)).max(16).optional(),
-    path_prefix: z.string().min(1).max(300).optional(),
-    status: oneOrMany(noteStatusSchema).default(['active']),
-    since: z.iso.datetime({ offset: true }).optional(),
+    type: asList(noteTypeSchema).optional(),
+    tags: searchTagsSchema.optional(),
+    path_prefix: pathPrefixSchema.optional(),
+    status: asList(noteStatusSchema).default(['active']),
+    since: sinceSchema.optional(),
   }).default({
     status: ['active'],
   }),
-  limit: z.int().min(1).max(50).default(10),
-})
+  limit: searchLimitSchema.default(10),
+  mode: z.enum(searchModesUsed).default('keyword'),
+  vector: vectorHitsSchema.default([]),
+}).refine(input => input.mode !== 'keyword' || input.vector.length === 0, 'keyword mode takes no vector hits')
 
 export const contextInputSchema = z.strictObject({
-  topic: z.string().trim().min(1).max(300).optional(),
-  depth: z.union([
-    z.literal(1),
-    z.literal(2),
-  ]).default(1),
-  timeframe: z.string().regex(/^[1-9]\d{0,3}[hdw]$/u, 'timeframe is a count and a unit: h, d or w, such as 7d').default('7d'),
-  budget_tokens: z.int().min(100).max(50_000).default(2000),
-})
+  topic: contextTopicSchema.optional(),
+  depth: contextDepthSchema.default(1),
+  timeframe: timeframeSchema.default('7d'),
+  budget_tokens: budgetTokensSchema.default(2000),
+  vector: vectorHitsSchema.default([]),
+}).refine(input => input.topic !== undefined || input.vector.length === 0, 'vector hits need a topic')
 
 export const forgetInputSchema = z.strictObject({
-  ids: z.array(noteId).min(1).max(50),
-  mode: z.enum(['archive', 'delete']),
-  reason: z.string().trim().min(1).max(500),
+  ids: forgetIdsSchema,
+  mode: z.enum(forgetModes),
+  reason: forgetReasonSchema,
 })
 
 export const applyDerivedInputSchema = z.strictObject({
-  noteId,
+  noteId: noteIdSchema,
   version: z.int().positive(),
   observations: z.array(z.strictObject({
     category: z.string().min(1).max(1000),
@@ -102,6 +145,7 @@ export type ListInput = z.input<typeof listInputSchema>
 export type SearchInput = z.input<typeof searchInputSchema>
 export type ContextInput = z.input<typeof contextInputSchema>
 export type ForgetInput = z.input<typeof forgetInputSchema>
+export type VectorHitInput = z.input<typeof vectorHitsSchema>[number]
 
 export type ListParams = z.output<typeof listInputSchema>
 export type SearchParams = z.output<typeof searchInputSchema>
