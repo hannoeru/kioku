@@ -1,7 +1,8 @@
-import type { AuditEntry, NoteVersionResponse, VersionSummary } from './api/v1/contract'
+import type { AuditEntry, DriftReport, NoteVersionResponse, VersionSummary } from './api/v1/contract'
 import type { DerivedInput } from './indexer/consumer'
 import type { ChunksInput, IndexedNote } from './indexer/vectors'
 import type { MirrorNote, NoteStatus } from './markdown/note'
+import type { ReconcilePage, RepairInput, RowPage, SnapshotRecord, SnapshotTable } from './ops/model'
 import type { ChunksResult } from './vault/chunks'
 import type { AuditInput, ContextInput, EditInput, ForgetInput, ListInput, ReadInput, RestoreInput, SearchInput, WriteInput } from './vault/inputs'
 import type { Actor, IndexJob, Note } from './vault/model'
@@ -12,7 +13,10 @@ import { drizzle } from 'drizzle-orm/durable-sqlite'
 import { migrate } from 'drizzle-orm/durable-sqlite/migrator'
 import { z } from 'zod'
 import migrations from '../drizzle/migrations.js'
+import { hasVectors } from './indexer/vectors'
 import { renderNote } from './markdown/note'
+import { driftReportSchema, neverChecked, repairInputSchema, snapshotRecordSchema, snapshotTableSchema } from './ops/model'
+import { rowPage } from './ops/rows'
 import { describeSecretFindings, scanForSecrets } from './secrets/scan'
 import { applyChunksInputSchema, chunkRows, replaceChunkRows } from './vault/chunks'
 import { applyEditOps } from './vault/edit-ops'
@@ -49,6 +53,7 @@ export interface VaultHealth {
   fts: boolean
   trigram: boolean
   migrations: number
+  last_snapshot_at: string | null
 }
 
 export interface ExportFile {
@@ -68,6 +73,9 @@ export interface ExportPage {
 const EXPORT_PAGE_BYTES = 4 * 1024 * 1024
 const EXPORT_BATCH = 50
 const REINDEX_BATCH = 100
+const RECONCILE_BATCH = 200
+const LAST_SNAPSHOT_KEY = 'ops:last_snapshot'
+const DRIFT_KEY = 'ops:drift'
 const RESIDUAL_COPY_DAYS = 30
 const encoder = new TextEncoder()
 const MEMORY_URL = 'memory://'
@@ -427,7 +435,82 @@ export class VaultDurableObject extends DurableObject<Env> {
       fts: tables.has('notes_fts'),
       trigram: tables.has('notes_fts_tri'),
       migrations,
+      last_snapshot_at: this.lastSnapshot()?.at ?? null,
     }
+  }
+
+  snapshotRows(table: SnapshotTable, after: number | null): RowPage {
+    return rowPage(this.ctx.storage.sql, parse(snapshotTableSchema, table), after)
+  }
+
+  lastSnapshot(): SnapshotRecord | null {
+    return this.ctx.storage.kv.get<SnapshotRecord>(LAST_SNAPSHOT_KEY) ?? null
+  }
+
+  recordSnapshot(record: SnapshotRecord): void {
+    this.ctx.storage.kv.put(LAST_SNAPSHOT_KEY, parse(snapshotRecordSchema, record))
+  }
+
+  reconcilePage(after: string | null): ReconcilePage {
+    const notes = this.store.after(after, RECONCILE_BATCH)
+    return {
+      notes: notes.map(note => ({
+        id: note.id,
+        path: note.path,
+        version: note.version,
+        wants_vectors: hasVectors(note),
+        chunks: chunkRows(this.ctx.storage.sql, note.id).map(row => ({
+          vector_id: row.vector_id,
+          embedded_version: row.embedded_version,
+        })),
+      })),
+      next: notes.length < RECONCILE_BATCH
+        ? null
+        : notes.at(-1)!.id,
+    }
+  }
+
+  deletedNoteIds(): string[] {
+    return this.ctx.storage.sql.exec<{ note_id: string }>(
+      `SELECT DISTINCT note_id FROM audit WHERE op = 'delete' AND note_id IS NOT NULL AND note_id NOT IN (SELECT id FROM notes) ORDER BY note_id`,
+    ).toArray().map(row => row.note_id)
+  }
+
+  async repair(input: RepairInput): Promise<{ enqueued: number }> {
+    const { vectors, mirrors } = parse(repairInputSchema, input)
+    const jobs = this.ctx.storage.transactionSync(() => {
+      for (const id of vectors)
+        this.ctx.storage.sql.exec('UPDATE chunks SET embedded_version = NULL WHERE note_id = ?', id)
+      return [
+        ...new Set([
+          ...vectors,
+          ...mirrors,
+        ]),
+      ].flatMap((id): IndexJob[] => {
+        const note = this.store.byId(id)
+        return note
+          ? [
+              {
+                vault: this.store.vault,
+                noteId: note.id,
+                version: note.version,
+                op: 'upsert',
+              },
+            ]
+          : []
+      })
+    })
+    for (let at = 0; at < jobs.length; at += REINDEX_BATCH)
+      await this.env.INDEX_QUEUE.sendBatch(jobs.slice(at, at + REINDEX_BATCH).map(body => ({ body, contentType: 'json' })))
+    return { enqueued: jobs.length }
+  }
+
+  drift(): DriftReport {
+    return this.ctx.storage.kv.get<DriftReport>(DRIFT_KEY) ?? neverChecked
+  }
+
+  recordDrift(report: DriftReport): void {
+    this.ctx.storage.kv.put(DRIFT_KEY, parse(driftReportSchema, report))
   }
 
   exportNote(id: string): MirrorNote | null {
