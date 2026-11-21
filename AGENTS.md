@@ -8,7 +8,7 @@ Domain terms are in `CONTEXT.md`. Use them in code, tests and reports.
 
 ## Commands
 
-Use Node 26 (`.node-version`). CI reads the same file.
+Use Node 26 (`mise.toml`; run `mise install`). CI reads the same file.
 
 
 Run from the repository root:
