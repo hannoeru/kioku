@@ -1,0 +1,181 @@
+import type { EvalQuery, QueryKind } from './types'
+import { queryKinds } from './types'
+
+export const RECALL_DEPTH = 5
+
+export interface QueryRun {
+  query: EvalQuery
+  ranked: string[]
+}
+
+export interface Score {
+  queries: number
+  recallAt5: number
+  mrr: number
+}
+
+export interface NegativeScore {
+  queries: number
+  empty: number
+  meanResults: number
+}
+
+export interface ModeReport {
+  overall: Score
+  byKind: Partial<Record<QueryKind, Score>>
+  negative: NegativeScore
+}
+
+export function recallAt(run: QueryRun, depth = RECALL_DEPTH): number {
+  const top = new Set(run.ranked.slice(0, depth))
+  return run.query.relevant.filter(path => top.has(path)).length / run.query.relevant.length
+}
+
+export function reciprocalRank(run: QueryRun): number {
+  const relevant = new Set(run.query.relevant)
+  const rank = run.ranked.findIndex(path => relevant.has(path))
+  return rank < 0
+    ? 0
+    : 1 / (rank + 1)
+}
+
+function mean(values: number[]): number {
+  return values.length === 0
+    ? 0
+    : values.reduce((sum, value) => sum + value, 0) / values.length
+}
+
+function score(runs: QueryRun[]): Score {
+  return {
+    queries: runs.length,
+    recallAt5: mean(runs.map(run => recallAt(run))),
+    mrr: mean(runs.map(reciprocalRank)),
+  }
+}
+
+export function modeReport(runs: QueryRun[]): ModeReport {
+  const positive = runs.filter(run => run.query.relevant.length > 0)
+  const negative = runs.filter(run => run.query.relevant.length === 0)
+  const byKind: Partial<Record<QueryKind, Score>> = {}
+  for (const kind of queryKinds) {
+    const ofKind = positive.filter(run => run.query.kind === kind)
+    if (ofKind.length > 0)
+      byKind[kind] = score(ofKind)
+  }
+  return {
+    overall: score(positive),
+    byKind,
+    negative: {
+      queries: negative.length,
+      empty: negative.filter(run => run.ranked.length === 0).length,
+      meanResults: mean(negative.map(run => run.ranked.length)),
+    },
+  }
+}
+
+export interface LabeledPair {
+  duplicate: boolean
+  score: number | null
+}
+
+export interface ThresholdRow {
+  threshold: number
+  flagged: number
+  precision: number | null
+  recall: number
+}
+
+export function thresholdSweep(pairs: LabeledPair[], thresholds: number[]): ThresholdRow[] {
+  const positives = pairs.filter(pair => pair.duplicate).length
+  return thresholds.map((threshold) => {
+    const flagged = pairs.filter(pair => pair.score !== null && pair.score >= threshold)
+    const correct = flagged.filter(pair => pair.duplicate).length
+    return {
+      threshold,
+      flagged: flagged.length,
+      precision: flagged.length === 0
+        ? null
+        : correct / flagged.length,
+      recall: positives === 0
+        ? 0
+        : correct / positives,
+    }
+  })
+}
+
+function fixed(value: number | null): string {
+  return value === null
+    ? '-'
+    : value.toFixed(3)
+}
+
+export function modeTable(reports: Record<string, ModeReport>): string {
+  const modes = Object.keys(reports)
+  const header = [
+    'Query kind',
+    'Queries',
+    ...modes.flatMap(mode => [`${mode} R@5`, `${mode} MRR`]),
+  ]
+  const kinds = queryKinds.filter(kind => modes.some(mode => reports[mode]!.byKind[kind]))
+  const row = (label: string, pick: (report: ModeReport) => Score | undefined) => {
+    const count = pick(reports[modes[0]!]!)?.queries ?? 0
+    return [
+      label,
+      String(count),
+      ...modes.flatMap((mode) => {
+        const found = pick(reports[mode]!)
+        return [
+          fixed(found?.recallAt5 ?? null),
+          fixed(found?.mrr ?? null),
+        ]
+      }),
+    ]
+  }
+  const rows = [
+    ...kinds.map(kind => row(kind, report => report.byKind[kind])),
+    row('all positive', report => report.overall),
+  ]
+  return markdownTable(header, rows)
+}
+
+export function negativeTable(reports: Record<string, ModeReport>): string {
+  return markdownTable(
+    [
+      'Mode',
+      'Negative queries',
+      'Empty results',
+      'Mean results',
+    ],
+    Object.entries(reports).map(([mode, report]) => [
+      mode,
+      String(report.negative.queries),
+      String(report.negative.empty),
+      report.negative.meanResults.toFixed(1),
+    ]),
+  )
+}
+
+export function sweepTable(rows: ThresholdRow[]): string {
+  return markdownTable(
+    [
+      'Threshold',
+      'Flagged',
+      'Precision',
+      'Recall',
+    ],
+    rows.map(row => [
+      row.threshold.toFixed(2),
+      String(row.flagged),
+      fixed(row.precision),
+      fixed(row.recall),
+    ]),
+  )
+}
+
+function markdownTable(header: string[], rows: string[][]): string {
+  return [
+    `| ${header.join(' | ')} |`,
+    `| ${header.map(() => '---').join(' | ')} |`,
+    ...rows.map(row => `| ${row.join(' | ')} |`),
+  ].join('\n')
+}

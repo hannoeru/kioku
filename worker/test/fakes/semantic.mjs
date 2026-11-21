@@ -34,6 +34,31 @@ export function fakeEmbedding(text) {
   return vector.map(value => value / norm)
 }
 
+export async function textKey(text) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+  return [
+    ...new Uint8Array(digest),
+  ].map(byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+export function decodeVector(base64) {
+  const bytes = Uint8Array.from(atob(base64), char => char.charCodeAt(0))
+  const view = new DataView(bytes.buffer)
+  return Array.from({ length: bytes.length / 4 }, (_, index) => view.getFloat32(index * 4, true))
+}
+
+let cache = null
+
+async function cachedEmbedding(text) {
+  const key = await textKey(text)
+  cache.used.add(key)
+  const stored = cache.vectors[key]
+  if (stored !== undefined)
+    return decodeVector(stored)
+  cache.missing.add(text)
+  return fakeEmbedding(text)
+}
+
 export class FakeAi extends WorkerEntrypoint {
   async run(model, input) {
     if (model !== '@cf/baai/bge-m3')
@@ -43,8 +68,27 @@ export class FakeAi extends WorkerEntrypoint {
       : [input.text]
     return {
       shape: [texts.length, DIMENSIONS],
-      data: texts.map(fakeEmbedding),
+      data: cache
+        ? await Promise.all(texts.map(cachedEmbedding))
+        : texts.map(fakeEmbedding),
       pooling: 'cls',
+    }
+  }
+
+  async useEmbeddingCache(vectors) {
+    cache = {
+      vectors,
+      used: new Set(),
+      missing: new Set(),
+    }
+  }
+
+  async embeddingCacheReport() {
+    if (!cache)
+      throw new Error('no embedding cache is loaded')
+    return {
+      used: [...cache.used].sort(),
+      missing: [...cache.missing],
     }
   }
 }

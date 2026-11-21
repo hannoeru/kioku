@@ -18,6 +18,7 @@
     "test": "pnpm -r test",
     "check": "pnpm lint && pnpm typecheck && pnpm test",
     "probe:vectorize": "pnpm --filter @kioku/vectorize-probe probe",
+    "eval": "pnpm --filter @kioku/eval eval",
     "build": "pnpm -r build",
     "kioku": "node cli/src/index.ts"
   },
