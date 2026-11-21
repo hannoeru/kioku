@@ -1,0 +1,102 @@
+# Personal access tokens
+
+A personal access token (PAT) lets a headless agent, such as a Claude Code hook or a script, use `/mcp` without the OAuth sign-in. A PAT starts with `kioku_pat_`. It is bound to scopes and vaults, and it expires.
+
+Use OAuth for interactive clients (claude.ai, ChatGPT, Claude Code in a terminal). Use a PAT only where no browser is available.
+
+## Create a token
+
+1. Open `https://<your-host>/tokens`. If you are not signed in, Kioku sends you to GitHub. Only the GitHub user IDs in `ALLOWED_GITHUB_IDS` can sign in.
+2. Enter a name that tells you where the token is used, for example `laptop hooks`.
+3. Select the scopes:
+   - `memory:read`: search and read notes.
+   - `memory:write`: also write and edit notes. It includes `memory:read`.
+   - `memory:admin`: also forget notes. It includes `memory:write`.
+4. Select the vaults. In M1 the only vault is `personal`.
+5. Select the expiry: 7, 30, 90 or 365 days. The default is 90 days.
+6. Click **Create token**. Copy the token from the box. Kioku shows it only once.
+
+Give each agent or machine its own token with the smallest scopes it needs. Then you can revoke one token without breaking the others.
+
+## Use the token in Claude Code
+
+Claude Code connects to a remote HTTP MCP server with a static `Authorization` header ([Claude Code docs, "Add a remote HTTP server" and "Environment variable expansion in `.mcp.json`"](https://code.claude.com/docs/en/mcp)).
+
+To keep the token out of files, put it in an environment variable and refer to it from `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "kioku": {
+      "type": "http",
+      "url": "https://<your-host>/mcp",
+      "headers": {
+        "Authorization": "Bearer ${KIOKU_TOKEN}"
+      }
+    }
+  }
+}
+```
+
+Set `KIOKU_TOKEN` in the shell that starts Claude Code. Do not use a variable name that starts with `ANTHROPIC_`, because Claude Code reads some of those names as empty in remote server headers.
+
+To add the server for all your projects, use the user scope. The command stores the token in `~/.claude.json`:
+
+```bash
+claude mcp add --transport http --scope user kioku https://<your-host>/mcp \
+  --header "Authorization: Bearer kioku_pat_..."
+```
+
+If Kioku refuses the header, Claude Code reports a failed connection. It does not fall back to OAuth. To check the connection, ask Claude to call the `whoami` tool. The result shows your login, the token scopes, the vaults and `clientId` `pat:<token id>`.
+
+## Use the token in a script
+
+`/mcp` accepts a JSON-RPC request with the token in the `Authorization` header:
+
+```bash
+curl -s https://<your-host>/mcp \
+  -H "Authorization: Bearer $KIOKU_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -H 'MCP-Protocol-Version: 2025-11-25' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"whoami","arguments":{}}}'
+```
+
+## Rotate a token
+
+1. Create a new token with the same name, scopes and vaults.
+2. Put the new token in the agent's configuration.
+3. Check it with `whoami`.
+4. Revoke the old token.
+
+Kioku does not record when a token was last used, so rotate on a schedule. A short expiry makes rotation necessary.
+
+## Revoke a token
+
+Open `/tokens` and click **Revoke** next to the token. Kioku deletes the token record. Workers KV can take up to 60 seconds to show the deletion at all Cloudflare locations, so a revoked token can work for that time.
+
+When you remove a GitHub user ID from `ALLOWED_GITHUB_IDS`, all tokens of that user stop working at once.
+
+## Errors
+
+| Response | Cause |
+| --- | --- |
+| `401` with `error="invalid_token"` | The token is unknown, changed, expired or revoked, or its owner is not on the allowlist. |
+| `403` with `error="insufficient_scope"` | The token does not have the scope that the request needs. |
+
+## How Kioku stores tokens
+
+- Kioku stores only the SHA-256 hash of the token. The KV key is `kioku-pat:<hash in hex>` in `OAUTH_KV`.
+- The value and the key metadata hold `{ id, name, scopes, vaults, githubId, login, createdAt, expiresAt }`. Times are seconds since the Unix epoch. The `/tokens` page reads the metadata from one KV list, so it never needs the token.
+- The KV entry expires at `expiresAt`. Kioku also checks `expiresAt` on each request.
+- A request with a token reads KV once and writes nothing.
+- Kioku checks the token in the `resolveExternalToken` hook of `OAuthProvider`. The hook runs only for bearer tokens that the provider did not issue. The `/mcp` handler gets the same props as for an OAuth token (`githubId`, `login`, `scopes`, `vaults`) plus `tokenId`.
+
+## Dashboard sign-in
+
+`GET /login?return_to=<path>` starts the GitHub sign-in without an MCP client. `return_to` must be a path on this server. The default is `/tokens`.
+
+- Kioku sends a `state` that starts with `kioku-login.` and a PKCE challenge to GitHub. It stores the PKCE verifier and `return_to` in KV under `kioku-login:<SHA-256 of the state in hex>` for 10 minutes, and sets the `state` in a `__Host-kioku_login` cookie.
+- GitHub returns to the same callback as the MCP flow, `/oauth/github/callback`, so the GitHub App needs no second callback URL. The `kioku-login.` prefix sends the request to the dashboard flow. Each flow then checks its own state, cookie and record, so a state from one flow fails in the other.
+- The callback accepts the state only once, only from the browser that has the cookie, and only within 10 minutes. It checks the numeric GitHub ID against the allowlist, drops the GitHub token, sets `__Host-kioku_session` and redirects to `return_to`.
+- The forms on `/tokens` need an `Origin` header equal to `PUBLIC_ORIGIN` and a CSRF token. The CSRF token is an HMAC of the session cookie, so it works only with that session.

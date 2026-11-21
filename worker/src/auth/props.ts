@@ -3,6 +3,7 @@ import type { GithubIdentity } from './github'
 export interface AuthProps extends GithubIdentity {
   scopes: string[]
   vaults: string[]
+  tokenId?: string
 }
 
 export const defaultVaults = ['personal']
