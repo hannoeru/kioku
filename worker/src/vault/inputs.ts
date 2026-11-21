@@ -103,7 +103,6 @@ export type SearchInput = z.input<typeof searchInputSchema>
 export type ContextInput = z.input<typeof contextInputSchema>
 export type ForgetInput = z.input<typeof forgetInputSchema>
 
-export type WriteParams = z.output<typeof writeInputSchema>
 export type ListParams = z.output<typeof listInputSchema>
 export type SearchParams = z.output<typeof searchInputSchema>
 export type ContextParams = z.output<typeof contextInputSchema>

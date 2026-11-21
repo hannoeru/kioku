@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { randomToken, sha256Hex } from '../auth/crypto'
 import { memoryScopes } from '../auth/scopes'
 
-export const tokenPrefix = 'kioku_pat_'
+const tokenPrefix = 'kioku_pat_'
 export const expiryDays = [7, 30, 90, 365] as const
 export const defaultExpiryDays = 90
 

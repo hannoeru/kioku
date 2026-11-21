@@ -28,8 +28,19 @@ export interface Provenance {
   source: JsonValue | null
 }
 
-export function retrieved(provenance: Provenance, text: string): Retrieved {
-  return { notice: RETRIEVED_NOTICE, provenance, text }
+export function retrieved(vault: string, { id, path, version, updated_at, source }: Omit<Provenance, 'vault'>, text: string): Retrieved {
+  return {
+    notice: RETRIEVED_NOTICE,
+    provenance: {
+      vault,
+      id,
+      path,
+      version,
+      updated_at,
+      source,
+    },
+    text,
+  }
 }
 
 export function renderRetrieved({ notice, provenance, text }: Retrieved): string {
