@@ -1,13 +1,15 @@
 import type { Context } from 'hono'
 import type { SignInConfig } from './config'
 import type { GithubIdentity } from './github'
-import { generateSignedCookie, getSignedCookie } from 'hono/cookie'
+import { generateSignedCookie, getCookie, getSignedCookie } from 'hono/cookie'
 import { z } from 'zod'
+import { hmac, randomToken } from './crypto'
 
 const cookieName = 'kioku_session'
 const sessionSeconds = 12 * 60 * 60
 
 const sessionSchema = z.object({
+  sid: z.string().min(1),
   githubId: z.number().int().positive(),
   login: z.string().min(1),
   expiresAt: z.number().int(),
@@ -15,13 +17,25 @@ const sessionSchema = z.object({
 
 export function sessionCookie(config: SignInConfig, identity: GithubIdentity): Promise<string> {
   const expiresAt = Math.floor(Date.now() / 1000) + sessionSeconds
-  const value = JSON.stringify({ githubId: identity.githubId, login: identity.login, expiresAt })
+  const value = JSON.stringify({
+    sid: randomToken(),
+    githubId: identity.githubId,
+    login: identity.login,
+    expiresAt,
+  })
   return generateSignedCookie(cookieName, value, config.cookieSecret, {
     prefix: 'host',
     httpOnly: true,
     sameSite: 'Lax',
     maxAge: sessionSeconds,
   })
+}
+
+export async function sessionCsrfToken(c: Context, config: SignInConfig): Promise<string | undefined> {
+  const session = getCookie(c, cookieName, 'host')
+  return session
+    ? hmac(config.cookieSecret, `kioku-csrf:${session}`)
+    : undefined
 }
 
 export async function readSession(c: Context, config: SignInConfig): Promise<GithubIdentity | undefined> {

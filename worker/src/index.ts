@@ -6,18 +6,22 @@ import { parsePublicOrigin } from './auth/config'
 import { authRoutes } from './auth/routes'
 import { memoryScopes } from './auth/scopes'
 import { mcpApiHandler } from './mcp/handler'
+import { resolvePersonalAccessToken, withPersonalAccessTokenAuth } from './tokens/resolve'
+import { tokenRoutes } from './tokens/routes'
 
 export { VaultDurableObject } from './vault'
 
 const publicOrigin = parsePublicOrigin(env.PUBLIC_ORIGIN)
+const resource = `${publicOrigin}/mcp`
 
 const app = new Hono<{ Bindings: AuthBindings }>()
 app.get('/api/health', c => c.json({ ok: true }))
 app.route('/', authRoutes(publicOrigin))
+app.route('/', tokenRoutes(publicOrigin))
 
 const oauthProvider = new OAuthProvider<Env>({
   apiRoute: '/mcp',
-  apiHandler: mcpApiHandler(publicOrigin),
+  apiHandler: withPersonalAccessTokenAuth(mcpApiHandler(publicOrigin)),
   defaultHandler: {
     fetch: (request, env, ctx) => app.fetch(request, env, ctx),
   },
@@ -27,8 +31,9 @@ const oauthProvider = new OAuthProvider<Env>({
   clientIdMetadataDocumentEnabled: true,
   scopesSupported: [...memoryScopes],
   requiredScopes: ['memory:read'],
+  resolveExternalToken: resolvePersonalAccessToken(resource),
   resourceMetadata: {
-    resource: `${publicOrigin}/mcp`,
+    resource,
     authorization_servers: [publicOrigin],
     bearer_methods_supported: ['header'],
     resource_name: 'Kioku',

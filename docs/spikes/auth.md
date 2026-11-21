@@ -28,7 +28,7 @@ Still open: the owner must connect claude.ai, ChatGPT and Grok to a deployed Wor
 | `POST /oauth/token` | library | Code exchange with PKCE, rotating refresh tokens and revocation (RFC 7009). |
 | `GET /authorize` | `src/auth/routes.ts` | Validates the request, then shows the consent page, or skips it for a remembered approval. |
 | `POST /authorize` | `src/auth/routes.ts` | Allow or Deny. Allow goes to GitHub, or straight back to the client when a session exists. |
-| `GET /oauth/github/callback` | `src/auth/routes.ts` | Finishes the GitHub sign-in, checks the allowlist and issues the grant. |
+| `GET /oauth/github/callback` | `src/auth/routes.ts` | Finishes the GitHub sign-in, checks the allowlist and issues the grant. A `state` that starts with `kioku-login.` belongs to the dashboard sign-in instead (see `docs/tokens.md`). |
 | `POST /mcp` | `src/mcp/handler.ts` | `createMcpHandler` behind the token check. Needs `memory:read` (or a scope that implies it). |
 | `GET /api/health` | `src/index.ts` | Unchanged. |
 
@@ -142,6 +142,6 @@ Grok's registration method is the open M0 question. Record items 1 and 4 for Gro
 
 ## Notes for M1
 
-- Personal access tokens: `src/index.ts` keeps the default export as a plain `fetch` that calls `oauthProvider.fetch()`, so a `kioku_pat_` check can run first. The library also has `resolveExternalToken`, which runs only for bearer tokens that are not in its KV and keeps the `401` challenge and `ctx.auth` the same for both token kinds. I propose to use it for PATs instead of an outer check.
+- Personal access tokens are checked in the library's `resolveExternalToken` hook. See `docs/tokens.md`.
 - The design's Development and testing section names `@cloudflare/vitest-pool-workers`. The repository uses its replacement, `@cloudflare/vitest-plugin`.
 - `createMcpHandler` needs a `Host` header. Real requests have one. Tests that build a `Request` by hand must set it.

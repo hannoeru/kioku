@@ -7,6 +7,7 @@ import { Hono } from 'hono'
 import { parseSignInConfig } from './config'
 import { renderConsentPage } from './consent-page'
 import { createPkcePair, fetchGithubIdentity, githubAuthorizeUrl } from './github'
+import { beginLogin, finishLogin, isLoginState, LoginError, parseReturnTo } from './login'
 import { defaultVaults, grantUserIdFor, subjectFor } from './props'
 import { isMemoryScope } from './scopes'
 import { readSession, sessionCookie } from './session'
@@ -77,9 +78,27 @@ export function authRoutes(publicOrigin: string) {
     return redirect(githubAuthorizeUrl(config, githubRedirectUri, upstream.state, pkce.challenge), upstream.headers)
   })
 
-  app.get(githubCallbackPath, async (c) => {
-    const oauth = c.env.OAUTH_PROVIDER
+  app.get('/login', async (c) => {
     const config = parseSignInConfig(c.env)
+    const returnTo = parseReturnTo(c.req.query('return_to'), publicOrigin)
+    if (!returnTo)
+      return plainText('return_to must be a path on this server', 400)
+    c.header('Cache-Control', 'no-store')
+    if (await readSession(c, config))
+      return c.redirect(returnTo)
+    return c.redirect(await beginLogin(c, config, githubRedirectUri, returnTo))
+  })
+
+  app.get(githubCallbackPath, async (c) => {
+    const config = parseSignInConfig(c.env)
+    c.header('Cache-Control', 'no-store')
+    if (isLoginState(c.req.query('state') ?? '')) {
+      const { identity, returnTo } = await finishLogin(c, config, githubRedirectUri)
+      c.header('Set-Cookie', await sessionCookie(config, identity), { append: true })
+      return c.redirect(returnTo)
+    }
+
+    const oauth = c.env.OAUTH_PROVIDER
     const resumed = await oauth.finishUpstream<UpstreamData>(c.req.raw)
     const code = c.req.query('code')
     if (c.req.query('error') || !code)
@@ -94,6 +113,8 @@ export function authRoutes(publicOrigin: string) {
   })
 
   app.onError((error) => {
+    if (error instanceof LoginError)
+      return plainText(error.message, error.status)
     if (error instanceof AuthorizationError && error.redirectTo)
       return redirect(error.redirectTo, new Headers())
     if (error instanceof AuthorizationError || error instanceof CimdFetchError) {
@@ -146,6 +167,13 @@ async function issueGrant(oauth: OAuthHelpers, request: AuthRequest, identity: G
     props,
   })
   return redirectTo
+}
+
+function plainText(message: string, status: number): Response {
+  return new Response(message, {
+    status,
+    headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+  })
 }
 
 function redirect(location: string, headers: Headers): Response {
