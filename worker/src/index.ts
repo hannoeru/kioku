@@ -3,11 +3,13 @@ import { OAuthProvider } from '@cloudflare/workers-oauth-provider'
 import { env } from 'cloudflare:workers'
 import { Hono } from 'hono'
 import { parsePublicOrigin } from './auth/config'
+import { defaultVaults } from './auth/props'
 import { authRoutes } from './auth/routes'
 import { memoryScopes } from './auth/scopes'
 import { mcpApiHandler } from './mcp/handler'
 import { resolvePersonalAccessToken, withPersonalAccessTokenAuth } from './tokens/resolve'
 import { tokenRoutes } from './tokens/routes'
+import { vaultStub } from './vault/stub'
 
 export { VaultDurableObject } from './vault'
 
@@ -15,7 +17,10 @@ const publicOrigin = parsePublicOrigin(env.PUBLIC_ORIGIN)
 const resource = `${publicOrigin}/mcp`
 
 const app = new Hono<{ Bindings: AuthBindings }>()
-app.get('/api/health', c => c.json({ ok: true }))
+app.get('/api/health', async (c) => {
+  const vault = await vaultStub(c.env, defaultVaults[0]!).health()
+  return c.json({ ok: vault.fts && vault.trigram, vault })
+})
 app.route('/', authRoutes(publicOrigin))
 app.route('/', tokenRoutes(publicOrigin))
 
@@ -44,7 +49,15 @@ export default {
   fetch(request, env, ctx) {
     return oauthProvider.fetch(request, env, ctx)
   },
-  async queue(batch) {
-    batch.ackAll()
+  async queue(batch, env) {
+    // The Markdown parser loads only for queue batches, so it stays off the request path.
+    const { handleIndexBatch } = await import('./indexer/consumer')
+    await handleIndexBatch(batch, {
+      bucket: env.MIRROR,
+      loadNote: (vault, id) => vaultStub(env, vault).exportNote(id),
+      applyDerived: async (vault, input) => {
+        await vaultStub(env, vault).applyDerived(input)
+      },
+    })
   },
 } satisfies ExportedHandler<Env>

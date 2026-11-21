@@ -1,6 +1,7 @@
 import type { DrizzleSqliteDODatabase } from 'drizzle-orm/durable-sqlite'
 import type { Derived } from '../markdown/derived'
-import type { Actor, IndexJob, Note, NoteStatus, NoteType, RpcJson } from './model'
+import type { JsonValue } from '../markdown/note'
+import type { Actor, IndexJob, Note, NoteStatus, NoteType } from './model'
 import type * as schema from './schema'
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { monotonicFactory } from 'ulid'
@@ -32,7 +33,7 @@ export interface NewNote {
   path?: string
   topic_key?: string
   pinned: boolean
-  source: Record<string, RpcJson>
+  source: Record<string, JsonValue>
   contentHash: string
 }
 
@@ -66,12 +67,12 @@ export function toNote(row: NoteRow): Note {
     status: row.status as NoteStatus,
     topic_key: row.topicKey,
     body: row.body,
-    frontmatter: JSON.parse(row.frontmatterJson) as Record<string, RpcJson>,
+    frontmatter: JSON.parse(row.frontmatterJson) as Record<string, JsonValue>,
     tags: JSON.parse(row.tagsJson) as string[],
     version: row.version,
     supersedes: row.supersedes,
     superseded_by: row.supersededBy,
-    source: JSON.parse(row.sourceJson) as RpcJson,
+    source: JSON.parse(row.sourceJson) as JsonValue,
     content_hash: row.contentHash,
     pinned: row.pinned,
     created_at: row.createdAt,

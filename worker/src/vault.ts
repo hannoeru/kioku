@@ -1,7 +1,8 @@
 import type { DrizzleSqliteDODatabase } from 'drizzle-orm/durable-sqlite'
 import type { DerivedInput } from './indexer/consumer'
+import type { MirrorNote } from './markdown/note'
 import type { ContextInput, EditInput, ForgetInput, ListInput, ReadInput, SearchInput, WriteInput } from './vault/inputs'
-import type { Actor, IndexJob, Note, VaultMirrorNote } from './vault/model'
+import type { Actor, IndexJob, Note } from './vault/model'
 import type { ContextResult, IncomingLink, NoteSummary, OutgoingLink, SearchResult } from './vault/recall'
 import type { Duplicate, NoteChange } from './vault/store'
 import { DurableObject } from 'cloudflare:workers'
@@ -33,6 +34,12 @@ export type ReadNote = Note & { links?: { outgoing: OutgoingLink[], incoming: In
 export interface ForgetResult {
   results: { id: string, result: 'archived' | 'deleted' | 'unchanged' | 'not_found' }[]
   residual_copies: { do_point_in_time_recovery_until: string, r2_snapshots_until: string }
+}
+
+export interface VaultHealth {
+  fts: boolean
+  trigram: boolean
+  migrations: number
 }
 
 const RESIDUAL_COPY_DAYS = 30
@@ -281,7 +288,21 @@ export class VaultDurableObject extends DurableObject<Env> {
     }
   }
 
-  exportNote(id: string): VaultMirrorNote | null {
+  health(): VaultHealth {
+    const tables = new Set(this.ctx.storage.sql.exec<{ name: string }>(
+      `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('notes_fts', 'notes_fts_tri')`,
+    ).toArray().map(row => row.name))
+    const { migrations } = this.ctx.storage.sql.exec<{ migrations: number }>(
+      'SELECT count(*) AS migrations FROM __drizzle_migrations',
+    ).one()
+    return {
+      fts: tables.has('notes_fts'),
+      trigram: tables.has('notes_fts_tri'),
+      migrations,
+    }
+  }
+
+  exportNote(id: string): MirrorNote | null {
     const note = this.store.byId(id)
     if (!note)
       return null

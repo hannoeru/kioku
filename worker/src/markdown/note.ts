@@ -16,7 +16,14 @@ export const noteStatuses = ['active', 'superseded', 'archived'] as const
 
 export type NoteType = typeof noteTypes[number]
 export type NoteStatus = typeof noteStatuses[number]
-export type JsonValue = z.infer<ReturnType<typeof z.json>>
+type JsonLeaf = string | number | boolean | null
+type Json1 = JsonLeaf | JsonLeaf[] | { [key: string]: JsonLeaf }
+type Json2 = JsonLeaf | Json1[] | { [key: string]: Json1 }
+type Json3 = JsonLeaf | Json2[] | { [key: string]: Json2 }
+// A recursive JSON type through the Durable Object RPC stub types fails with TS2589, so the static type stops four levels deep. Deeper runtime values stay intact.
+export type JsonValue = JsonLeaf | Json3[] | { [key: string]: Json3 }
+
+const jsonSchema = z.json() as z.ZodType<JsonValue>
 
 /** The full current state of a note, as the mirror stores it. */
 export interface MirrorNote {
@@ -51,13 +58,13 @@ const frontmatterSchema = z.object({
   supersedes: z.string().nullable().default(null),
   superseded_by: z.string().nullable().default(null),
   pinned: z.boolean(),
-  source: z.json().nullable().default(null),
+  source: jsonSchema.nullable().default(null),
   created_at: z.string(),
   updated_at: z.string(),
 })
 
 const fixedKeys = new Set<string>(Object.keys(frontmatterSchema.shape))
-const extraSchema = z.record(z.string(), z.json())
+const extraSchema = z.record(z.string(), jsonSchema)
 
 const OPEN = '---\n'
 const CLOSE = '\n---\n'
