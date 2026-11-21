@@ -1,8 +1,8 @@
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { describe, expect, it } from 'vitest'
+import { assert, describe, expect, it } from 'vitest'
 import { vaultStub } from '../src/vault/stub'
-import { actor, created, note, openVault, rejection, testVaultName } from './fixtures/vault'
+import { actor, captureJobs, created, note, openVault, rejection, testVaultName } from './fixtures/vault'
 
 describe('vault stub', () => {
   it('rejects a vault name outside ^[a-z][a-z0-9-]{0,31}$', () => {
@@ -79,19 +79,37 @@ describe('write', () => {
     expect(await rejection(vault.write(actor, note('Big', 'x'.repeat(64 * 1024 + 1))))).toMatch(/limit is 65536/)
   })
 
-  it('rejects a title or body with a secret and audits only the rule ids', async () => {
+  it('returns rejected with the rule ids for a secret, audits only the rule ids and sends no job', async () => {
     const vault = openVault()
     const key = `ghp_${crypto.randomUUID().replaceAll('-', '')}aB3d`
-    expect(await rejection(vault.write(actor, note('Deploy keys', `backup job token ${key}`)))).toMatch(/does not store secrets/)
+    const { result, jobs } = await captureJobs(vault, async instance => instance.write(actor, note('Deploy keys', `backup job token ${key}`)))
+    expect(result).toEqual({
+      status: 'rejected',
+      message: expect.stringContaining('does not store secrets'),
+      rules: ['github-pat'],
+    })
+    expect(jobs).toEqual([])
     const rows = await runInDurableObject(vault, (_instance, state) => ({
       notes: state.storage.sql.exec('SELECT id FROM notes').toArray().length,
+      versions: state.storage.sql.exec('SELECT note_id FROM note_versions').toArray().length,
       audit: state.storage.sql.exec<{ op: string, summary: string }>('SELECT op, summary FROM audit').toArray(),
     }))
     expect(rows.notes).toBe(0)
-    expect(rows.audit).toHaveLength(1)
-    expect(rows.audit[0]!.op).toBe('write_rejected')
-    expect(rows.audit[0]!.summary).toMatch(/^secret scan: [\w-]+(,[\w-]+)*$/)
-    expect(rows.audit[0]!.summary).not.toContain(key.slice(4))
+    expect(rows.versions).toBe(0)
+    expect(rows.audit).toEqual([
+      { op: 'write_rejected', summary: 'secret scan: github-pat' },
+    ])
+    expect(JSON.stringify(rows.audit)).not.toContain(key.slice(4))
+  })
+
+  it('lists each rule id once when the title and body hold secrets of the same rule', async () => {
+    const vault = openVault()
+    const key = () => `ghp_${crypto.randomUUID().replaceAll('-', '')}aB3d`
+    const result = await vault.write(actor, note(`Key ${key()}`, `token ${key()}`))
+    expect(result).toMatchObject({
+      status: 'rejected',
+      rules: ['github-pat'],
+    })
   })
 
   it('rejects invalid input with a readable message', async () => {
@@ -125,17 +143,19 @@ describe('dedup before commit', () => {
     const vault = openVault()
     const first = await created(vault, note('Store choice', 'DO.', { topic_key: 'kioku/primary-store' }))
     const result = await vault.write(actor, note('Totally different words', 'D1.', { topic_key: 'kioku/primary-store' }))
-    expect(result.duplicates).toEqual([
-      expect.objectContaining({ id: first.id, reason: 'topic_key', score: 1 }),
-    ])
-    expect(result.status).toBe('duplicates')
+    expect(result).toEqual({
+      status: 'duplicates',
+      duplicates: [
+        expect.objectContaining({ id: first.id, reason: 'topic_key', score: 1 }),
+      ],
+    })
   })
 
   it('returns similar titles from fts with a trigram similarity score', async () => {
     const vault = openVault()
     const first = await created(vault, note('Cloudflare Workers CPU limits', 'Ten ms.'))
     const result = await vault.write(actor, note('Cloudflare Workers CPU limit', 'Thirty seconds.'))
-    expect(result.status).toBe('duplicates')
+    assert(result.status === 'duplicates')
     expect(result.duplicates[0]).toMatchObject({ id: first.id, reason: 'similar_title' })
     expect(result.duplicates[0]!.score).toBeGreaterThanOrEqual(0.6)
     expect(result.duplicates[0]!.score).toBeLessThan(1)

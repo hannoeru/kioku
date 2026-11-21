@@ -1,8 +1,9 @@
 import type { Connection } from './fixtures/mcp'
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RETRIEVED_NOTICE } from '../src/mcp/retrieved'
+import { VaultDurableObject } from '../src/vault'
 import { vaultStub } from '../src/vault/stub'
 import { oauthConnection, patConnection, rpc, text, tool } from './fixtures/mcp'
 
@@ -141,7 +142,11 @@ describe('memory_write', () => {
     const connection = await writer()
     const result = await tool(connection, 'memory_write', { title: 'Deploy notes', body: `token ghp_${'a1B2c3D4e5'.repeat(3)}123456`, type: 'note' })
     expect(result.isError).toBe(true)
-    expect(result.structuredContent).toMatchObject({ status: 'rejected', duplicates: [] })
+    expect(result.structuredContent).toMatchObject({
+      status: 'rejected',
+      rules: ['github-pat'],
+      duplicates: [],
+    })
     expect(text(result)).toContain('does not store secrets')
     expect((await tool(connection, 'memory_list', {})).structuredContent.items).toEqual([])
   })
@@ -350,7 +355,57 @@ describe('memory_edit', () => {
       ],
     })
     expect(result.isError).toBe(true)
-    expect(result.structuredContent).toMatchObject({ status: 'rejected', id: note.id })
+    expect(result.structuredContent).toMatchObject({
+      status: 'rejected',
+      rules: ['github-pat'],
+      id: note.id,
+    })
+    expect(text(result)).toContain('does not store secrets')
+  })
+})
+
+describe('secret rejection mapping', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('maps the vault rejected status to a tool error whatever the message says', async () => {
+    const connection = await writer()
+    const rejected = {
+      status: 'rejected' as const,
+      message: 'Custom wording from the vault.',
+      rules: ['custom-rule'],
+    }
+    vi.spyOn(VaultDurableObject.prototype, 'write').mockResolvedValue(rejected)
+    vi.spyOn(VaultDurableObject.prototype, 'edit').mockResolvedValue(rejected)
+
+    const written = await tool(connection, 'memory_write', { title: 'Plain', body: 'Nothing secret.', type: 'fact' })
+    expect(written.isError).toBe(true)
+    expect(text(written)).toBe('Custom wording from the vault.')
+    expect(written.structuredContent).toEqual({
+      status: 'rejected',
+      message: 'Custom wording from the vault.',
+      rules: ['custom-rule'],
+      vault: expect.any(String),
+      duplicates: [],
+    })
+
+    const id = '01J0000000000000000000000A'
+    const edited = await tool(connection, 'memory_edit', {
+      id,
+      if_version: 1,
+      ops: [
+        { op: 'append', text: 'x' },
+      ],
+    })
+    expect(edited.isError).toBe(true)
+    expect(edited.structuredContent).toEqual({
+      status: 'rejected',
+      message: 'Custom wording from the vault.',
+      rules: ['custom-rule'],
+      vault: expect.any(String),
+      id,
+    })
   })
 })
 
