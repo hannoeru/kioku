@@ -20,13 +20,17 @@ import { changeSummary, VaultStore } from './vault/store'
 import { VAULT_NAME } from './vault/stub'
 import { byteLength, contentHash } from './vault/text'
 
+export interface SecretRejection { status: 'rejected', message: string, rules: string[] }
+
 export type WriteResult
-  = | { status: 'created', id: string, version: number, path: string, superseded: string[], duplicates: Duplicate[] }
+  = | SecretRejection
+    | { status: 'created', id: string, version: number, path: string, superseded: string[], duplicates: Duplicate[] }
     | { status: 'duplicates', duplicates: Duplicate[] }
     | { status: 'tombstoned', deleted_at: string, reason: string, duplicates: [] }
 
 export type EditResult
-  = | { status: 'updated' | 'unchanged', id: string, version: number, path: string }
+  = | SecretRejection
+    | { status: 'updated' | 'unchanged', id: string, version: number, path: string }
     | { status: 'conflict', current: Note }
 
 export type ReadNote = Note & { links?: { outgoing: OutgoingLink[], incoming: IncomingLink[] } }
@@ -90,7 +94,9 @@ export class VaultDurableObject extends DurableObject<Env> {
     const who = parse(actorSchema, actor)
     const note = parse(writeInputSchema, input)
     checkBodySize(note.body)
-    this.rejectSecrets(who, 'write', null, note.title, note.body)
+    const rejected = this.rejectSecrets(who, 'write', null, note.title, note.body)
+    if (rejected)
+      return rejected
     const hash = await contentHash(note.title, note.body)
 
     const tombstone = this.store.tombstone(hash)
@@ -121,17 +127,22 @@ export class VaultDurableObject extends DurableObject<Env> {
     }
   }
 
-  private rejectSecrets(actor: Actor, op: 'write' | 'edit', noteId: string | null, title: string, body: string): void {
+  private rejectSecrets(actor: Actor, op: 'write' | 'edit', noteId: string | null, title: string, body: string): SecretRejection | undefined {
     const findings = [
       ...scanForSecrets(title),
       ...scanForSecrets(body),
     ]
     if (findings.length === 0)
-      return
-    this.store.rejection(actor, op, noteId, [
+      return undefined
+    const rules = [
       ...new Set(findings.map(finding => finding.rule)),
-    ])
-    throw new Error(describeSecretFindings(findings))
+    ]
+    this.store.rejection(actor, op, noteId, rules)
+    return {
+      status: 'rejected',
+      message: describeSecretFindings(findings),
+      rules,
+    }
   }
 
   private activeNote(id: string): Note {
@@ -154,7 +165,9 @@ export class VaultDurableObject extends DurableObject<Env> {
 
     const draft = applyEditOps(note.body, ops)
     checkBodySize(draft.body)
-    this.rejectSecrets(who, 'edit', id, draft.frontmatter.title ?? note.title, draft.body)
+    const rejected = this.rejectSecrets(who, 'edit', id, draft.frontmatter.title ?? note.title, draft.body)
+    if (rejected)
+      return rejected
     const change: NoteChange = {}
     if (draft.body !== note.body)
       change.body = draft.body

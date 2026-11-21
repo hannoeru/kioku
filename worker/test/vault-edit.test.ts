@@ -1,7 +1,8 @@
 import type { VaultDurableObject } from '../src/vault'
 import type { EditInput } from '../src/vault/inputs'
+import { runInDurableObject } from 'cloudflare:test'
 import { describe, expect, it } from 'vitest'
-import { actor, created, note, openVault, rejection } from './fixtures/vault'
+import { actor, captureJobs, created, note, openVault, rejection } from './fixtures/vault'
 
 const BODY = `Intro line.
 
@@ -164,20 +165,30 @@ describe('edit ops', () => {
     })).toMatchObject({ status: 'unchanged', version: 1 })
   })
 
-  it('rejects an edit that adds a secret', async () => {
+  it('returns rejected with the rule ids for an edit that adds a secret and leaves the note unchanged', async () => {
     const vault = openVault()
     const { id } = await created(vault, note('Tokens', 'Body.'))
-    const message = await rejection(vault.edit(actor, {
+    const key = `ghp_${crypto.randomUUID().replaceAll('-', '')}aB3d`
+    const { result, jobs } = await captureJobs(vault, async instance => instance.edit(actor, {
       id,
       if_version: 1,
       ops: [
-        { op: 'append', text: `token ghp_${crypto.randomUUID().replaceAll('-', '')}aB3d` },
+        { op: 'append', text: `token ${key}` },
       ],
     }))
-    expect(message).toMatch(/does not store secrets/)
+    expect(result).toEqual({
+      status: 'rejected',
+      message: expect.stringContaining('does not store secrets'),
+      rules: ['github-pat'],
+    })
+    expect(jobs).toEqual([])
     expect((await vault.read(actor, {
       refs: [id],
-    })).notes[0]!.version).toBe(1)
+    })).notes[0]).toMatchObject({ version: 1, body: 'Body.' })
+    const audit = await runInDurableObject(vault, (_instance, state) =>
+      state.storage.sql.exec<{ op: string, note_id: string | null, summary: string }>('SELECT op, note_id, summary FROM audit ORDER BY id').toArray())
+    expect(audit.at(-1)).toEqual({ op: 'edit_rejected', note_id: id, summary: 'secret scan: github-pat' })
+    expect(JSON.stringify(audit)).not.toContain(key.slice(4))
   })
 })
 

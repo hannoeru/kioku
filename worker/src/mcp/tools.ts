@@ -132,22 +132,6 @@ function result<T extends Record<string, unknown>>(text: string, structuredConte
   }
 }
 
-const SECRET_REJECTION = /^The text looks like it contains (?:a secret|\d+ secrets):/u
-
-async function secretRejection<T>(call: () => Promise<T>): Promise<T | { status: 'rejected', message: string }> {
-  try {
-    return await call()
-  }
-  catch (error) {
-    const message = error instanceof Error
-      ? error.message
-      : String(error)
-    if (SECRET_REJECTION.test(message))
-      return { status: 'rejected', message }
-    throw error
-  }
-}
-
 export function registerMemoryTools(server: McpServer, caller: Caller | undefined): void {
   server.registerTool('memory_search', {
     title: 'Search memory',
@@ -358,6 +342,7 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
       superseded: z.array(z.string()).optional(),
       duplicates: z.array(duplicateSchema),
       deleted_at: z.string().optional(),
+      rules: z.array(z.string()).optional(),
     }),
     annotations: {
       readOnlyHint: false,
@@ -369,14 +354,15 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
     const self = signedIn(caller)
     requireScope(self, 'memory:write', 'memory_write')
     const name = vaultFor(self, vault)
-    const written = await secretRejection(async () => await vaultStub(env, name).write(self.actor, {
+    const written = await vaultStub(env, name).write(self.actor, {
       ...input,
       source: { ...source, client: self.actor.clientId },
-    }))
+    })
     if (written.status === 'rejected') {
       return result(written.message, {
         status: 'rejected',
         message: written.message,
+        rules: written.rules,
         vault: name,
         duplicates: [],
       }, true)
@@ -446,6 +432,7 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
       version: z.int().optional(),
       url: z.string().optional(),
       current: fullNoteSchema.optional(),
+      rules: z.array(z.string()).optional(),
     }),
     annotations: {
       readOnlyHint: false,
@@ -457,11 +444,12 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
     const self = signedIn(caller)
     requireScope(self, 'memory:write', 'memory_edit')
     const name = vaultFor(self, vault)
-    const edited = await secretRejection(async () => await vaultStub(env, name).edit(self.actor, input))
+    const edited = await vaultStub(env, name).edit(self.actor, input)
     if (edited.status === 'rejected') {
       return result(edited.message, {
         status: 'rejected',
         message: edited.message,
+        rules: edited.rules,
         vault: name,
         id: input.id,
       }, true)

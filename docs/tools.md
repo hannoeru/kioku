@@ -69,12 +69,12 @@ Loads the context for a session in one call. Annotations: read-only, idempotent.
 Creates a note, or supersedes one. Annotations: not read-only, not destructive, not idempotent.
 
 - Arguments: `title`, `body`, `type`; `tags`, `path`, `topic_key`; `supersedes` (an ID) or `supersede_topic: true` (with `topic_key`); `on_duplicate` (`return` or `create`, default `return`); `source`; `pinned`.
-- Output: `{ status, message, vault, id?, version?, path?, url?, superseded?, duplicates[], deleted_at? }`.
+- Output: `{ status, message, vault, id?, version?, path?, url?, superseded?, duplicates[], deleted_at?, rules? }`.
 - `status` is one of:
   - `created`: the note is written. `duplicates` lists similar notes that `on_duplicate: "create"` let through.
-  - `duplicates`: nothing is written. `duplicates` lists the candidates with `score` and `reason` (`topic_key`, `title` or `similar_title`).
+  - `duplicates`: nothing is written. `duplicates` lists the candidates with `score` and `reason` (`topic_key`, `title` or `similar_title`). Keyword dedup matches titles by trigram similarity of 0.6 or more, so it does not catch short Japanese title variants such as 東京の天気 and 東京の天気予報. Semantic dedup in M2 catches them.
   - `tombstoned`: nothing is written, because the user deleted the same content before.
-  - `rejected`: nothing is written, because the text looks like it contains a secret. This result also has `isError: true`.
+  - `rejected`: nothing is written, because the text looks like it contains a secret. `message` names each finding, and `rules` lists the IDs of the secret rules that matched, each one time. This result also has `isError: true`.
 - The tool sets `source.client` to the client ID of the connection. The agent cannot override it.
 
 ### `memory_edit`
@@ -82,8 +82,8 @@ Creates a note, or supersedes one. Annotations: not read-only, not destructive, 
 Changes part of a note. Annotations: not read-only, not destructive, idempotent (a second call with the same `if_version` makes no change).
 
 - Arguments: `id`, `if_version` (required), `ops` (1 to 50). An op is one of `append { text }`, `prepend { text }`, `replace_section { heading, content }`, `find_replace { find, replace, all? }` and `set_frontmatter { title?, type?, tags?, path?, topic_key?, pinned? }`.
-- Output: `{ status, message, vault, id, version?, url?, current? }`.
-- `status` is `updated`, `unchanged`, `conflict` or `rejected` (a secret, with `isError: true`). On `conflict`, nothing is written, and `current` holds the note at its current version with its body, so the agent can merge and retry with the new version.
+- Output: `{ status, message, vault, id, version?, url?, current?, rules? }`.
+- `status` is `updated`, `unchanged`, `conflict` or `rejected` (a secret, with `isError: true` and `rules`, as for `memory_write`). On `conflict`, nothing is written, and `current` holds the note at its current version with its body, so the agent can merge and retry with the new version.
 
 ### `memory_list`
 
