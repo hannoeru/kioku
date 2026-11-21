@@ -18,6 +18,7 @@ Run from the repository root:
 - `pnpm typecheck`: `wrangler types --check` and `tsc --noEmit` in each package.
 - `pnpm test`: Vitest in each package. Worker tests run in workerd through `@cloudflare/vitest-plugin`.
 - `pnpm check`: lint, typecheck and test. Run it before you report a task as done.
+- To prove a `worker/` change end to end on a real, isolated instance, use the `verify-kioku` skill (`.pi/skills/verify-kioku/SKILL.md`).
 
 In `worker/`:
 

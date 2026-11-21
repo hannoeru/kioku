@@ -1,0 +1,346 @@
+#!/usr/bin/env node
+import { execFileSync, spawn } from 'node:child_process'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { appendFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { dirname, join, resolve } from 'node:path'
+import process from 'node:process'
+import { fileURLToPath } from 'node:url'
+
+const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
+const worker = join(repo, 'worker')
+const wrangler = join(worker, 'node_modules/.bin/wrangler')
+const runsDir = join(repo, '.verify-runs')
+const verifyGithubId = 1
+
+const usage = `usage:
+  kioku-verify up                         start an isolated instance, print its run id
+  kioku-verify doctor <run>               check that the instance is ours, current and healthy
+  kioku-verify token <run> [scopes]       mint a PAT (default: memory:read,memory:write,memory:admin)
+  kioku-verify mcp <run> <tool> [json]    call an MCP tool with the run's PAT
+  kioku-verify rpc <run> <method> [json]  send any MCP JSON-RPC method with the run's PAT
+  kioku-verify http <run> <method> <path> [curl args...]   raw request, response saved as evidence
+  kioku-verify mirror <run> <note path>   print the R2 mirror file of a note
+  kioku-verify down <run>                 stop the instance and delete its state; evidence stays`
+
+function fail(message) {
+  console.error(`kioku-verify: ${message}`)
+  process.exit(1)
+}
+
+function runPaths(run) {
+  if (!/^[\w-]+$/.test(run ?? ''))
+    fail(`bad run id ${JSON.stringify(run)}\n${usage}`)
+  const dir = join(runsDir, run)
+  if (!existsSync(join(dir, 'run.json')))
+    fail(`no run ${run} in ${runsDir}`)
+  return {
+    dir,
+    state: join(dir, 'state'),
+    evidence: join(dir, 'evidence'),
+    meta: JSON.parse(readFileSync(join(dir, 'run.json'), 'utf8')),
+  }
+}
+
+function saveEvidence(run, label, content) {
+  const { evidence } = runPaths(run)
+  const index = String(readdirSync(evidence).length + 1).padStart(3, '0')
+  const file = join(evidence, `${index}-${label.replace(/\W+/g, '_').slice(0, 60)}.txt`)
+  writeFileSync(file, content)
+  return file
+}
+
+function freePort() {
+  return new Promise((done, reject) => {
+    const server = createServer()
+    server.on('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address()
+      server.close(() => done(port))
+    })
+  })
+}
+
+function alive(pid) {
+  try {
+    process.kill(pid, 0)
+    return true
+  }
+  catch {
+    return false
+  }
+}
+
+async function health(origin) {
+  try {
+    const response = await fetch(`${origin}/api/health`)
+    return { status: response.status, body: await response.text() }
+  }
+  catch (error) {
+    return {
+      status: 0,
+      body: String(error),
+    }
+  }
+}
+
+function listenerPids(port) {
+  try {
+    return execFileSync('lsof', ['-ti', `tcp:${port}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).split('\n').filter(Boolean).map(Number)
+  }
+  catch {
+    return []
+  }
+}
+
+function descendsFrom(pid, ancestor) {
+  for (let current = pid; current > 1;) {
+    if (current === ancestor)
+      return true
+    current = Number(execFileSync('ps', [
+      '-o',
+      'ppid=',
+      '-p',
+      String(current),
+    ], { encoding: 'utf8' }).trim() || 0)
+  }
+  return false
+}
+
+function headRevision() {
+  return execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+}
+
+async function up() {
+  const run = `${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}-${randomBytes(3).toString('hex')}`
+  const dir = join(runsDir, run)
+  mkdirSync(join(dir, 'evidence'), { recursive: true })
+  const port = await freePort()
+  const origin = `http://localhost:${port}`
+  writeFileSync(join(dir, 'vars.env'), [
+    'GITHUB_CLIENT_ID=verify-client',
+    'GITHUB_CLIENT_SECRET=verify-secret',
+    `COOKIE_SECRET=${randomBytes(32).toString('hex')}`,
+    `ALLOWED_GITHUB_IDS=${verifyGithubId}`,
+    '',
+  ].join('\n'))
+  const log = openSync(join(dir, 'dev.log'), 'a')
+  const child = spawn(wrangler, [
+    'dev',
+    '--local',
+    '--ip',
+    '127.0.0.1',
+    '--port',
+    String(port),
+    '--persist-to',
+    join(dir, 'state'),
+    '--env-file',
+    join(dir, 'vars.env'),
+    '--var',
+    `PUBLIC_ORIGIN:${origin}`,
+  ], {
+    cwd: worker,
+    detached: true,
+    stdio: ['ignore', log, log],
+  })
+  child.unref()
+  writeFileSync(join(dir, 'run.json'), JSON.stringify({
+    run,
+    pid: child.pid,
+    port,
+    origin,
+    revision: headRevision(),
+    startedAt: new Date().toISOString(),
+  }, null, 2))
+
+  const deadline = Date.now() + 120_000
+  while (Date.now() < deadline) {
+    if (!alive(child.pid))
+      fail(`wrangler exited during startup; see ${join(dir, 'dev.log')}`)
+    const { status, body } = await health(origin)
+    if (status === 200 && JSON.parse(body).ok === true) {
+      console.log(run)
+      console.error(`ready at ${origin} (pid ${child.pid}); health ${body}`)
+      return
+    }
+    await new Promise(done => setTimeout(done, 500))
+  }
+  fail(`not ready after 120 s; see ${join(dir, 'dev.log')}; run: kioku-verify down ${run}`)
+}
+
+async function doctor(run) {
+  const { meta } = runPaths(run)
+  const problems = []
+  if (!alive(meta.pid))
+    problems.push(`process ${meta.pid} is not running`)
+  const owners = listenerPids(meta.port)
+  if (owners.length === 0 || !owners.every(pid => descendsFrom(pid, meta.pid)))
+    problems.push(`port ${meta.port} is not owned by this run (listeners: ${owners.join(', ') || 'none'})`)
+  const revision = headRevision()
+  if (revision !== meta.revision)
+    problems.push(`HEAD moved from ${meta.revision.slice(0, 7)} to ${revision.slice(0, 7)}; wrangler reloads source changes, but restart if you switched branches`)
+  const { status, body } = await health(meta.origin)
+  if (status !== 200)
+    problems.push(`/api/health returned ${status}: ${body}`)
+  console.log(JSON.stringify({
+    run,
+    origin: meta.origin,
+    pid: meta.pid,
+    revision: revision.slice(0, 12),
+    health: body,
+    problems,
+  }, null, 2))
+  if (problems.length > 0)
+    process.exit(1)
+}
+
+function token(run, scopes = 'memory:read,memory:write,memory:admin') {
+  const { dir, state } = runPaths(run)
+  const plaintext = `kioku_pat_${randomBytes(32).toString('base64url')}`
+  const now = Math.floor(Date.now() / 1000)
+  const record = JSON.stringify({
+    id: randomUUID(),
+    name: 'verify',
+    scopes: scopes.split(','),
+    vaults: ['personal'],
+    githubId: verifyGithubId,
+    login: 'verify',
+    createdAt: now,
+    expiresAt: now + 86_400,
+  })
+  const key = `kioku-pat:${createHash('sha256').update(plaintext).digest('hex')}`
+  execFileSync(wrangler, [
+    'kv',
+    'key',
+    'put',
+    '--local',
+    '--persist-to',
+    state,
+    '--binding',
+    'OAUTH_KV',
+    key,
+    record,
+    '--metadata',
+    record,
+  ], { cwd: worker, stdio: 'ignore' })
+  appendFileSync(join(dir, 'tokens'), `${scopes} ${plaintext}\n`)
+  console.log(plaintext)
+}
+
+function tokenFor(run, dir) {
+  const path = join(dir, 'tokens')
+  const first = existsSync(path)
+    ? readFileSync(path, 'utf8').split('\n')[0]
+    : ''
+  if (!first)
+    fail(`run ${run} has no token yet; run: kioku-verify token ${run}`)
+  return first.split(' ')[1]
+}
+
+async function rpc(run, method, params = '{}', bearer) {
+  const { dir, meta } = runPaths(run)
+  const request = {
+    jsonrpc: '2.0',
+    id: Date.now(),
+    method,
+    params: JSON.parse(params),
+  }
+  const response = await fetch(`${meta.origin}/mcp`, {
+    method: 'POST',
+    headers: {
+      'authorization': `Bearer ${bearer ?? process.env.KIOKU_VERIFY_TOKEN ?? tokenFor(run, dir)}`,
+      'content-type': 'application/json',
+      'accept': 'application/json, text/event-stream',
+    },
+    body: JSON.stringify(request),
+  })
+  const text = await response.text()
+  const data = text.split('\n').filter(line => line.startsWith('data: ')).map(line => line.slice(6)).join('\n') || text
+  const file = saveEvidence(run, `${method}-${request.params.name ?? ''}`, `> POST /mcp ${JSON.stringify(request)}\n< HTTP ${response.status}\n${data}\n`)
+  console.log(data)
+  console.error(`HTTP ${response.status}; evidence ${file}`)
+  if (!response.ok)
+    process.exit(1)
+}
+
+function http(run, method, path, extra) {
+  const { meta } = runPaths(run)
+  const out = execFileSync('curl', [
+    '-sS',
+    '-i',
+    '-X',
+    method,
+    `${meta.origin}${path}`,
+    ...extra,
+  ], { encoding: 'utf8' })
+  const file = saveEvidence(run, `${method}-${path}`, `> ${method} ${path} ${extra.join(' ')}\n${out}`)
+  console.log(out)
+  console.error(`evidence ${file}`)
+}
+
+function mirror(run, notePath) {
+  const { state } = runPaths(run)
+  let out = ''
+  try {
+    out = execFileSync(wrangler, [
+      'r2',
+      'object',
+      'get',
+      '--local',
+      '--persist-to',
+      state,
+      `kioku-mirror/notes/personal/${notePath}.md`,
+      '--pipe',
+    ], {
+      cwd: worker,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+  }
+  catch {}
+  if (!out) {
+    saveEvidence(run, `mirror-missing-${notePath}`, `no R2 object at notes/personal/${notePath}.md\n`)
+    fail(`no mirror object for ${notePath}`)
+  }
+  const file = saveEvidence(run, `mirror-${notePath}`, out)
+  console.log(out)
+  console.error(`evidence ${file}`)
+}
+
+async function down(run) {
+  const { dir, meta } = runPaths(run)
+  if (alive(meta.pid))
+    process.kill(-meta.pid, 'SIGTERM')
+  const deadline = Date.now() + 30_000
+  while (Date.now() < deadline && (alive(meta.pid) || listenerPids(meta.port).length > 0))
+    await new Promise(done => setTimeout(done, 250))
+  if (listenerPids(meta.port).length > 0)
+    fail(`port ${meta.port} still has a listener after 30 s; check it before you kill anything`)
+  for (const name of ['state', 'vars.env', 'tokens'])
+    rmSync(join(dir, name), { recursive: true, force: true })
+  console.log(`stopped ${run}; evidence kept in ${join(dir, 'evidence')} and ${join(dir, 'dev.log')}`)
+}
+
+const [command, run, ...rest] = process.argv.slice(2)
+switch (command) {
+  case 'up': await up()
+    break
+  case 'doctor': await doctor(run)
+    break
+  case 'token': token(run, rest[0])
+    break
+  case 'mcp': await rpc(run, 'tools/call', JSON.stringify({
+    name: rest[0],
+    arguments: JSON.parse(rest[1] ?? '{}'),
+  }))
+    break
+  case 'rpc': await rpc(run, rest[0], rest[1])
+    break
+  case 'http': http(run, rest[0], rest[1], rest.slice(2))
+    break
+  case 'mirror': mirror(run, rest[0])
+    break
+  case 'down': await down(run)
+    break
+  default: fail(usage)
+}

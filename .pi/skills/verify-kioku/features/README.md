@@ -1,0 +1,29 @@
+# Kioku verification map
+
+This directory is the maintained source for verifying Kioku as its users see it: MCP clients, agents with a personal access token (PAT), and the owner on the sign-in pages. Read this index first, then use the matching feature file as the recipe.
+
+## Baseline preconditions
+
+- A run started with `RUN=$($V up)`, where `V=.pi/skills/verify-kioku/scripts/kioku-verify.mjs`, and `$V doctor $RUN` exits 0.
+- The vault `personal` starts empty. The allowlist holds only GitHub ID `1`, and minted PATs belong to that ID.
+- `$V token $RUN` has run once, so `mcp` calls have a default full-scope token.
+
+## Driving conventions
+
+- Run each recipe on its own fresh run, or in the order the recipe gives. Notes from an earlier recipe change duplicate and search results.
+- Copy commands literally. JSON arguments use the field names from `docs/tools.md`.
+- Take IDs and versions from the previous result's `structuredContent`. Do not guess them.
+- Wait for Queue work by polling `$V mirror`. Do not use a fixed sleep. Locally the mirror appears within about 2 s.
+
+## Proof and skip reporting
+
+- MCP proof is the evidence file of the call, plus a second read-only call that shows the stored state.
+- Mirror proof is the `mirror` evidence file with the expected `version:` frontmatter.
+- Report an entry point that this harness cannot reach (GitHub sign-in, `/tokens`, hosted clients) as unverified. Give the reason. Never count it as verified through a different path.
+
+## Features
+
+- [Connect and authenticate](./connect.md): health, the 401 challenge, discovery metadata, DCR, the consent page, PAT access and scope refusals.
+- [Write and recall](./write-and-recall.md): write, duplicate check, secret rejection, search in English and Japanese, read with links, list, context.
+- [Edit and forget](./edit-and-forget.md): versioned edits and conflicts, archive, hard delete with confirm, tombstones.
+- [Markdown mirror](./mirror.md): the Queue writes, updates and removes the R2 Markdown copy.

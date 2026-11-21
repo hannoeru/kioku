@@ -1,0 +1,39 @@
+# Write and recall
+
+An agent saves a note, gets duplicates back instead of a second copy, cannot save secrets, and finds notes again by keyword in English or Japanese, by ID, by recency or as session context.
+
+## Sub-features
+
+- `write-create` creates a note and returns its `memory://` URL.
+- `write-duplicate` returns candidates and writes nothing for a same-title note.
+- `write-secret` rejects a credential-shaped body with `status: rejected` and rule ids.
+- `search-en` finds an English note through porter stemming.
+- `search-ja` finds Japanese text through trigram (3 or more characters) and the 2-character title fallback.
+- `read-links` reads a note with resolved outgoing links.
+- `list` lists notes by recency.
+- `context` returns pinned, recent and related notes with retrieved-content provenance.
+
+## How to get to it (user POV)
+
+- An agent connected to `/mcp` calls `memory_write`, `memory_search`, `memory_read`, `memory_list` and `memory_context`.
+
+## Driving it with kioku-verify
+
+Preconditions:
+
+- Baseline from the README, on a fresh run.
+
+- **Create.** Run `$V mcp $RUN memory_write '{"title":"Kioku primary store","body":"One SQLite Durable Object per vault.\n\n- [reason] Serialized writes prevent lost updates\n- relates_to [[東京オフィス]]","type":"decision","tags":["kioku"],"topic_key":"kioku/primary-store"}'`. The result has `status: "created"`, `version: 1` and `url: "memory://personal/decision/kioku-primary-store"`. Keep `id` as `$ID`.
+- **Link target.** Run `$V mcp $RUN memory_write '{"title":"東京オフィス","body":"東京都庁の近くにある。","type":"fact"}'`. The result has `status: "created"` and `path: "fact/東京オフィス"`.
+- **Duplicate.** Run `$V mcp $RUN memory_write '{"title":"kioku primary store","body":"again","type":"decision"}'`. The result has `status: "duplicates"` and a `duplicates[0].id` equal to `$ID`. Then run `$V mcp $RUN memory_list '{}'`. It still shows only two notes.
+- **Secret.** Build a fake classic GitHub token at run time: `ghp_` plus 36 random letters and digits. Do not paste a fixed token into files. Write it as a body. The result has `isError: true`, `status: "rejected"` and `rules: ["github-pat"]`, and the message shows only `ghp_…`.
+- **English search.** Run `$V mcp $RUN memory_search '{"query":"serialized writes"}'`. The first result is `$ID`, with a snippet line that contains `Serialized writes`. `mode_used` is `keyword`.
+- **Japanese search.** Run `$V mcp $RUN memory_search '{"query":"東京都"}'` and `'{"query":"東京"}'`. Both return `fact/東京オフィス`.
+- **Read with links.** Run `$V mcp $RUN memory_read "{\"ids\":[\"$ID\"],\"include_links\":true}"`. `notes[0].links.outgoing[0]` has `rel: "relates_to"` and a non-null `to_id` for 東京オフィス, after the Queue has processed the target. `notes[0].content.notice` marks the text as retrieved content.
+- **Context.** Run `$V mcp $RUN memory_context '{"topic":"kioku"}'`. The result has `recent` items, each with `content.provenance`. `used_tokens` is at most `budget_tokens` plus the wrapper.
+
+## Gotchas
+
+- Link resolution runs in the Queue consumer. A `memory_read` right after the write can show `to_id: null`. Poll `$V mirror $RUN decision/kioku-primary-store` first, then read again.
+- The duplicate check is keyword-only. Japanese title variants such as 東京の天気 and 東京の天気予報 are not duplicates until M2.
+- Not every random key format is rejected. For example, AWS key IDs must use base32 characters (`A`-`Z`, `2`-`7`), so a random alphanumeric `AKIA…` string is accepted. Use a GitHub token shape to prove rejection.
