@@ -32,7 +32,11 @@ async function writeCorpus(vault: DurableObjectStub<VaultDurableObject>): Promis
     const jobs: IndexJob[] = []
     const spy = vi.spyOn(queue, 'sendBatch').mockImplementation(async (messages) => {
       jobs.push(...[...messages].map(message => message.body as IndexJob))
-      return { metadata: { metrics: { backlogCount: 0, backlogBytes: 0 } } }
+      return {
+        metadata: {
+          metrics: { backlogCount: 0, backlogBytes: 0 },
+        },
+      }
     })
     try {
       const ids = new Map<string, string>()
