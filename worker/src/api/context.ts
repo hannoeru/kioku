@@ -1,9 +1,7 @@
 import type { AuthBindings } from '../auth/routes'
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { parseSignInConfig } from '../auth/config'
-import { hasScopes } from '../auth/scopes'
-import { findToken } from '../tokens/store'
+import { authenticatePat, noStore, plainText, refuseVaultRead } from './pat'
 
 interface McpEndpoint {
   fetch: (request: Request, env: Env, ctx: ExecutionContext) => Promise<Response>
@@ -22,32 +20,23 @@ const querySchema = z.object({
   format: z.enum(['markdown', 'json']).default('markdown'),
 })
 
-const noStore = { 'Cache-Control': 'no-store' }
-
 export function contextRoutes(publicOrigin: string, mcp: McpEndpoint) {
   const app = new Hono<{ Bindings: AuthBindings }>()
 
   app.get('/api/context', async (c) => {
-    const authorization = c.req.header('Authorization') ?? ''
-    const token = authorization.startsWith('Bearer ')
-      ? authorization.slice('Bearer '.length).trim()
-      : ''
-    const record = await findToken(c.env.OAUTH_KV, token)
-    if (!record || !parseSignInConfig(c.env).allowedGithubIds.has(record.githubId)) {
-      return plainText('Send a valid personal access token: Authorization: Bearer kioku_pat_...', 401, {
-        'WWW-Authenticate': 'Bearer realm="kioku", error="invalid_token"',
-      })
-    }
+    const access = await authenticatePat(c.env, c.req.header('Authorization'))
+    if (access instanceof Response)
+      return access
+    const { token, record } = access
 
     const query = querySchema.safeParse(c.req.query())
     if (!query.success)
       return plainText(`Bad query: ${z.prettifyError(query.error)}`, 400)
     const { topic, budget_tokens, format } = query.data
     const vault = query.data.vault ?? record.vaults[0]!
-    if (!hasScopes(record.scopes, ['memory:read']))
-      return plainText('This token does not have the memory:read scope.', 403)
-    if (!record.vaults.includes(vault))
-      return plainText(`Vault ${JSON.stringify(vault)} is not available to this token. Available vaults: ${record.vaults.join(', ')}.`, 403)
+    const refused = refuseVaultRead(record, vault)
+    if (refused)
+      return refused
 
     const response = await mcp.fetch(new Request(`${publicOrigin}/mcp`, {
       method: 'POST',
@@ -93,15 +82,4 @@ async function toolResult(response: Response): Promise<ToolResult> {
   if (!response.ok || !message?.result)
     throw new Error(`memory_context answered ${response.status}: ${JSON.stringify(message?.error ?? body)}`)
   return message.result
-}
-
-function plainText(message: string, status: 400 | 401 | 403, headers: Record<string, string> = {}): Response {
-  return new Response(message, {
-    status,
-    headers: {
-      ...noStore,
-      ...headers,
-      'Content-Type': 'text/plain; charset=utf-8',
-    },
-  })
 }

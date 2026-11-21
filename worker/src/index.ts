@@ -3,6 +3,7 @@ import { OAuthProvider } from '@cloudflare/workers-oauth-provider'
 import { env } from 'cloudflare:workers'
 import { Hono } from 'hono'
 import { contextRoutes } from './api/context'
+import { exportRoutes } from './api/export'
 import { parsePublicOrigin } from './auth/config'
 import { defaultVaults } from './auth/props'
 import { authRoutes } from './auth/routes'
@@ -29,6 +30,7 @@ app.use('/authorize', signInCap)
 app.use('/login', signInCap)
 app.route('/', authRoutes(publicOrigin))
 app.route('/', tokenRoutes(publicOrigin))
+app.route('/', exportRoutes())
 
 const oauthProvider = new OAuthProvider<Env>({
   apiRoute: '/mcp',

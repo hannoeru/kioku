@@ -3,7 +3,7 @@ import type { Derived } from '../markdown/derived'
 import type { JsonValue } from '../markdown/note'
 import type { Actor, IndexJob, Note, NoteStatus, NoteType } from './model'
 import type * as schema from './schema'
-import { and, eq, isNull, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm'
 import { monotonicFactory } from 'ulid'
 import { searchNotes } from '../search/search'
 import { audit, chunks, links, notes, noteVersions, observations, tombstones } from './schema'
@@ -109,6 +109,12 @@ export class VaultStore {
   byPath(path: string): Note | undefined {
     const row = this.db.select().from(notes).where(eq(notes.path, path)).get()
     return row && toNote(row)
+  }
+
+  after(id: string | null, limit: number): Note[] {
+    return this.db.select().from(notes).where(id === null
+      ? undefined
+      : gt(notes.id, id)).orderBy(asc(notes.id)).limit(limit).all().map(toNote)
   }
 
   version(id: string, version: number): Note | undefined {

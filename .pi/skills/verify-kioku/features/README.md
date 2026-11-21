@@ -28,4 +28,5 @@ This directory is the maintained source for verifying Kioku as its users see it:
 - [Edit and forget](./edit-and-forget.md): versioned edits and conflicts, archive, hard delete with confirm, tombstones.
 - [Markdown mirror](./mirror.md): the Queue writes, updates and removes the R2 Markdown copy.
 - [Context endpoint and the Claude Code hook](./context-hook.md): `GET /api/context` with a PAT, its refusals, and the hook script from `docs/tokens.md`.
+- [Export](./export.md): `GET /api/export` with a PAT, the zip in the mirror format with a manifest, checked with the system `unzip`, and its refusals.
 - [Abuse limits](./abuse-limits.md): the burst limit per address, the daily caps on registrations and sign-in starts, and the paths that are never limited.
