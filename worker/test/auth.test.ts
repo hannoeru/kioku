@@ -1,0 +1,592 @@
+import { getOAuthApi } from '@cloudflare/workers-oauth-provider'
+import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
+import { env } from 'cloudflare:workers'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import worker from '../src/index'
+
+const origin = env.PUBLIC_ORIGIN
+const resource = `${origin}/mcp`
+const claudeCallback = 'https://claude.ai/api/mcp/auth_callback'
+const githubToken = 'ghu_never_leaks_0123456789'
+const owner = { id: 1001, login: 'owner' }
+
+const testEnv = {
+  ...env,
+  GITHUB_CLIENT_ID: 'Iv1.test-client',
+  GITHUB_CLIENT_SECRET: 'github-client-secret',
+  COOKIE_SECRET: 'a-cookie-secret-that-is-long-enough-for-hmac',
+  ALLOWED_GITHUB_IDS: `${owner.id}, 42`,
+}
+
+let githubUser: { id: number, login: string } = owner
+let githubChallenges = new Map<string, string>()
+const seen: string[] = []
+
+async function call(input: string, init?: RequestInit): Promise<Response> {
+  const ctx = createExecutionContext()
+  const response = await worker.fetch(new Request(input, { redirect: 'manual', ...init }) as Request<unknown, IncomingRequestCfProperties>, testEnv, ctx)
+  await waitOnExecutionContext(ctx)
+  const body = await response.clone().text()
+  seen.push(body, JSON.stringify([...response.headers]))
+  return response
+}
+
+class Browser {
+  cookies = new Map<string, string>()
+
+  async fetch(input: string, init: RequestInit = {}): Promise<Response> {
+    const headers = new Headers(init.headers)
+    if (this.cookies.size > 0)
+      headers.set('Cookie', [...this.cookies].map(([name, value]) => `${name}=${value}`).join('; '))
+    const response = await call(input, { ...init, headers })
+    for (const cookie of response.headers.getSetCookie()) {
+      const [pair = '', ...attributes] = cookie.split(';').map(part => part.trim())
+      const separator = pair.indexOf('=')
+      const name = pair.slice(0, separator)
+      if (attributes.some(attribute => attribute.toLowerCase() === 'max-age=0'))
+        this.cookies.delete(name)
+      else
+        this.cookies.set(name, pair.slice(separator + 1))
+    }
+    return response
+  }
+}
+
+async function s256(verifier: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)))
+  return btoa(String.fromCharCode(...digest)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function mockOutboundFetch(cimdDocuments: Record<string, unknown> = {}) {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const request = new Request(input, init)
+    const url = new URL(request.url)
+    if (url.href === 'https://github.com/login/oauth/access_token') {
+      const form = await request.formData()
+      const challenge = githubChallenges.get(String(form.get('code') ?? ''))
+      const verifier = String(form.get('code_verifier') ?? '')
+      if (form.get('client_secret') !== testEnv.GITHUB_CLIENT_SECRET || !challenge || challenge !== await s256(verifier))
+        return Response.json({ error: 'bad_verification_code' })
+      return Response.json({ access_token: githubToken, token_type: 'bearer' })
+    }
+    if (url.href === 'https://api.github.com/user') {
+      if (request.headers.get('Authorization') !== `Bearer ${githubToken}` || !request.headers.get('User-Agent'))
+        return new Response('Unauthorized', { status: 401 })
+      return Response.json(githubUser)
+    }
+    const document = cimdDocuments[url.href]
+    if (document) {
+      return Response.json(document, {
+        headers: { 'Cache-Control': 'no-store' },
+      })
+    }
+    throw new Error(`Unexpected outbound fetch to ${url.href}`)
+  })
+}
+
+async function clearKv() {
+  const { keys } = await env.OAUTH_KV.list()
+  await Promise.all(keys.map(key => env.OAUTH_KV.delete(key.name)))
+}
+
+async function allKvValues(): Promise<string[]> {
+  const { keys } = await env.OAUTH_KV.list()
+  return Promise.all(keys.map(async key => `${key.name}=${await env.OAUTH_KV.get(key.name)}`))
+}
+
+async function registerClient(redirectUri = claudeCallback, clientName = 'Test <b>client</b>'): Promise<string> {
+  const response = await call(`${origin}/oauth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      client_name: clientName,
+      redirect_uris: [redirectUri],
+      token_endpoint_auth_method: 'none',
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+    }),
+  })
+  expect(response.status).toBe(201)
+  const body = await response.json<{ client_id: string }>()
+  return body.client_id
+}
+
+interface Authorization {
+  clientId: string
+  redirectUri: string
+  verifier: string
+  state: string
+}
+
+async function startAuthorization(browser: Browser, clientId: string, redirectUri = claudeCallback, scope = 'memory:read memory:write'): Promise<{ response: Response, authorization: Authorization }> {
+  const verifier = crypto.randomUUID() + crypto.randomUUID()
+  const state = crypto.randomUUID()
+  const url = new URL(`${origin}/authorize`)
+  url.search = new URLSearchParams({
+    response_type: 'code',
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    scope,
+    state,
+    code_challenge: await s256(verifier),
+    code_challenge_method: 'S256',
+    resource,
+  }).toString()
+  const response = await browser.fetch(url.href)
+  return {
+    response,
+    authorization: {
+      clientId,
+      redirectUri,
+      verifier,
+      state,
+    },
+  }
+}
+
+function consentHandle(page: string): string {
+  const handle = /name="handle" value="([^"]+)"/.exec(page)?.[1]
+  if (!handle)
+    throw new Error('consent page has no handle')
+  return handle
+}
+
+async function submitConsent(browser: Browser, page: string, decision: 'approve' | 'deny', scopes = ['memory:read', 'memory:write']): Promise<Response> {
+  const form = new URLSearchParams({
+    handle: consentHandle(page),
+    decision,
+  })
+  for (const scope of scopes)
+    form.append('scope', scope)
+  return browser.fetch(`${origin}/authorize`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: form,
+  })
+}
+
+async function signInAtGithub(browser: Browser, githubRedirect: Response): Promise<Response> {
+  const location = new URL(githubRedirect.headers.get('Location') ?? '')
+  expect(location.origin + location.pathname).toBe('https://github.com/login/oauth/authorize')
+  const code = `github-code-${crypto.randomUUID()}`
+  githubChallenges.set(code, location.searchParams.get('code_challenge') ?? '')
+  return browser.fetch(`${origin}/oauth/github/callback?code=${code}&state=${location.searchParams.get('state')}`)
+}
+
+function clientRedirect(response: Response, authorization: Authorization): URLSearchParams {
+  expect(response.status).toBe(302)
+  const location = new URL(response.headers.get('Location') ?? '')
+  expect(location.origin + location.pathname).toBe(authorization.redirectUri)
+  expect(location.searchParams.get('state')).toBe(authorization.state)
+  return location.searchParams
+}
+
+async function exchangeCode(authorization: Authorization, code: string) {
+  const response = await call(`${origin}/oauth/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: authorization.redirectUri,
+      client_id: authorization.clientId,
+      code_verifier: authorization.verifier,
+      resource,
+    }),
+  })
+  return response
+}
+
+async function fullSignIn(browser: Browser, clientId: string, redirectUri = claudeCallback) {
+  const { response: consent, authorization } = await startAuthorization(browser, clientId, redirectUri)
+  expect(consent.status).toBe(200)
+  const githubRedirect = await submitConsent(browser, await consent.text(), 'approve')
+  const callback = await signInAtGithub(browser, githubRedirect)
+  const code = clientRedirect(callback, authorization).get('code') ?? ''
+  const tokens = await (await exchangeCode(authorization, code)).json<{ access_token: string, refresh_token: string, scope: string }>()
+  return { authorization, tokens }
+}
+
+async function mcpCall(accessToken: string, method: string, params: unknown = {}): Promise<Response> {
+  return call(resource, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${accessToken}`,
+      'Host': new URL(origin).host,
+      'Content-Type': 'application/json',
+      'Accept': 'application/json, text/event-stream',
+      'MCP-Protocol-Version': '2025-11-25',
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method,
+      params,
+    }),
+  })
+}
+
+async function rpcResult(response: Response): Promise<any> {
+  const text = await response.text()
+  const json = response.headers.get('Content-Type')?.includes('text/event-stream')
+    ? text.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trim()).at(-1)
+    : text
+  return JSON.parse(json ?? 'null')
+}
+
+beforeEach(async () => {
+  await clearKv()
+  githubUser = owner
+  githubChallenges = new Map()
+  seen.length = 0
+  mockOutboundFetch()
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+describe('dynamic client registration flow', () => {
+  it('registers, shows consent, signs in with GitHub, exchanges the code and calls whoami', async () => {
+    const clientId = await registerClient()
+    const browser = new Browser()
+    const { response: consent, authorization } = await startAuthorization(browser, clientId)
+    expect(consent.status).toBe(200)
+    expect(consent.headers.get('X-Frame-Options')).toBe('DENY')
+    const page = await consent.text()
+    expect(page).toContain('Test &lt;b&gt;client&lt;/b&gt;')
+    expect(page).not.toContain('<b>client</b>')
+    expect(page).toContain('Not verified')
+    expect(page).toContain('claude.ai')
+    expect(page).toContain('memory:read')
+    expect(page).toContain('memory:write')
+    expect(page).toContain('personal')
+    expect(page).not.toContain('Warning:')
+
+    const githubRedirect = await submitConsent(browser, page, 'approve')
+    expect(githubRedirect.status).toBe(302)
+    const github = new URL(githubRedirect.headers.get('Location') ?? '')
+    expect(github.searchParams.get('client_id')).toBe(testEnv.GITHUB_CLIENT_ID)
+    expect(github.searchParams.get('redirect_uri')).toBe(`${origin}/oauth/github/callback`)
+    expect(github.searchParams.get('state')).toMatch(/^[\w-]{40,}$/)
+    expect(github.searchParams.get('code_challenge_method')).toBe('S256')
+
+    const callback = await signInAtGithub(browser, githubRedirect)
+    const params = clientRedirect(callback, authorization)
+    expect(params.get('iss')).toBe(origin)
+    expect(browser.cookies.has('__Host-kioku_session')).toBe(true)
+    const sessionCookie = callback.headers.getSetCookie().find(cookie => cookie.startsWith('__Host-kioku_session='))
+    expect(sessionCookie).toMatch(/Max-Age=43200/)
+    expect(sessionCookie).toMatch(/Secure/)
+    expect(sessionCookie).toMatch(/HttpOnly/)
+    expect(sessionCookie).toMatch(/SameSite=Lax/)
+
+    const tokenResponse = await exchangeCode(authorization, params.get('code') ?? '')
+    expect(tokenResponse.status).toBe(200)
+    const tokens = await tokenResponse.json<{ access_token: string, refresh_token: string, scope: string, resource: string }>()
+    expect(tokens.scope).toBe('memory:read memory:write')
+    expect(tokens.resource).toBe(resource)
+    expect(tokens.refresh_token).toBeTruthy()
+
+    const result = await rpcResult(await mcpCall(tokens.access_token, 'tools/call', { name: 'whoami', arguments: {} }))
+    expect(result.result.structuredContent).toEqual({
+      githubId: owner.id,
+      login: owner.login,
+      scopes: ['memory:read', 'memory:write'],
+      vaults: ['personal'],
+      clientId,
+    })
+    expect(result.result.content[0].text).toContain('owner')
+  })
+
+  it('advertises whoami as a read-only tool with an output schema', async () => {
+    const { tokens } = await fullSignIn(new Browser(), await registerClient())
+    const listed = await rpcResult(await mcpCall(tokens.access_token, 'tools/list'))
+    const whoami = listed.result.tools.find((tool: { name: string }) => tool.name === 'whoami')
+    expect(whoami.annotations.readOnlyHint).toBe(true)
+    expect(Object.keys(whoami.outputSchema.properties)).toEqual([
+      'githubId',
+      'login',
+      'scopes',
+      'vaults',
+      'clientId',
+    ])
+  })
+
+  it('rejects a code exchange without the right PKCE verifier', async () => {
+    const browser = new Browser()
+    const { response: consent, authorization } = await startAuthorization(browser, await registerClient())
+    const callback = await signInAtGithub(browser, await submitConsent(browser, await consent.text(), 'approve'))
+    const code = clientRedirect(callback, authorization).get('code') ?? ''
+    const response = await exchangeCode({ ...authorization, verifier: 'wrong-verifier-wrong-verifier-wrong-verifier' }, code)
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ error: 'invalid_grant' })
+  })
+
+  it('rotates refresh tokens and revokes access tokens', async () => {
+    const clientId = await registerClient()
+    const { tokens } = await fullSignIn(new Browser(), clientId)
+    const refresh = async (refreshToken: string) => call(`${origin}/oauth/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refreshToken, client_id: clientId }),
+    })
+    const first = await (await refresh(tokens.refresh_token)).json<{ access_token: string, refresh_token: string }>()
+    expect(first.refresh_token).not.toBe(tokens.refresh_token)
+    const second = await (await refresh(first.refresh_token)).json<{ access_token: string, refresh_token: string }>()
+    expect(second.refresh_token).toBeTruthy()
+    expect((await refresh(tokens.refresh_token)).status).toBe(400)
+
+    const revoked = await call(`${origin}/oauth/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ token: second.access_token, client_id: clientId }),
+    })
+    expect(revoked.status).toBe(200)
+    expect((await mcpCall(second.access_token, 'tools/list')).status).toBe(401)
+  })
+
+  it('answers a token without memory:read with insufficient_scope', async () => {
+    const browser = new Browser()
+    const { response: consent, authorization } = await startAuthorization(browser, await registerClient())
+    const callback = await signInAtGithub(browser, await submitConsent(browser, await consent.text(), 'approve', []))
+    const tokens = await (await exchangeCode(authorization, clientRedirect(callback, authorization).get('code') ?? '')).json<{ access_token: string }>()
+    const response = await mcpCall(tokens.access_token, 'tools/list')
+    expect(response.status).toBe(403)
+    expect(response.headers.get('WWW-Authenticate')).toContain('error="insufficient_scope"')
+    expect(response.headers.get('WWW-Authenticate')).toContain('scope="memory:read"')
+  })
+
+  it('accepts memory:admin as covering memory:read', async () => {
+    const browser = new Browser()
+    const { response: consent, authorization } = await startAuthorization(browser, await registerClient(), claudeCallback, 'memory:admin')
+    const callback = await signInAtGithub(browser, await submitConsent(browser, await consent.text(), 'approve', ['memory:admin']))
+    const tokens = await (await exchangeCode(authorization, clientRedirect(callback, authorization).get('code') ?? '')).json<{ access_token: string }>()
+    expect((await mcpCall(tokens.access_token, 'tools/list')).status).toBe(200)
+  })
+})
+
+describe('client ID metadata document flow', () => {
+  it('resolves the client from its metadata document and shows its domain', async () => {
+    const clientId = 'https://client.example/oauth/client-metadata.json'
+    const redirectUri = 'https://client.example/callback'
+    mockOutboundFetch({
+      [clientId]: {
+        client_id: clientId,
+        client_name: 'Example CIMD client',
+        redirect_uris: [redirectUri],
+        token_endpoint_auth_method: 'none',
+        grant_types: ['authorization_code', 'refresh_token'],
+        response_types: ['code'],
+      },
+    })
+    const browser = new Browser()
+    const { response: consent, authorization } = await startAuthorization(browser, clientId, redirectUri)
+    expect(consent.status).toBe(200)
+    const page = await consent.text()
+    expect(page).toContain('Example CIMD client')
+    expect(page).toContain('Client domain: <strong>client.example</strong>')
+    expect(page).not.toContain('Not verified')
+
+    const callback = await signInAtGithub(browser, await submitConsent(browser, page, 'approve'))
+    const tokens = await (await exchangeCode(authorization, clientRedirect(callback, authorization).get('code') ?? '')).json<{ access_token: string }>()
+    const result = await rpcResult(await mcpCall(tokens.access_token, 'tools/call', { name: 'whoami', arguments: {} }))
+    expect(result.result.structuredContent.clientId).toBe(clientId)
+  })
+
+  it('warns when a CIMD client sends access to a loopback host', async () => {
+    const clientId = 'https://cli.example/client.json'
+    const redirectUri = 'http://127.0.0.1/callback'
+    mockOutboundFetch({
+      [clientId]: {
+        client_id: clientId,
+        client_name: 'Local CLI',
+        redirect_uris: [redirectUri],
+        token_endpoint_auth_method: 'none',
+      },
+    })
+    const { response } = await startAuthorization(new Browser(), clientId, 'http://127.0.0.1:53111/callback')
+    expect(response.status).toBe(200)
+    expect(await response.text()).toContain('Warning:')
+  })
+})
+
+describe('allowlist', () => {
+  it('denies a GitHub user whose numeric ID is not allowed, even with the owner login', async () => {
+    githubUser = { id: 2002, login: owner.login }
+    const browser = new Browser()
+    const { response: consent, authorization } = await startAuthorization(browser, await registerClient())
+    const callback = await signInAtGithub(browser, await submitConsent(browser, await consent.text(), 'approve'))
+    const params = clientRedirect(callback, authorization)
+    expect(params.get('error')).toBe('access_denied')
+    expect(params.get('code')).toBeNull()
+    expect(browser.cookies.has('__Host-kioku_session')).toBe(false)
+    const { keys } = await env.OAUTH_KV.list({ prefix: 'grant:' })
+    expect(keys).toEqual([])
+  })
+
+  it('admits nobody when the allowlist is empty', async () => {
+    const previous = testEnv.ALLOWED_GITHUB_IDS
+    testEnv.ALLOWED_GITHUB_IDS = ''
+    try {
+      const browser = new Browser()
+      const { response: consent, authorization } = await startAuthorization(browser, await registerClient())
+      const callback = await signInAtGithub(browser, await submitConsent(browser, await consent.text(), 'approve'))
+      expect(clientRedirect(callback, authorization).get('error')).toBe('access_denied')
+    }
+    finally {
+      testEnv.ALLOWED_GITHUB_IDS = previous
+    }
+  })
+})
+
+describe('state and redirect URI checks', () => {
+  async function approvedGithubRedirect(browser: Browser) {
+    const { response: consent } = await startAuthorization(browser, await registerClient())
+    const githubRedirect = await submitConsent(browser, await consent.text(), 'approve')
+    const location = new URL(githubRedirect.headers.get('Location') ?? '')
+    const code = `github-code-${crypto.randomUUID()}`
+    githubChallenges.set(code, location.searchParams.get('code_challenge') ?? '')
+    return `${origin}/oauth/github/callback?code=${code}&state=${location.searchParams.get('state')}`
+  }
+
+  it('rejects a replayed state', async () => {
+    const browser = new Browser()
+    const callbackUrl = await approvedGithubRedirect(browser)
+    const cookies = new Map(browser.cookies)
+    expect((await browser.fetch(callbackUrl)).status).toBe(302)
+    browser.cookies = cookies
+    const replay = await browser.fetch(callbackUrl)
+    expect(replay.status).toBe(400)
+    expect(replay.headers.get('Location')).toBeNull()
+  })
+
+  it('stores state for ten minutes and rejects it once expired', async () => {
+    const browser = new Browser()
+    const callbackUrl = await approvedGithubRedirect(browser)
+    const { keys } = await env.OAUTH_KV.list({ prefix: 'transaction:' })
+    expect(keys).toHaveLength(1)
+    const ttl = (keys[0]?.expiration ?? 0) - Math.floor(Date.now() / 1000)
+    expect(ttl).toBeGreaterThan(590)
+    expect(ttl).toBeLessThanOrEqual(600)
+    const upstreamCookie = [
+      ...browser.cookies.keys(),
+    ].find(name => name.startsWith('__Host-oauth-upstream-'))
+    expect(upstreamCookie).toBeDefined()
+
+    await env.OAUTH_KV.delete(keys[0]?.name ?? '')
+    const expired = await browser.fetch(callbackUrl)
+    expect(expired.status).toBe(400)
+    expect(await expired.text()).toContain('expired')
+  })
+
+  it('rejects state from another browser', async () => {
+    const callbackUrl = await approvedGithubRedirect(new Browser())
+    const response = await new Browser().fetch(callbackUrl)
+    expect(response.status).toBe(400)
+    expect(await response.text()).toContain('not started in this browser')
+  })
+
+  it('rejects a redirect URI that differs by one character without redirecting', async () => {
+    const clientId = await registerClient()
+    const { response } = await startAuthorization(new Browser(), clientId, `${claudeCallback.slice(0, -1)}K`)
+    expect(response.status).toBe(400)
+    expect(response.headers.get('Location')).toBeNull()
+  })
+
+  it('rejects a consent form posted from another browser', async () => {
+    const { response: consent } = await startAuthorization(new Browser(), await registerClient())
+    const response = await submitConsent(new Browser(), await consent.text(), 'approve')
+    expect(response.status).toBe(400)
+  })
+})
+
+describe('consent', () => {
+  it('returns access_denied to the client when the user clicks Deny', async () => {
+    const browser = new Browser()
+    const { response: consent, authorization } = await startAuthorization(browser, await registerClient())
+    const denied = await submitConsent(browser, await consent.text(), 'deny')
+    const params = clientRedirect(denied, authorization)
+    expect(params.get('error')).toBe('access_denied')
+    expect(params.get('code')).toBeNull()
+    expect(vi.mocked(globalThis.fetch)).not.toHaveBeenCalled()
+  })
+
+  it('shows consent to a second client with a session, then skips it once approved', async () => {
+    const browser = new Browser()
+    await fullSignIn(browser, await registerClient())
+    expect(browser.cookies.has('__Host-kioku_session')).toBe(true)
+
+    const secondClient = await registerClient('https://chatgpt.com/connector/oauth/callback', 'Second client')
+    const { response: consent, authorization } = await startAuthorization(browser, secondClient, 'https://chatgpt.com/connector/oauth/callback')
+    expect(consent.status).toBe(200)
+    const page = await consent.text()
+    expect(page).toContain('Second client')
+    expect(page).toContain('Signed in as <strong>owner</strong>')
+
+    vi.mocked(globalThis.fetch).mockClear()
+    const approved = await submitConsent(browser, page, 'approve')
+    expect(clientRedirect(approved, authorization).get('code')).toBeTruthy()
+    expect(vi.mocked(globalThis.fetch)).not.toHaveBeenCalled()
+    expect(browser.cookies.has('__Host-oauth-approvals')).toBe(true)
+
+    const again = await startAuthorization(browser, secondClient, 'https://chatgpt.com/connector/oauth/callback', 'memory:read')
+    expect(clientRedirect(again.response, again.authorization).get('code')).toBeTruthy()
+
+    const wider = await startAuthorization(browser, secondClient, 'https://chatgpt.com/connector/oauth/callback', 'memory:read memory:admin')
+    expect(wider.response.status).toBe(200)
+  })
+
+  it('ignores a session cookie signed with another secret', async () => {
+    const browser = new Browser()
+    await fullSignIn(browser, await registerClient())
+    const previous = testEnv.COOKIE_SECRET
+    testEnv.COOKIE_SECRET = 'another-cookie-secret-that-is-long-enough'
+    try {
+      const { response } = await startAuthorization(browser, await registerClient())
+      expect(await response.text()).toContain('After you allow, you sign in with GitHub.')
+    }
+    finally {
+      testEnv.COOKIE_SECRET = previous
+    }
+  })
+})
+
+describe('gitHub token handling', () => {
+  it('never puts the GitHub token in a response, a prop or KV', async () => {
+    const clientId = await registerClient()
+    const browser = new Browser()
+    const { tokens } = await fullSignIn(browser, clientId)
+    await mcpCall(tokens.access_token, 'tools/call', { name: 'whoami', arguments: {} })
+
+    expect(seen.join('\n')).not.toContain(githubToken)
+    expect((await allKvValues()).join('\n')).not.toContain(githubToken)
+    expect([
+      ...browser.cookies.values(),
+    ].join('\n')).not.toContain(githubToken)
+
+    const helpers = getOAuthApi({
+      apiRoute: '/mcp',
+      apiHandler: {
+        fetch: () => new Response(null),
+      },
+      defaultHandler: {
+        fetch: () => new Response(null),
+      },
+      authorizeEndpoint: '/authorize',
+      tokenEndpoint: '/oauth/token',
+      resourceMetadata: {
+        resource,
+        authorization_servers: [origin],
+      },
+    }, testEnv)
+    const summary = await helpers.unwrapToken(tokens.access_token)
+    expect(summary?.userId).toBe(encodeURIComponent(`github:${owner.id}`))
+    expect(summary?.grant.props).toEqual({
+      githubId: owner.id,
+      login: owner.login,
+      scopes: ['memory:read', 'memory:write'],
+      vaults: ['personal'],
+    })
+  })
+})
