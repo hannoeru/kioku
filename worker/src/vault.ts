@@ -1,8 +1,9 @@
 import type { AuditEntry, NoteVersionResponse, VersionSummary } from './api/v1/contract'
 import type { DerivedInput } from './indexer/consumer'
 import type { ChunksInput, IndexedNote } from './indexer/vectors'
-import type { MirrorNote, NoteStatus } from './markdown/note'
+import type { JsonValue, MirrorNote, NoteStatus } from './markdown/note'
 import type { ChunksResult } from './vault/chunks'
+import type { ImportNoteInput, ImportNoteResult } from './vault/import'
 import type { AuditInput, ContextInput, EditInput, ForgetInput, ListInput, ReadInput, RestoreInput, SearchInput, WriteInput } from './vault/inputs'
 import type { Actor, IndexJob, Note } from './vault/model'
 import type { ContextResult, IncomingLink, NoteSummary, OutgoingLink, SearchResult } from './vault/recall'
@@ -17,6 +18,7 @@ import { describeSecretFindings, scanForSecrets } from './secrets/scan'
 import { applyChunksInputSchema, chunkRows, replaceChunkRows } from './vault/chunks'
 import { applyEditOps } from './vault/edit-ops'
 import { auditPage, versionSummaries } from './vault/history'
+import { importNoteInputSchema } from './vault/import'
 import { applyDerivedInputSchema, auditInputSchema, contextInputSchema, editInputSchema, forgetInputSchema, ifVersionSchema, listInputSchema, noteIdSchema, readInputSchema, restoreInputSchema, searchInputSchema, writeInputSchema } from './vault/inputs'
 import { actorSchema, NOTE_BODY_MAX_BYTES } from './vault/model'
 import { buildContext, listNotes, noteLinks, searchVault } from './vault/recall'
@@ -94,6 +96,11 @@ function checkBodySize(body: string): void {
     throw new Error(`note body is ${bytes} bytes; the limit is ${NOTE_BODY_MAX_BYTES}. Split it into linked notes.`)
 }
 
+function sameNote(a: MirrorNote, b: MirrorNote): boolean {
+  const canonical = (note: MirrorNote) => JSON.stringify(Object.entries(note).sort(([left], [right]) => left.localeCompare(right)))
+  return canonical(a) === canonical(b)
+}
+
 function toMirror(note: Note): MirrorNote {
   const { content_hash: _hash, ...mirror } = note
   return mirror
@@ -163,10 +170,13 @@ export class VaultDurableObject extends DurableObject<Env> {
     }
   }
 
-  private rejectSecrets(actor: Actor, op: 'write' | 'edit' | 'restore', noteId: string | null, title: string, body: string): SecretRejection | undefined {
+  private rejectSecrets(actor: Actor, op: 'write' | 'edit' | 'restore' | 'import', noteId: string | null, title: string, body: string, fields: Record<string, JsonValue> = {}): SecretRejection | undefined {
     const findings = [
       ...scanForSecrets(title),
       ...scanForSecrets(body),
+      ...scanForSecrets(Object.entries(fields).map(([key, value]) => `${key}: ${typeof value === 'string'
+        ? value
+        : JSON.stringify(value)}`).join('\n')),
     ]
     if (findings.length === 0)
       return undefined
@@ -179,6 +189,58 @@ export class VaultDurableObject extends DurableObject<Env> {
       message: describeSecretFindings(findings),
       rules,
     }
+  }
+
+  async importNote(actor: Actor, input: ImportNoteInput): Promise<ImportNoteResult> {
+    const who = parse(actorSchema, actor)
+    const parsed = parse(importNoteInputSchema, input)
+    checkBodySize(parsed.note.body)
+    if (parsed.format === 'kioku')
+      return this.importKiokuNote(who, parsed.note)
+    const { note, on_duplicate, similar } = parsed
+    const rejected = this.rejectSecrets(who, 'import', null, '', '', note.extra_frontmatter)
+    if (rejected)
+      return { status: 'skipped', reason: 'rejected', message: rejected.message }
+    const written = await this.write(who, { ...note, on_duplicate, similar })
+    switch (written.status) {
+      case 'created':
+        return { status: 'created', id: written.id }
+      case 'rejected':
+        return { status: 'skipped', reason: 'rejected', message: written.message }
+      case 'tombstoned':
+        return { status: 'skipped', reason: 'tombstoned', message: `the owner deleted this content on ${written.deleted_at} (reason: ${written.reason})` }
+      case 'duplicates':
+        return {
+          status: 'skipped',
+          reason: 'duplicate',
+          message: `${written.duplicates.length} similar notes exist: ${written.duplicates.map(duplicate => `${duplicate.title} (${duplicate.id}, ${duplicate.reason})`).join('; ')}. Import with on_duplicate "create" to write it anyway.`,
+        }
+    }
+  }
+
+  private async importKiokuNote(actor: Actor, note: MirrorNote): Promise<ImportNoteResult> {
+    const existing = this.store.byId(note.id)
+    if (existing) {
+      return sameNote(toMirror(existing), note)
+        ? { status: 'unchanged', id: note.id }
+        : { status: 'skipped', reason: 'duplicate', message: `note ${note.id} exists with other content (version ${existing.version}); import never rewrites a note` }
+    }
+    const rejected = this.rejectSecrets(actor, 'import', note.id, note.title, note.body, {
+      ...note.extra_frontmatter,
+      source: note.source,
+    })
+    if (rejected)
+      return { status: 'skipped', reason: 'rejected', message: rejected.message }
+    const hash = await contentHash(note.title, note.body)
+    const tombstone = this.store.tombstone(hash)
+    if (tombstone)
+      return { status: 'skipped', reason: 'tombstoned', message: `the owner deleted this content on ${tombstone.deleted_at} (reason: ${tombstone.reason})` }
+    const holder = this.store.byPath(note.path)
+    if (holder)
+      return { status: 'skipped', reason: 'duplicate', message: `path ${note.path} is in use by note ${holder.id}` }
+    const committed = this.ctx.storage.transactionSync(() => this.store.insertImported({ ...note, content_hash: hash }, actor))
+    await this.send([committed.job])
+    return { status: 'created', id: note.id }
   }
 
   private activeNote(id: string): Note {

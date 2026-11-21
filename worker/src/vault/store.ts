@@ -45,6 +45,7 @@ export interface NewNote {
   topic_key?: string
   pinned: boolean
   source: Record<string, JsonValue>
+  extra_frontmatter: Record<string, JsonValue>
   contentHash: string
 }
 
@@ -224,7 +225,7 @@ export class VaultStore {
     this.audit(actor, op, note.id, summary, note.updated_at)
   }
 
-  rejection(actor: Actor, op: 'write' | 'edit' | 'restore', noteId: string | null, rules: string[]): void {
+  rejection(actor: Actor, op: 'write' | 'edit' | 'restore' | 'import', noteId: string | null, rules: string[]): void {
     this.audit(actor, `${op}_rejected`, noteId, `secret scan: ${rules.join(',')}`, new Date().toISOString())
   }
 
@@ -262,6 +263,7 @@ export class VaultStore {
       status: 'active',
       topicKey,
       body: input.body,
+      frontmatterJson: JSON.stringify(input.extra_frontmatter),
       tagsJson: JSON.stringify(input.tags),
       version: 1,
       supersedes: supersede[0]?.id ?? null,
@@ -285,6 +287,42 @@ export class VaultStore {
     for (const old of supersede)
       committed.push(this.update(old, { status: 'superseded', superseded_by: id }, actor, 'supersede', `superseded by ${id}`))
     return committed
+  }
+
+  insertImported(note: Note, actor: Actor): Committed {
+    const row = this.db.insert(notes).values({
+      id: note.id,
+      path: note.path,
+      title: note.title,
+      type: note.type,
+      status: note.status,
+      topicKey: note.topic_key,
+      body: note.body,
+      frontmatterJson: JSON.stringify(note.extra_frontmatter),
+      tagsJson: JSON.stringify(note.tags),
+      version: note.version,
+      supersedes: note.supersedes,
+      supersededBy: note.superseded_by,
+      sourceJson: JSON.stringify(note.source),
+      contentHash: note.content_hash,
+      pinned: note.pinned,
+      createdAt: note.created_at,
+      updatedAt: note.updated_at,
+    }).returning().get()
+    const imported = toNote(row)
+    this.db.insert(noteVersions).values({
+      noteId: imported.id,
+      version: imported.version,
+      body: imported.body,
+      frontmatterJson: snapshot(imported),
+      actor: JSON.stringify(actor),
+      createdAt: imported.updated_at,
+    }).run()
+    this.audit(actor, 'import', imported.id, `import v${imported.version}`, new Date().toISOString())
+    return {
+      note: imported,
+      job: this.job(imported, 'upsert'),
+    }
   }
 
   update(note: Note, change: NoteChange, actor: Actor, op: string, summary: string): Committed {
