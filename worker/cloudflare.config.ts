@@ -7,6 +7,17 @@ const kioku = defineWorker({
   compatibilityDate: '2026-11-20',
   compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public'],
   observability: { enabled: true },
+  assets: {
+    notFoundHandling: 'single-page-application',
+    runWorkerFirst: [
+      '/api/*',
+      '/mcp',
+      '/oauth/*',
+      '/authorize',
+      '/login',
+      '/.well-known/*',
+    ],
+  },
   exports: {
     VaultDurableObject: exports.durableObject({ storage: 'sqlite' }),
     DailyLimits: exports.durableObject({ storage: 'sqlite' }),

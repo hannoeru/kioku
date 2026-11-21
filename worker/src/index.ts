@@ -16,7 +16,6 @@ import { burstLimit } from './limits/burst'
 import { registrationCap, signInCap } from './limits/daily'
 import { mcpApiHandler } from './mcp/handler'
 import { resolvePersonalAccessToken, withPersonalAccessTokenAuth } from './tokens/resolve'
-import { tokenRoutes } from './tokens/routes'
 import { vaultStub } from './vault/stub'
 
 export { DailyLimits } from './limits/daily'
@@ -33,7 +32,6 @@ app.get('/api/health', async (c) => {
 app.use('/authorize', signInCap)
 app.use('/login', signInCap)
 app.route('/', authRoutes(publicOrigin))
-app.route('/', tokenRoutes(publicOrigin))
 app.route('/', exportRoutes())
 app.route('/', importRoutes())
 app.route('/', reindexRoutes())

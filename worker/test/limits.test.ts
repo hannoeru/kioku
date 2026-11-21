@@ -26,7 +26,7 @@ function register(address = ip()): Promise<Response> {
 }
 
 function login(address = ip(), cookie?: string): Promise<Response> {
-  return call(`${origin}/login?return_to=%2Ftokens`, {
+  return call(`${origin}/login?return_to=%2Fsettings%2Ftokens`, {
     headers: {
       'CF-Connecting-IP': address,
       ...(cookie && { Cookie: cookie }),
@@ -164,7 +164,7 @@ describe('daily cap on sign-in starts', () => {
     const session = (await sessionCookie(parseSignInConfig(testEnv), owner)).split(';')[0]
     const signedIn = await login(ip(), session)
     expect(signedIn.status).toBe(302)
-    expect(signedIn.headers.get('Location')).toBe('/tokens')
+    expect(signedIn.headers.get('Location')).toBe('/settings/tokens')
 
     vi.setSystemTime(Date.now() + dayMs)
     expect((await login()).status).toBe(302)

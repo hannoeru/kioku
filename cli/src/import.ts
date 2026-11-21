@@ -159,7 +159,7 @@ export async function importNotes(session: Session, options: ImportOptions): Pro
   }
 
   if (!options.token)
-    throw new Error('Set KIOKU_TOKEN to a personal access token with the memory:write scope. Create one at <origin>/tokens.')
+    throw new Error('Set KIOKU_TOKEN to a personal access token with the memory:write scope. Create one at <origin>/settings/tokens.')
   if (!options.origin)
     throw new Error('Pass --origin with the public origin of Kioku, for example https://kioku.example.com.')
   session.masker.add(options.token)
@@ -177,7 +177,7 @@ export async function importNotes(session: Session, options: ImportOptions): Pro
     if (response.status === 401) {
       throw new Error(`${origin} refused KIOKU_TOKEN (401). Use a personal access token with the memory:write scope${options.vault
         ? ` and the vault ${options.vault}`
-        : ''}. Create one at ${origin}/tokens.`)
+        : ''}. Create one at ${origin}/settings/tokens.`)
     }
     if (!response.ok)
       throw new Error(`POST ${url} returned HTTP ${response.status}: ${(await response.text()).slice(0, 300)}. Batches before this one are imported; run the import again to continue, because notes that exist are reported as unchanged or duplicate.`)

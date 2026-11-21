@@ -43,7 +43,7 @@ No secret goes in a command argument. Secrets go to `cf` through a `0600` file t
 KIOKU_TOKEN=kioku_pat_... pnpm kioku export --origin https://kioku.example.com [--vault personal] [--out backup.zip]
 ```
 
-`kioku export` downloads `GET /api/export` with the personal access token in `KIOKU_TOKEN`. The token needs the `memory:read` scope. Without `--vault`, the server uses the first vault of the token. The CLI writes the zip with the file name that the server sends (`kioku-<vault>-<YYYY-MM-DD>.zip`) in the directory where you ran the command, or to `--out`. It does not overwrite a file. A `401` means that the server refused the token. Create a new one at `<origin>/tokens`.
+`kioku export` downloads `GET /api/export` with the personal access token in `KIOKU_TOKEN`. The token needs the `memory:read` scope. Without `--vault`, the server uses the first vault of the token. The CLI writes the zip with the file name that the server sends (`kioku-<vault>-<YYYY-MM-DD>.zip`) in the directory where you ran the command, or to `--out`. It does not overwrite a file. A `401` means that the server refused the token. Create a new one at `<origin>/settings/tokens`.
 
 The zip holds `notes/<vault>/<path>.md` for each note in the mirror format ([mirror-format.md](mirror-format.md)) and `manifest.json`.
 

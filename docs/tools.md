@@ -160,7 +160,7 @@ MCP Inspector is not a dependency. Run it with `npx`.
 
 1. Put the local secrets in `worker/.dev.vars` (see `worker/.dev.vars.example`), with a GitHub app for `http://localhost:8788/oauth/github/callback`.
 2. Start the Worker: `pnpm dev` in `worker/`. It listens on http://localhost:8788.
-3. To use a PAT, sign in at http://localhost:8788/tokens and create a token with the scopes that you want to test.
+3. To use a PAT, sign in at http://localhost:8788/settings/tokens and create a token with the scopes that you want to test.
 4. List the tools with the Inspector CLI:
 
    ```sh

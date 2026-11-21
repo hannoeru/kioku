@@ -89,6 +89,18 @@ async function health(origin) {
   }
 }
 
+async function servesDashboard(origin) {
+  try {
+    const response = await fetch(`${origin}/vaults/personal/notes`, {
+      headers: { 'accept': 'text/html', 'sec-fetch-mode': 'navigate' },
+    })
+    return response.ok && (await response.text()).includes('<div id="app">')
+  }
+  catch {
+    return false
+  }
+}
+
 function listenerPids(port) {
   try {
     return execFileSync('lsof', ['-ti', `tcp:${port}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).split('\n').filter(Boolean).map(Number)
@@ -118,6 +130,7 @@ function headRevision() {
 
 function viteConfig({ dir, port, origin }) {
   return `import { cloudflare } from ${JSON.stringify(join(worker, 'node_modules/@cloudflare/vite-plugin'))}
+import { dashboard } from ${JSON.stringify(join(repo, 'dashboard/plugins.ts'))}
 
 export default {
   root: ${JSON.stringify(worker)},
@@ -125,6 +138,7 @@ export default {
   cacheDir: ${JSON.stringify(join(dir, 'vite-cache'))},
   server: { host: '127.0.0.1', port: ${port}, strictPort: true },
   plugins: [
+    ...dashboard(),
     cloudflare({
       persistState: { path: ${JSON.stringify(join(dir, 'state'))} },
       types: { generate: false },
@@ -204,6 +218,8 @@ async function doctor(run) {
   const { status, body } = await health(meta.origin)
   if (status !== 200)
     problems.push(`/api/health returned ${status}: ${body}`)
+  if (!await servesDashboard(meta.origin))
+    problems.push('a page navigation to /vaults/personal/notes did not return the dashboard index.html')
   console.log(JSON.stringify({
     run,
     origin: meta.origin,

@@ -1,11 +1,11 @@
 ---
 name: verify-kioku
-description: Drive a real, isolated Kioku Worker the way an MCP client does (HTTP, OAuth discovery, PAT-authenticated MCP tool calls, Queue to R2 mirror) and capture evidence. Use to prove a change to worker/ works end to end, beyond pnpm check.
+description: Drive a real, isolated Kioku Worker the way an MCP client and the owner's browser do (HTTP, OAuth discovery, PAT-authenticated MCP tool calls, the dashboard with a signed session, Queue to R2 mirror) and capture evidence. Use to prove a change to worker/ or dashboard/ works end to end, beyond pnpm check.
 ---
 
 # Verify Kioku
 
-Kioku's user surface is HTTP: MCP JSON-RPC on `/mcp`, OAuth endpoints, the consent page, `/api/context`, `/api/export` and `/api/health`. One helper starts an isolated `cf dev` instance and drives it.
+Kioku's user surface is HTTP: MCP JSON-RPC on `/mcp`, OAuth endpoints, the consent page, `/api/context`, `/api/export`, `/api/health`, the `/api/v1` REST API and the dashboard that the same Worker serves on every other path. One helper starts an isolated `cf dev` instance and drives it. A browser drives the dashboard.
 
 ```sh
 V=.pi/skills/verify-kioku/scripts/kioku-verify.mjs   # run from the repository root, under `mise exec --` if node is not 26
@@ -18,7 +18,7 @@ Run `$V` with no arguments for the full command list.
 1. Run `mise install` and `pnpm install` once.
 2. Run `RUN=$($V up)`. Each shell call is new, so keep the printed run id and pass it to every later command.
 
-`up` picks a free port and writes the run to `.verify-runs/<run>/`, which Git ignores. It writes a Vite config for the run to `vite.config.mjs` and starts `cf dev -- --config <run>/vite.config.mjs`. That config loads the same `worker/cloudflare.config.ts` through `@cloudflare/vite-plugin`, with these changes:
+`up` picks a free port and writes the run to `.verify-runs/<run>/`, which Git ignores. It writes a Vite config for the run to `vite.config.mjs` and starts `cf dev -- --config <run>/vite.config.mjs`. That config loads the same `worker/cloudflare.config.ts` through `@cloudflare/vite-plugin` and the same dashboard plugins as `worker/vite.config.ts` (`dashboard()` from `dashboard/plugins.ts`), so the run serves the dashboard from source. It has these changes:
 
 - `persistState` is the run's `state/` directory. The vault, KV, Queue and R2 start empty, and the migrations run on first use.
 - `envDir` is the run directory. Its generated `.dev.vars` holds the secrets, with allowlist ID `1`. Your `worker/.dev.vars` and `worker/.cloudflare/state` are not used.
@@ -35,6 +35,7 @@ Run `$V doctor $RUN` first, and again whenever a result looks wrong. It exits no
 - Every listener on the port descends from this run's process.
 - HEAD still matches the revision at launch.
 - `/api/health` answers 200.
+- A page navigation to `/vaults/personal/notes` gets the dashboard `index.html` (the assets SPA fallback).
 - `cf dev` started the Vite dev server of this checkout (`dev.log` shows `Delegating to '<worker>/node_modules/vite/bin/vite.js' dev`). The Vite dev server runs the source modules. `pnpm build` output in `.cloudflare/output/` is never used.
 
 Never drive a port or instance that `doctor` does not accept. Never drive the owner's `pnpm dev` on port 8788.
@@ -47,6 +48,13 @@ Never drive a port or instance that `doctor` does not accept. Never drive the ow
 - **Context endpoint:** `$V context $RUN '[query]'` sends `GET /api/context?<query>` with the run's PAT, or with `KIOKU_VERIFY_TOKEN`. The evidence file does not hold the token.
 - **Export:** `$V export $RUN '[query]'` sends `GET /api/export?<query>` with the run's PAT, or with `KIOKU_VERIFY_TOKEN`. On 200 it saves the zip as `evidence/NNN-export_<query>.zip` and prints its path, so `Z=$($V export $RUN)` works. The `.txt` with the same number holds the status and the headers.
 - **Dashboard session:** `$V session $RUN` signs a `__Host-kioku_session` cookie for the allowlisted ID with the run's `COOKIE_SECRET`, the same way `sessionCookie` does, and saves it in the run directory. Only the GitHub sign-in that would set it is skipped.
+- **Dashboard in a browser:** after `$V session $RUN`, give the browser the cookie from `.verify-runs/$RUN/session` (one line, `__Host-kioku_session=<value>`) as a host-only cookie, then open `<origin>/`. Use the flag form: the cookie-file import (`cookies set --curl`) fails with `Invalid cookie fields` for this cookie. Never print the value:
+
+  ```sh
+  agent-browser cookies set __Host-kioku_session "$(cut -d= -f2- .verify-runs/$RUN/session)" --url "$ORIGIN" --path / --secure --httpOnly --sameSite Lax
+  ```
+
+  In a harness whose browser tool takes no shell, read the file and pass the value to the tool in one script. Save screenshots as `evidence/bNN-<journey>.png`.
 - **REST API:** `$V api $RUN <METHOD> <path> ['<json body>']` calls `/api/v1<path>` with the run's session cookie. For a method other than GET it first reads the CSRF token from `GET /api/v1/session` and sends it in `X-Kioku-CSRF` with a same-origin `Origin`. The evidence file does not hold the cookie or the CSRF token.
 - **Raw HTTP:** `$V http $RUN <METHOD> <path> [curl args...]` returns headers and body. Use it for unauthenticated paths.
 - **Mirror:** `$V mirror $RUN <note path>` prints the R2 object `notes/personal/<path>.md` with `cf r2 objects get --local --persist-to <state>`, or exits 1 when it does not exist.
