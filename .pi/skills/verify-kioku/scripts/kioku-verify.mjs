@@ -94,7 +94,7 @@ async function servesDashboard(origin) {
     const response = await fetch(`${origin}/vaults/personal/notes`, {
       headers: { 'accept': 'text/html', 'sec-fetch-mode': 'navigate' },
     })
-    return response.ok && (await response.text()).includes('<div id="app">')
+    return response.ok && (await response.text()).includes('id="app"')
   }
   catch {
     return false
