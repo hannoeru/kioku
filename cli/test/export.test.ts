@@ -67,7 +67,7 @@ describe('exportVault', () => {
     const f = fake()
     f.http('/api/export', () => new Response('{"error":"invalid_token"}', { status: 401 }))
     const cwd = scratch()
-    await expect(exportVault(f.session, { origin: 'https://kioku.example.com', token: 't', cwd })).rejects.toThrow(/refused KIOKU_TOKEN \(401\).*memory:read.*https:\/\/kioku\.example\.com\/tokens/)
+    await expect(exportVault(f.session, { origin: 'https://kioku.example.com', token: 't', cwd })).rejects.toThrow(/refused KIOKU_TOKEN \(401\).*memory:read.*https:\/\/kioku\.example\.com\/settings\/tokens/)
   })
 
   it('needs KIOKU_TOKEN', async () => {

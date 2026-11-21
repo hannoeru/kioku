@@ -166,7 +166,7 @@ describe('init', () => {
       'GET https://kioku.example-sub.workers.dev/api/health',
       'POST https://kioku.example-sub.workers.dev/mcp',
     ])
-    expect(f.output.join('\n')).toContain('/tokens')
+    expect(f.output.join('\n')).toContain('/settings/tokens')
   })
 
   it('uploads only the missing secrets in a 0600 file and deletes the file after the deploy', async () => {

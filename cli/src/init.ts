@@ -350,7 +350,7 @@ Kioku is ready at ${origin}.
 
 Next steps:
   - claude.ai: Settings, Connectors, Add custom connector, URL ${origin}/mcp
-  - Claude Code and scripts: create a personal access token at ${origin}/tokens, then follow docs/tokens.md
+  - Claude Code and scripts: create a personal access token at ${origin}/settings/tokens, then follow docs/tokens.md
   - Local development can use the same GitHub App (callback ${LOCAL_CALLBACK}). Put its client ID and a new client secret from the app page in worker/.dev.vars.
   - Export your memory at any time: KIOKU_TOKEN=<token> pnpm kioku export --origin ${origin}`
 }

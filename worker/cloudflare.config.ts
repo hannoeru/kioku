@@ -15,8 +15,6 @@ const kioku = defineWorker({
       '/oauth/*',
       '/authorize',
       '/login',
-      '/tokens',
-      '/tokens/*',
       '/.well-known/*',
     ],
   },

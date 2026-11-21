@@ -27,7 +27,7 @@ MCP client ──HTTPS + OAuth──▶ Worker ──RPC──▶ Vault Durable 
                                └─ KV (OAuth grants, personal access tokens)
 ```
 
-One Worker does all the work. `@cloudflare/workers-oauth-provider` wraps it. `/mcp` uses `createMcpHandler` from the Agents SDK with MCP SDK v2. Hono serves the consent page, the GitHub callback and the token page.
+One Worker does all the work. `@cloudflare/workers-oauth-provider` wraps it. `/mcp` uses `createMcpHandler` from the Agents SDK with MCP SDK v2. Hono serves the consent page and the GitHub callback. The Worker also serves the dashboard as static assets.
 
 ## Requirements
 
@@ -170,7 +170,7 @@ Use the dashboard to review and correct memory:
 
 The dashboard treats note text as untrusted. It shows raw HTML as text, opens only web and mail links, and never loads images from notes. `dashboard/public/_headers` sets a Content-Security-Policy that allows scripts only from your origin.
 
-These paths always go to the Worker: `/api/*`, `/mcp`, `/oauth/*`, `/authorize`, `/login`, `/tokens` and `/.well-known/*` (`assets.runWorkerFirst` in `worker/cloudflare.config.ts`). Every other page address gets the dashboard.
+These paths always go to the Worker: `/api/*`, `/mcp`, `/oauth/*`, `/authorize`, `/login` and `/.well-known/*` (`assets.runWorkerFirst` in `worker/cloudflare.config.ts`). Every other page address gets the dashboard.
 
 ### Work on the dashboard
 
@@ -198,7 +198,7 @@ Some OAuth endpoints write to KV before anyone signs in. The Workers Free plan a
 - **claude.ai:** Settings, Connectors, Add custom connector, with the URL `https://<your-host>/mcp`.
 - **ChatGPT:** turn on Developer mode, then create a connector with the same URL and OAuth.
 - **Pi:** add `{"url": "<origin>/mcp", "oauth": {"clientRegistration": "cimd", "scope": "memory:read memory:write"}}` as `kioku` under `mcpServers` in `~/.pi/agent/mcp.json`, then run `pi mcp login kioku`. Without `scope`, Pi asks only for `memory:read`.
-- **Claude Code and scripts:** create a personal access token at `https://<your-host>/tokens`, then follow [docs/tokens.md](docs/tokens.md).
+- **Claude Code and scripts:** create a personal access token at `https://<your-host>/settings/tokens`, then follow [docs/tokens.md](docs/tokens.md).
 
 Ask the agent to call `whoami` to check the connection.
 

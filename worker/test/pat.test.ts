@@ -56,8 +56,11 @@ async function kvDump(): Promise<string> {
   return entries.join('\n')
 }
 
-async function startLogin(browser: Browser, returnTo = '/tokens'): Promise<string> {
-  const response = await browser.fetch(`${origin}/login?return_to=${encodeURIComponent(returnTo)}`)
+async function startLogin(browser: Browser, returnTo?: string): Promise<string> {
+  const query = returnTo === undefined
+    ? ''
+    : `?return_to=${encodeURIComponent(returnTo)}`
+  const response = await browser.fetch(`${origin}/login${query}`)
   expect(response.status).toBe(302)
   const github = new URL(response.headers.get('Location') ?? '')
   expect(github.origin + github.pathname).toBe('https://github.com/login/oauth/authorize')
@@ -69,54 +72,30 @@ async function startLogin(browser: Browser, returnTo = '/tokens'): Promise<strin
 async function signIn(browser = new Browser(call)): Promise<Browser> {
   const callback = await browser.fetch(await startLogin(browser))
   expect(callback.status).toBe(302)
-  expect(callback.headers.get('Location')).toBe('/tokens')
+  expect(callback.headers.get('Location')).toBe('/')
   return browser
-}
-
-function csrfFrom(page: string): string {
-  const csrf = /name="csrf" value="([^"]+)"/.exec(page)?.[1]
-  if (!csrf)
-    throw new Error('page has no CSRF token')
-  return csrf
-}
-
-async function postForm(browser: Browser, path: string, fields: [string, string][], headers: Record<string, string> = { Origin: origin }): Promise<Response> {
-  return browser.fetch(`${origin}${path}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...headers },
-    body: new URLSearchParams(fields),
-  })
 }
 
 interface CreateOptions {
   name?: string
   scopes?: string[]
-  vaults?: string[]
-  days?: string
+  expires_in_days?: number
 }
 
-async function submitCreate(browser: Browser, { name = 'hooks', scopes = ['memory:read', 'memory:write'], vaults = ['personal'], days }: CreateOptions = {}): Promise<Response> {
-  const csrf = csrfFrom(await (await browser.fetch(`${origin}/tokens`)).text())
-  const fields: [string, string][] = [
-    ['csrf', csrf],
-    ['name', name],
-  ]
-  for (const scope of scopes)
-    fields.push(['scope', scope])
-  for (const vault of vaults)
-    fields.push(['vault', vault])
-  if (days)
-    fields.push(['expires_in_days', days])
-  return postForm(browser, '/tokens', fields)
-}
-
-async function createPat(browser: Browser, options?: CreateOptions): Promise<string> {
-  const response = await submitCreate(browser, options)
-  expect(response.status).toBe(200)
-  const token = tokenPattern.exec(await response.text())?.[0]
-  if (!token)
-    throw new Error('the page shows no new token')
-  return token
+async function createPat(browser: Browser, { name = 'hooks', scopes = ['memory:read', 'memory:write'], expires_in_days }: CreateOptions = {}): Promise<string> {
+  const session = await (await browser.fetch(`${origin}/api/v1/session`)).json<{ csrfToken: string }>()
+  const response = await browser.fetch(`${origin}/api/v1/tokens`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Origin': origin, 'X-Kioku-CSRF': session.csrfToken },
+    body: JSON.stringify({
+      name,
+      scopes,
+      vaults: ['personal'],
+      expires_in_days,
+    }),
+  })
+  expect(response.status).toBe(201)
+  return (await response.json<{ token: string }>()).token
 }
 
 async function storedTokens() {
@@ -172,15 +151,16 @@ afterEach(() => {
 })
 
 describe('dashboard sign-in', () => {
-  it('redirects /tokens to /login when there is no session', async () => {
-    const response = await call(`${origin}/tokens`)
-    expect(response.status).toBe(302)
-    expect(response.headers.get('Location')).toBe('/login?return_to=/tokens')
+  it('returns to the dashboard root when /login has no return_to', async () => {
+    const browser = await signIn()
+    const session = await browser.fetch(`${origin}/api/v1/session`)
+    expect(session.status).toBe(200)
+    expect(await session.json()).toMatchObject({ login: owner.login, githubId: owner.id })
   })
 
   it('signs in through GitHub with PKCE and a browser-bound state, then returns to return_to', async () => {
     const browser = new Browser(call)
-    const login = await browser.fetch(`${origin}/login?return_to=${encodeURIComponent('/tokens?tab=all')}`)
+    const login = await browser.fetch(`${origin}/login?return_to=${encodeURIComponent('/settings/tokens?tab=all')}`)
     expect(login.status).toBe(302)
     expect(login.headers.get('Cache-Control')).toBe('no-store')
     const github = new URL(login.headers.get('Location') ?? '')
@@ -206,23 +186,23 @@ describe('dashboard sign-in', () => {
     githubChallenges.set(code, github.searchParams.get('code_challenge') ?? '')
     const callback = await browser.fetch(`${origin}/oauth/github/callback?code=${code}&state=${state}`)
     expect(callback.status).toBe(302)
-    expect(callback.headers.get('Location')).toBe('/tokens?tab=all')
+    expect(callback.headers.get('Location')).toBe('/settings/tokens?tab=all')
     expect(browser.cookies.has('__Host-kioku_session')).toBe(true)
     expect(browser.cookies.has('__Host-kioku_login')).toBe(false)
     expect((await env.OAUTH_KV.list({ prefix: 'kioku-login:' })).keys).toEqual([])
 
     expect(seen.join('\n')).not.toContain(githubToken)
     expect(await kvDump()).not.toContain(githubToken)
-    const page = await browser.fetch(`${origin}/tokens`)
-    expect(page.status).toBe(200)
-    expect(await page.text()).toContain('Signed in as <strong>owner</strong>')
+    const session = await browser.fetch(`${origin}/api/v1/session`)
+    expect(session.status).toBe(200)
+    expect(await session.json()).toMatchObject({ login: owner.login })
   })
 
   it('goes straight to return_to when a session exists', async () => {
     const browser = await signIn()
     vi.mocked(globalThis.fetch).mockClear()
-    const response = await browser.fetch(`${origin}/login?return_to=/tokens`)
-    expect(response.headers.get('Location')).toBe('/tokens')
+    const response = await browser.fetch(`${origin}/login?return_to=/settings/tokens`)
+    expect(response.headers.get('Location')).toBe('/settings/tokens')
     expect(vi.mocked(globalThis.fetch)).not.toHaveBeenCalled()
   })
 
@@ -277,8 +257,8 @@ describe('dashboard sign-in', () => {
   })
 
   it.each([
-    'https://evil.example/tokens',
-    '//evil.example/tokens',
+    'https://evil.example/settings/tokens',
+    '//evil.example/settings/tokens',
     '/\\evil.example',
     '\\\\evil.example',
     '/\t/evil.example',
@@ -293,25 +273,10 @@ describe('dashboard sign-in', () => {
   })
 })
 
-describe('tokens page', () => {
-  it('is not cacheable or framable', async () => {
-    const browser = await signIn()
-    const response = await browser.fetch(`${origin}/tokens`)
-    expect(response.headers.get('Cache-Control')).toBe('no-store')
-    expect(response.headers.get('Content-Security-Policy')).toContain('frame-ancestors \'none\'')
-    expect(response.headers.get('Content-Type')).toContain('text/html')
-  })
-
-  it('shows a new token once and stores only its hash with the record and an expiry', async () => {
-    const browser = await signIn()
-    const response = await submitCreate(browser, { name: 'claude-code hooks', days: '30' })
-    expect(response.status).toBe(200)
-    expect(response.headers.get('Cache-Control')).toBe('no-store')
-    const page = await response.text()
-    const token = tokenPattern.exec(page)?.[0] ?? ''
-    expect(token).toBeTruthy()
-    expect(page).toContain('cannot show it again')
-
+describe('token storage', () => {
+  it('stores only the hash of a new token, with the record and a KV expiry at expiresAt', async () => {
+    const token = await createPat(await signIn(), { name: 'claude-code hooks', expires_in_days: 30 })
+    expect(token).toMatch(tokenPattern)
     const keys = await storedTokens()
     expect(keys).toHaveLength(1)
     const [key] = keys
@@ -326,139 +291,13 @@ describe('tokens page', () => {
     expect(key?.expiration).toBe(record?.expiresAt)
     expect(await kvDump()).not.toContain(token)
     expect(await kvDump()).not.toContain(token.slice('kioku_pat_'.length))
-
-    const again = await (await browser.fetch(`${origin}/tokens`)).text()
-    expect(again).toContain('claude-code hooks')
-    expect(again).not.toContain(token)
   })
 
   it('defaults the expiry to 90 days', async () => {
-    const browser = await signIn()
-    await createPat(browser)
+    await createPat(await signIn())
     const [key] = await storedTokens()
     const record = await env.OAUTH_KV.get<{ createdAt: number, expiresAt: number }>(key?.name ?? '', 'json')
     expect(record?.expiresAt).toBe((record?.createdAt ?? 0) + 90 * daySeconds)
-  })
-
-  it('escapes the token name', async () => {
-    const browser = await signIn()
-    await createPat(browser, { name: '<script>alert(1)</script>' })
-    const page = await (await browser.fetch(`${origin}/tokens`)).text()
-    expect(page).toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
-    expect(page).not.toContain('<script>')
-  })
-
-  it.each([
-    [
-      { scopes: [] },
-      'Choose at least one scope.',
-    ],
-    [
-      {
-        scopes: ['memory:everything'],
-      },
-      '',
-    ],
-    [
-      { vaults: [] },
-      'Choose at least one vault.',
-    ],
-    [
-      {
-        vaults: ['work'],
-      },
-      'Choose only your own vaults.',
-    ],
-    [
-      { days: '10' },
-      '',
-    ],
-    [
-      { name: '   ' },
-      'Give the token a name.',
-    ],
-  ] satisfies [CreateOptions, string][])('refuses to create a token from %j', async (options, message) => {
-    const browser = await signIn()
-    const response = await submitCreate(browser, options)
-    expect(response.status).toBe(400)
-    const page = await response.text()
-    expect(page).toContain(message)
-    expect(page).not.toMatch(tokenPattern)
-    expect(await storedTokens()).toEqual([])
-  })
-
-  it('refuses a form post without a session', async () => {
-    const response = await call(`${origin}/tokens`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Origin': origin },
-      body: new URLSearchParams({ name: 'x', scope: 'memory:read', vault: 'personal' }),
-    })
-    expect(response.status).toBe(401)
-  })
-
-  it.each([
-    ['no Origin header', {}],
-    [
-      'another Origin',
-      { Origin: 'https://evil.example' },
-    ],
-    [
-      'the string null as Origin',
-      { Origin: 'null' },
-    ],
-  ])('refuses a create with %s', async (_, headers: Record<string, string>) => {
-    const browser = await signIn()
-    const csrf = csrfFrom(await (await browser.fetch(`${origin}/tokens`)).text())
-    const response = await postForm(browser, '/tokens', [
-      ['csrf', csrf],
-      ['name', 'x'],
-      ['scope', 'memory:read'],
-      ['vault', 'personal'],
-    ], headers)
-    expect(response.status).toBe(403)
-    expect(await storedTokens()).toEqual([])
-  })
-
-  it('refuses a create without the CSRF token or with one from another session', async () => {
-    const browser = await signIn()
-    const otherCsrf = csrfFrom(await (await (await signIn()).fetch(`${origin}/tokens`)).text())
-    const fields: [string, string][] = [
-      ['name', 'x'],
-      ['scope', 'memory:read'],
-      ['vault', 'personal'],
-    ]
-    expect((await postForm(browser, '/tokens', fields)).status).toBe(403)
-    expect((await postForm(browser, '/tokens', [
-      ['csrf', otherCsrf],
-      ...fields,
-    ])).status).toBe(403)
-    expect(await storedTokens()).toEqual([])
-  })
-
-  it('revokes a token so /mcp refuses it', async () => {
-    const browser = await signIn()
-    const token = await createPat(browser)
-    expect((await mcpCall(token, 'tools/list')).status).toBe(200)
-    const page = await (await browser.fetch(`${origin}/tokens`)).text()
-    const id = /name="id" value="([^"]+)"/.exec(page)?.[1] ?? ''
-
-    expect((await postForm(browser, '/tokens/revoke', [
-      ['id', id],
-    ])).status).toBe(403)
-    expect(await storedTokens()).toHaveLength(1)
-
-    const revoked = await postForm(browser, '/tokens/revoke', [
-      [
-        'csrf',
-        csrfFrom(page),
-      ],
-      ['id', id],
-    ])
-    expect(revoked.status).toBe(303)
-    expect(revoked.headers.get('Location')).toBe('/tokens')
-    expect(await storedTokens()).toEqual([])
-    expect((await mcpCall(token, 'tools/list')).status).toBe(401)
-    expect(await (await browser.fetch(`${origin}/tokens`)).text()).toContain('No tokens.')
   })
 })
 
@@ -509,7 +348,7 @@ describe('/mcp with a personal access token', () => {
   })
 
   it('answers 401 once the token has expired', async () => {
-    const token = await createPat(await signIn(), { days: '7' })
+    const token = await createPat(await signIn(), { expires_in_days: 7 })
     laterBy(7 * daySeconds - 60)
     expect((await mcpCall(token, 'tools/list')).status).toBe(200)
     laterBy(7 * daySeconds + 1)

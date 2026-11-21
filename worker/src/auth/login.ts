@@ -30,7 +30,7 @@ export function isLoginState(state: string): boolean {
 
 export function parseReturnTo(value: string | undefined, publicOrigin: string): string | undefined {
   if (value === undefined)
-    return '/tokens'
+    return '/'
   if (!value.startsWith('/') || value.startsWith('//') || value.includes('\\'))
     return undefined
   let url: URL

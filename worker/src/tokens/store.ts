@@ -5,7 +5,6 @@ import { memoryScopes } from '../auth/scopes'
 
 const tokenPrefix = 'kioku_pat_'
 export const expiryDays = [7, 30, 90, 365] as const
-export const defaultExpiryDays = 90
 
 const kvPrefix = 'kioku-pat:'
 const tokenPattern = /^kioku_pat_[\w-]{43}$/

@@ -23,7 +23,7 @@ function attachmentName(header: string | null): string | undefined {
 
 export async function exportVault(session: Session, options: ExportOptions): Promise<string> {
   if (!options.token)
-    throw new Error('Set KIOKU_TOKEN to a personal access token with the memory:read scope. Create one at <origin>/tokens.')
+    throw new Error('Set KIOKU_TOKEN to a personal access token with the memory:read scope. Create one at <origin>/settings/tokens.')
   session.masker.add(options.token)
   const origin = parsePublicOrigin(options.origin)
   const url = new URL('/api/export', origin)
@@ -36,7 +36,7 @@ export async function exportVault(session: Session, options: ExportOptions): Pro
   if (response.status === 401) {
     throw new Error(`${origin} refused KIOKU_TOKEN (401). Use a personal access token with the memory:read scope${options.vault
       ? ` and the vault ${options.vault}`
-      : ''}. Create one at ${origin}/tokens.`)
+      : ''}. Create one at ${origin}/settings/tokens.`)
   }
   if (!response.ok || !response.body)
     throw new Error(`GET ${url} returned HTTP ${response.status}: ${(await response.text()).slice(0, 200)}`)

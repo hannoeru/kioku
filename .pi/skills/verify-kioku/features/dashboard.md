@@ -12,7 +12,7 @@ The owner opens the Kioku origin in a browser. The Worker serves the Vue app fro
 - `edit-conflict`: an edit through PATCH with `if_version`. When the note changed meanwhile, the page shows the current text and a diff, and "Save my version over version N" retries on the new version.
 - `history`: the version list, a diff between any two versions, and restore after a confirmation dialog.
 - `archive` and `delete`: archive with a reason; delete only after typing `delete`, then the page with the dates until which backup copies remain.
-- `tokens`: create shows the plaintext once with a copy button; revoke after a confirmation dialog ends the token.
+- `tokens`: `/settings/tokens` is the only token page. Create shows the plaintext once with a copy button; revoke after a confirmation dialog ends the token. `/tokens` is no Worker route, so a navigation there gets the dashboard.
 - `clients`: the connected apps and revoke with a confirmation dialog.
 - `audit`, `drift` and `export`: the audit log with paging, the latest reconcile report (or "no report yet"), and the zip download.
 - `keyboard`: the first Tab reaches "Skip to content", Enter moves focus to the main content, every dialog opens as a modal with focus on Cancel, and Escape closes it.

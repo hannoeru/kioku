@@ -20,7 +20,7 @@ This directory is the maintained source for verifying Kioku as its users see it:
 - MCP proof is the evidence file of the call, plus a second read-only call that shows the stored state.
 - Mirror proof is the `mirror` evidence file with the expected `version:` frontmatter.
 - Dashboard proof is a screenshot of the browser state after the action, plus the `mcp`, `context` or `mirror` evidence that shows the stored state.
-- Report an entry point that this harness cannot reach (GitHub sign-in, `/tokens`, hosted clients) as unverified. Give the reason. Never count it as verified through a different path.
+- Report an entry point that this harness cannot reach (GitHub sign-in, hosted clients) as unverified. Give the reason. Never count it as verified through a different path.
 
 ## Features
 
