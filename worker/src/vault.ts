@@ -1,5 +1,5 @@
 import type { DerivedInput } from './indexer/consumer'
-import type { MirrorNote } from './markdown/note'
+import type { MirrorNote, NoteStatus } from './markdown/note'
 import type { ContextInput, EditInput, ForgetInput, ListInput, ReadInput, SearchInput, WriteInput } from './vault/inputs'
 import type { Actor, IndexJob, Note } from './vault/model'
 import type { ContextResult, IncomingLink, NoteSummary, OutgoingLink, SearchResult } from './vault/recall'
@@ -9,6 +9,7 @@ import { drizzle } from 'drizzle-orm/durable-sqlite'
 import { migrate } from 'drizzle-orm/durable-sqlite/migrator'
 import { z } from 'zod'
 import migrations from '../drizzle/migrations.js'
+import { renderNote } from './markdown/note'
 import { describeSecretFindings, scanForSecrets } from './secrets/scan'
 import { applyEditOps } from './vault/edit-ops'
 import { applyDerivedInputSchema, contextInputSchema, editInputSchema, forgetInputSchema, listInputSchema, readInputSchema, searchInputSchema, writeInputSchema } from './vault/inputs'
@@ -45,7 +46,24 @@ export interface VaultHealth {
   migrations: number
 }
 
+export interface ExportFile {
+  id: string
+  path: string
+  version: number
+  status: NoteStatus
+  updated_at: string
+  data: Uint8Array
+}
+
+export interface ExportPage {
+  files: ExportFile[]
+  next: string | null
+}
+
+const EXPORT_PAGE_BYTES = 4 * 1024 * 1024
+const EXPORT_BATCH = 50
 const RESIDUAL_COPY_DAYS = 30
+const encoder = new TextEncoder()
 const MEMORY_URL = 'memory://'
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/u
 
@@ -60,6 +78,11 @@ function checkBodySize(body: string): void {
   const bytes = byteLength(body)
   if (bytes > NOTE_BODY_MAX_BYTES)
     throw new Error(`note body is ${bytes} bytes; the limit is ${NOTE_BODY_MAX_BYTES}. Split it into linked notes.`)
+}
+
+function toMirror(note: Note): MirrorNote {
+  const { content_hash: _hash, ...mirror } = note
+  return mirror
 }
 
 export class VaultDurableObject extends DurableObject<Env> {
@@ -315,10 +338,35 @@ export class VaultDurableObject extends DurableObject<Env> {
 
   exportNote(id: string): MirrorNote | null {
     const note = this.store.byId(id)
-    if (!note)
-      return null
-    const { content_hash: _hash, ...mirror } = note
-    return mirror
+    return note
+      ? toMirror(note)
+      : null
+  }
+
+  exportPage(after: string | null): ExportPage {
+    const files: ExportFile[] = []
+    let bytes = 0
+    let cursor = after
+    for (;;) {
+      const notes = this.store.after(cursor, EXPORT_BATCH)
+      for (const note of notes) {
+        const data = encoder.encode(renderNote(toMirror(note)))
+        files.push({
+          id: note.id,
+          path: note.path,
+          version: note.version,
+          status: note.status,
+          updated_at: note.updated_at,
+          data,
+        })
+        bytes += data.length
+        if (bytes >= EXPORT_PAGE_BYTES)
+          return { files, next: note.id }
+      }
+      if (notes.length < EXPORT_BATCH)
+        return { files, next: null }
+      cursor = notes.at(-1)!.id
+    }
   }
 
   applyDerived(input: DerivedInput): { status: 'applied' | 'stale' | 'not_found' } {
