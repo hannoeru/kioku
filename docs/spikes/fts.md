@@ -23,7 +23,7 @@ Tested build:
 
 ## Table DDL
 
-The source is `worker/src/search/schema.ts`. The constructor of `VaultDurableObject` runs it inside `ctx.blockConcurrencyWhile`.
+The source is the custom Drizzle migration `worker/drizzle/0001_fts.sql`. The constructor of `VaultDurableObject` applies all migrations inside `ctx.blockConcurrencyWhile`.
 
 ```sql
 CREATE TABLE IF NOT EXISTS notes (
