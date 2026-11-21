@@ -84,6 +84,7 @@ export const audit = sqliteTable('audit', {
   id: integer('id').primaryKey(),
   at: text('at').notNull(),
   actorClient: text('actor_client').notNull(),
+  actorName: text('actor_name'),
   tokenId: text('token_id'),
   op: text('op').notNull(),
   noteId: text('note_id'),

@@ -6,7 +6,13 @@ import { env } from 'cloudflare:workers'
 import { vi } from 'vitest'
 import { vaultStub } from '../../src/vault/stub'
 
-export const actor: Actor = { clientId: 'https://claude.ai/oauth/client', tokenId: 'tok_1', githubId: 42 }
+export const actor: Actor = {
+  clientId: 'https://claude.ai/oauth/client',
+  clientName: 'Claude',
+  clientDomain: 'claude.ai',
+  tokenId: 'tok_1',
+  githubId: 42,
+}
 
 export function testVaultName(): string {
   return `t${crypto.randomUUID().replaceAll('-', '').slice(0, 24)}`

@@ -8,7 +8,7 @@ import { parseSignInConfig } from './config'
 import { renderConsentPage } from './consent-page'
 import { createPkcePair, fetchGithubIdentity, githubAuthorizeUrl } from './github'
 import { beginLogin, finishLogin, isLoginState, LoginError, parseReturnTo } from './login'
-import { defaultVaults, grantUserIdFor, subjectFor } from './props'
+import { defaultVaults, grantUserIdFor, normalizeClientName, subjectFor } from './props'
 import { isMemoryScope } from './scopes'
 import { readSession, sessionCookie } from './session'
 
@@ -153,11 +153,15 @@ function remember(config: SignInConfig, identity: GithubIdentity) {
 }
 
 async function issueGrant(oauth: OAuthHelpers, request: AuthRequest, identity: GithubIdentity): Promise<string> {
+  const client = await oauth.describeConsent(request)
+  const clientName = normalizeClientName(client.clientName)
   const props: AuthProps = {
     githubId: identity.githubId,
     login: identity.login,
     scopes: request.scope,
     vaults: defaultVaults,
+    ...(clientName !== undefined && { clientName }),
+    ...(client.clientDomain !== undefined && { clientDomain: client.clientDomain }),
   }
   const { redirectTo } = await oauth.completeAuthorization({
     request,

@@ -31,15 +31,18 @@ export async function call(input: string, init?: RequestInit): Promise<Response>
 export interface Connection {
   token: string
   clientId: string
+  clientName: string
   tokenId?: string
   vaults: string[]
 }
+
+export const patName = 'Claude Code hook token'
 
 export async function patConnection(scopes: MemoryScope[], vaults = [
   testVaultName(),
 ]): Promise<Connection> {
   const { token, record } = await createToken(env.OAUTH_KV, {
-    name: 'test',
+    name: patName,
     scopes,
     vaults,
     expiresInDays: 7,
@@ -48,6 +51,7 @@ export async function patConnection(scopes: MemoryScope[], vaults = [
   return {
     token,
     clientId: `pat:${record.id}`,
+    clientName: patName,
     tokenId: record.id,
     vaults,
   }
@@ -93,7 +97,12 @@ export async function oauthConnection(scopes: MemoryScope[], vaults = [
     authorize.searchParams.set(key, value)
   }
   const request = await helpers.parseAuthRequest(new Request(authorize))
-  const props: AuthProps = { ...owner, scopes, vaults }
+  const props: AuthProps = {
+    ...owner,
+    scopes,
+    vaults,
+    clientName: 'Test client',
+  }
   const { redirectTo } = await helpers.completeAuthorization({
     request,
     userId: grantUserIdFor(owner),
@@ -116,7 +125,12 @@ export async function oauthConnection(scopes: MemoryScope[], vaults = [
   if (response.status !== 200)
     throw new Error(`token exchange failed: ${response.status} ${await response.text()}`)
   const { access_token } = await response.json<{ access_token: string }>()
-  return { token: access_token, clientId: client.clientId, vaults }
+  return {
+    token: access_token,
+    clientId: client.clientId,
+    clientName: 'Test client',
+    vaults,
+  }
 }
 
 export async function rpc(connection: Connection, method: string, params: unknown = {}): Promise<any> {

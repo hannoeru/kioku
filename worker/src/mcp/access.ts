@@ -17,6 +17,8 @@ export function callerFrom(authInfo: AuthInfo | undefined, props: AuthProps | un
   return {
     actor: {
       clientId: authInfo.clientId,
+      clientName: props.clientName ?? authInfo.clientId,
+      ...(props.clientDomain !== undefined && { clientDomain: props.clientDomain }),
       githubId: props.githubId,
       ...(props.tokenId !== undefined && { tokenId: props.tokenId }),
     },

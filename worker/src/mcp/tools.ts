@@ -1,5 +1,6 @@
 import type { CallToolResult, McpServer, ToolAnnotations } from '@modelcontextprotocol/server'
 import type { ReadNote } from '../vault'
+import type { Actor } from '../vault/model'
 import type { Caller } from './access'
 import { env } from 'cloudflare:workers'
 import { z } from 'zod'
@@ -113,6 +114,16 @@ function renderNote(note: z.infer<typeof fullNoteSchema>): string {
       lines.push(`<- ${link.rel} from ${link.from_title} (${link.from_id})`)
   }
   return lines.join('\n')
+}
+
+function provenanceSource(source: z.infer<typeof sourceSchema> | undefined, actor: Actor): z.infer<typeof sourceSchema> {
+  const { client: _client, client_name: _name, client_domain: _domain, ...given } = source ?? {}
+  return {
+    ...given,
+    client: actor.clientId,
+    client_name: actor.clientName,
+    ...(actor.clientDomain !== undefined && { client_domain: actor.clientDomain }),
+  }
 }
 
 function result<T extends Record<string, unknown>>(text: string, structuredContent: T, isError = false): CallToolResult {
@@ -342,7 +353,7 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
     const name = vaultFor(self, vault)
     const written = await vaultStub(env, name).write(self.actor, {
       ...input,
-      source: { ...source, client: self.actor.clientId },
+      source: provenanceSource(source, self.actor),
     })
     if (written.status === 'rejected') {
       return result(written.message, {

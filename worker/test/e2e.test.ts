@@ -62,7 +62,7 @@ describe('write through /mcp, index through the queue, read the links back', () 
       topic_key: 'kioku/primary-store',
       status: 'active',
       version: 1,
-      source: { client: connection.clientId },
+      source: { client: connection.clientId, client_name: 'Claude Code hook token' },
     })
     expect(file.body).toContain('- relates_to [[Cloudflare Vectorize]]')
 

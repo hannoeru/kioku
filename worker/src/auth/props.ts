@@ -4,6 +4,16 @@ export interface AuthProps extends GithubIdentity {
   scopes: string[]
   vaults: string[]
   tokenId?: string
+  clientName?: string
+  clientDomain?: string
+}
+
+const CLIENT_NAME_MAX_LENGTH = 80
+
+export function normalizeClientName(name: string): string | undefined {
+  const words = name.replace(/\p{Cf}/gu, '').replace(/[\p{Cc}\s]+/gu, ' ').trim()
+  const capped = [...words].slice(0, CLIENT_NAME_MAX_LENGTH).join('').trim()
+  return capped || undefined
 }
 
 export const defaultVaults = ['personal']

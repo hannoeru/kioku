@@ -47,7 +47,7 @@ claude mcp add --transport http --scope user kioku https://<your-host>/mcp \
   --header "Authorization: Bearer kioku_pat_..."
 ```
 
-If Kioku refuses the header, Claude Code reports a failed connection. It does not fall back to OAuth. To check the connection, ask Claude to call the `whoami` tool. The result shows your login, the token scopes, the vaults and `clientId` `pat:<token id>`.
+If Kioku refuses the header, Claude Code reports a failed connection. It does not fall back to OAuth. To check the connection, ask Claude to call the `whoami` tool. The result shows your login, the token scopes, the vaults, `clientId` `pat:<token id>` and `clientName` (the token name).
 
 ## Use the token in a script
 

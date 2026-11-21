@@ -18,7 +18,7 @@ Preconditions:
 
 - Baseline from the README. Notes from write-and-recall.md and edit-and-forget.md exist.
 
-- **Create.** After the `Create` write, poll `$V mirror $RUN decision/kioku-primary-store` until it exits 0. The output starts with `---`, then `id: <$ID>` and `version: 1`, and has `source: {client: pat:<uuid>}`.
+- **Create.** After the `Create` write, poll `$V mirror $RUN decision/kioku-primary-store` until it exits 0. The output starts with `---`, then `id: <$ID>` and `version: 1`, and has `source: {client: pat:<uuid>, client_name: verify}`.
 - **Update.** After the `Edit` step, poll the same command until the output shows `version: 2` and contains `- [tradeoff] Vault size is bounded`.
 - **Delete.** After the `Delete` step, poll `$V mirror $RUN <deleted path>` until it exits 1 with `no mirror object`.
 

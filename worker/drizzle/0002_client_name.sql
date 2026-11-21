@@ -1,0 +1,1 @@
+ALTER TABLE `audit` ADD `actor_name` text;
