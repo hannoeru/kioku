@@ -54,7 +54,7 @@ Finds notes by keywords and returns snippets. Annotations: read-only, idempotent
 Returns full notes with their links. Annotations: read-only, idempotent.
 
 - Arguments: `ids` (1 to 50 note IDs, paths or `memory://` URLs); `include_links` (default `true`); `version` (read that version of each note).
-- Output: `{ vault, notes: [...], missing: [] }`. Each note has `id`, `url`, `title`, `type`, `status`, `path`, `version`, `tags`, `topic_key`, `supersedes`, `superseded_by`, `pinned`, `source`, `frontmatter`, `created_at`, `updated_at`, `content` (the wrapped body) and `links: { outgoing, incoming }`. Links come from the Queue consumer, so they appear a short time after a write.
+- Output: `{ vault, notes: [...], missing: [] }`. Each note has `id`, `url`, `title`, `type`, `status`, `path`, `version`, `tags`, `topic_key`, `supersedes`, `superseded_by`, `pinned`, `source`, `extra_frontmatter` (the extra frontmatter keys from `frontmatter_json`), `created_at`, `updated_at`, `content` (the wrapped body) and `links: { outgoing, incoming }`. Links come from the Queue consumer, so they appear a short time after a write.
 
 ### `memory_context`
 

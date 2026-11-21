@@ -26,7 +26,7 @@ type MdNode = Root | Root['children'][number]
 
 interface Line {
   raw: string
-  masked: string
+  codeBlanked: string
 }
 
 const INLINE_LINK_REL = 'links_to'
@@ -50,8 +50,8 @@ export function extractDerived(body: string): Derived {
   }
 
   const readInline = (line: Line) => {
-    for (const { start, end } of wikilinkSpans(line.masked)) {
-      const target = linkTarget(line.raw.slice(start + 2, end))
+    for (const { start, closeAt } of wikilinkSpans(line.codeBlanked)) {
+      const target = linkTarget(line.raw.slice(start + 2, closeAt))
       if (target) {
         addLink({
           rel: INLINE_LINK_REL,
@@ -100,12 +100,12 @@ function lineOf(body: string, node: MdNode): Line {
   const start = node.position?.start.offset ?? 0
   const end = node.position?.end.offset ?? 0
   const raw = body.slice(start, end)
-  const masked = raw.split('')
+  const codeBlanked = raw.split('')
   const blank = (child: MdNode) => {
     if (child.type === 'inlineCode') {
       for (let i = (child.position?.start.offset ?? 0) - start; i < (child.position?.end.offset ?? 0) - start; i++) {
-        if (masked[i] !== '\n')
-          masked[i] = ' '
+        if (codeBlanked[i] !== '\n')
+          codeBlanked[i] = ' '
       }
     }
     else if ('children' in child) {
@@ -115,22 +115,22 @@ function lineOf(body: string, node: MdNode): Line {
   blank(node)
   return {
     raw,
-    masked: masked.join(''),
+    codeBlanked: codeBlanked.join(''),
   }
 }
 
-function parseObservation({ raw, masked }: Line): Observation | null {
-  const match = CATEGORY.exec(masked)
+function parseObservation({ raw, codeBlanked }: Line): Observation | null {
+  const match = CATEGORY.exec(codeBlanked)
   if (!match?.[1])
     return null
   const category = match[1].trim()
   if (TIMESTAMP_CATEGORY.test(category) || isTaskMarker(category))
     return null
   const content = match[0].length
-  const tags = masked.slice(content).split(/\s+/).filter(word => word.startsWith('#')).flatMap(word => word.split('#').filter(Boolean))
+  const tags = codeBlanked.slice(content).split(/\s+/).filter(word => word.startsWith('#')).flatMap(word => word.split('#').filter(Boolean))
   return {
     category,
-    text: flatten(raw.slice(content)),
+    text: joinBlockLines(raw.slice(content)),
     tags: [
       ...new Set(tags),
     ],
@@ -141,21 +141,21 @@ function isTaskMarker(category: string): boolean {
   return category.length === 1 && (category === 'x' || category === 'X' || !/[\p{L}\p{N}]/u.test(category))
 }
 
-function parseRelation({ raw, masked }: Line): Link | null {
-  const [span] = wikilinkSpans(masked)
+function parseRelation({ raw, codeBlanked }: Line): Link | null {
+  const [span] = wikilinkSpans(codeBlanked)
   if (!span)
     return null
-  const rel = relationType(masked.slice(0, span.start).trim())
+  const rel = relationType(codeBlanked.slice(0, span.start).trim())
   if (!rel)
     return null
-  const target = linkTarget(raw.slice(span.start + 2, span.end))
+  const target = linkTarget(raw.slice(span.start + 2, span.closeAt))
   if (!target)
     return null
-  const after = masked.slice(span.end + 2).trim()
+  const after = codeBlanked.slice(span.closeAt + 2).trim()
   if (after && !isSingleParenthesized(after))
     return null
   const context = after
-    ? flatten(raw.slice(span.end + 2).trim().slice(1, -1))
+    ? joinBlockLines(raw.slice(span.closeAt + 2).trim().slice(1, -1))
     : ''
   return { rel, to_title: target, context: context || null }
 }
@@ -186,8 +186,8 @@ function isSingleParenthesized(text: string): boolean {
   return false
 }
 
-function wikilinkSpans(text: string): { start: number, end: number }[] {
-  const spans: { start: number, end: number }[] = []
+function wikilinkSpans(text: string): { start: number, closeAt: number }[] {
+  const spans: { start: number, closeAt: number }[] = []
   let start = text.indexOf('[[')
   while (start !== -1) {
     if (isEscaped(text, start)) {
@@ -196,7 +196,7 @@ function wikilinkSpans(text: string): { start: number, end: number }[] {
     }
     let depth = 1
     let pos = start + 2
-    let end = -1
+    let closeAt = -1
     while (pos < text.length) {
       if (text.startsWith('[[', pos) && !isEscaped(text, pos)) {
         depth++
@@ -205,7 +205,7 @@ function wikilinkSpans(text: string): { start: number, end: number }[] {
       else if (text.startsWith(']]', pos) && !isEscaped(text, pos)) {
         depth--
         if (depth === 0) {
-          end = pos
+          closeAt = pos
           break
         }
         pos += 2
@@ -214,10 +214,10 @@ function wikilinkSpans(text: string): { start: number, end: number }[] {
         pos++
       }
     }
-    if (end === -1)
+    if (closeAt === -1)
       break
-    spans.push({ start, end })
-    start = text.indexOf('[[', end + 2)
+    spans.push({ start, closeAt })
+    start = text.indexOf('[[', closeAt + 2)
   }
   return spans
 }
@@ -230,16 +230,16 @@ function isEscaped(text: string, position: number): boolean {
 }
 
 function linkTarget(inner: string): string {
-  return flatten(inner.split('|')[0] ?? '')
+  return joinBlockLines(inner.split('|')[0] ?? '')
 }
 
 function contextAround(raw: string, start: number): string {
-  const offset = flatten(raw.slice(0, start)).length
-  const text = flatten(raw)
+  const offset = joinBlockLines(raw.slice(0, start)).length
+  const text = joinBlockLines(raw)
   const from = Math.max(0, offset - CONTEXT_BEFORE)
   return text.slice(from, offset + CONTEXT_AFTER).trim()
 }
 
-function flatten(text: string): string {
+function joinBlockLines(text: string): string {
   return text.replace(/\n[\t >]*/g, ' ').replace(/\s+/g, ' ').trim()
 }

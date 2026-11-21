@@ -64,7 +64,7 @@ const fullNoteSchema = z.object({
   superseded_by: z.string().nullable(),
   pinned: z.boolean(),
   source: z.unknown(),
-  frontmatter: z.record(z.string(), z.unknown()),
+  extra_frontmatter: z.record(z.string(), z.unknown()),
   created_at: z.string(),
   content: retrievedSchema,
   links: linksSchema.optional(),

@@ -34,7 +34,7 @@ export async function writeMirror(bucket: R2Bucket, vault: string, note: MirrorN
   throw new Error(`mirror write to ${key} lost ${CAS_ATTEMPTS} races in a row`)
 }
 
-export async function deleteMirrorAt(bucket: R2Bucket, vault: string, path: string, noteId: string): Promise<void> {
+export async function deleteOwnMirrorAt(bucket: R2Bucket, vault: string, path: string, noteId: string): Promise<void> {
   const key = mirrorKey(vault, path)
   const existing = await bucket.head(key)
   if (existing?.customMetadata?.id === noteId)

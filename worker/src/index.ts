@@ -45,12 +45,17 @@ const oauthProvider = new OAuthProvider<Env>({
   },
 })
 
+async function loadIndexer() {
+  const { handleIndexBatch } = await import('./indexer/consumer')
+  return handleIndexBatch
+}
+
 export default {
   fetch(request, env, ctx) {
     return oauthProvider.fetch(request, env, ctx)
   },
   async queue(batch, env) {
-    const { handleIndexBatch } = await import('./indexer/consumer')
+    const handleIndexBatch = await loadIndexer()
     await handleIndexBatch(batch, {
       bucket: env.MIRROR,
       loadNote: (vault, id) => vaultStub(env, vault).exportNote(id),
