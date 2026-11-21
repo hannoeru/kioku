@@ -1,0 +1,103 @@
+<script setup lang="ts">
+import type { NavigationMenuItem } from '@nuxt/ui'
+import { useQuery } from '@tanstack/vue-query'
+import { computed, shallowRef } from 'vue'
+import { useRoute } from 'vue-router'
+import { useApi } from '../api/client'
+import { keys } from '../api/queries'
+import NoteBadges from '../components/notes/NoteBadges.vue'
+import NoteForgetModal from '../components/notes/NoteForgetModal.vue'
+import QueryError from '../components/QueryError.vue'
+import { useVault } from '../composables/useVault'
+
+const api = useApi()
+const route = useRoute()
+const vault = useVault()
+const id = computed(() => String(route.params.id))
+
+const note = useQuery(() => ({
+  queryKey: keys.note(vault.value, id.value),
+  queryFn: () => api.note(vault.value, id.value).then(response => response.note),
+}))
+
+const forgetOpen = shallowRef(false)
+
+const tabs = computed<NavigationMenuItem[]>(() => [
+  { label: 'Read', icon: 'i-lucide-book-open', name: 'note' },
+  { label: 'Edit', icon: 'i-lucide-pencil', name: 'note-edit' },
+  { label: 'History', icon: 'i-lucide-history', name: 'note-history' },
+].map(({ name, ...tab }) => ({
+  ...tab,
+  to: { name, params: { vault: vault.value, id: id.value }, query: route.query },
+  exact: true,
+})))
+
+const listLink = computed(() => ({ name: 'notes', params: { vault: vault.value }, query: route.query }))
+</script>
+
+<template>
+  <UDashboardPanel id="note" :ui="{ body: 'gap-5' }">
+    <template #header>
+      <UDashboardNavbar :title="note.data.value?.title ?? 'Note'" :toggle="false" :ui="{ title: 'font-serif text-lg' }">
+        <template #leading>
+          <UTooltip text="Back to the list">
+            <UButton icon="i-lucide-x" color="neutral" variant="ghost" class="-ms-1.5" :to="listLink" aria-label="Close the note" />
+          </UTooltip>
+        </template>
+        <template #right>
+          <UTooltip text="Activity of this note">
+            <UButton
+              icon="i-lucide-activity"
+              color="neutral"
+              variant="ghost"
+              :to="{ name: 'activity', params: { vault }, query: { note_id: id } }"
+              aria-label="Activity of this note"
+            />
+          </UTooltip>
+          <UButton
+            v-if="note.data.value"
+            label="Archive or delete"
+            icon="i-lucide-archive"
+            color="neutral"
+            variant="outline"
+            :ui="{ label: 'max-sm:sr-only' }"
+            @click="forgetOpen = true"
+          />
+        </template>
+      </UDashboardNavbar>
+      <UDashboardToolbar>
+        <UNavigationMenu :items="tabs" highlight class="-mx-1 flex-1" aria-label="Note" />
+      </UDashboardToolbar>
+    </template>
+
+    <template #body>
+      <QueryError v-if="note.error.value" :error="note.error.value" @retry="note.refetch()" />
+      <div v-else-if="note.isPending.value" class="space-y-3" role="status" aria-label="Loading the note">
+        <USkeleton class="h-4 w-48" />
+        <USkeleton class="h-5 w-64" />
+        <USkeleton class="h-40 w-full" />
+      </div>
+      <template v-else-if="note.data.value">
+        <header class="space-y-2">
+          <p class="text-sm text-muted">
+            {{ note.data.value.path }}
+          </p>
+          <NoteBadges :type="note.data.value.type" :status="note.data.value.status" :pinned="note.data.value.pinned" :tags="note.data.value.tags" />
+          <UAlert
+            v-if="note.data.value.superseded_by"
+            color="warning"
+            variant="subtle"
+            icon="i-lucide-replace"
+            title="A newer note replaces this one."
+            :actions="[{ label: 'Open the newer note', color: 'warning', variant: 'outline', to: { name: 'note', params: { vault, id: note.data.value.superseded_by } } }]"
+            orientation="horizontal"
+          />
+        </header>
+        <RouterView v-slot="{ Component }">
+          <component :is="Component" :note="note.data.value" :vault="vault" />
+        </RouterView>
+        <NoteForgetModal v-model:open="forgetOpen" :note="note.data.value" :vault="vault" />
+      </template>
+    </template>
+  </UDashboardPanel>
+</template>

@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import MarkdownBody from '../src/components/MarkdownBody'
+import MarkdownBody from '../src/components/notes/MarkdownBody'
 import { otherId } from './fixtures'
 
 const router = createRouter({

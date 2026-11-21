@@ -8,3 +8,5 @@ dist/
 *.log
 .DS_Store
 .verify-runs/
+dashboard/auto-imports.d.ts
+dashboard/components.d.ts

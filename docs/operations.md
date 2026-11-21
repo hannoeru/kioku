@@ -107,7 +107,7 @@ Normal operation makes none of these. To find them, list the index with `cf vect
 
 ### Drift report
 
-The job stores the last report in the vault Durable Object. The dashboard reads it from `GET /api/v1/vaults/<vault>/drift` (the `DriftReport` type in `worker/src/api/v1/contract.ts`). Before the first run, `checked_at` is `null` and the lists are empty.
+The job stores the last report in the vault Durable Object. The dashboard shows it on the Health page (`/vaults/<vault>/health`). It reads it from `GET /api/v1/vaults/<vault>/drift` (the `DriftReport` type in `worker/src/api/v1/contract.ts`). Before the first run, `checked_at` is `null` and the lists are empty.
 
 | Field | Content |
 | --- | --- |
