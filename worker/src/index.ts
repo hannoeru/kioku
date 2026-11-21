@@ -70,4 +70,8 @@ export default {
     const { handleIndexBatch, indexerDeps } = await import('./indexer/consumer')
     await handleIndexBatch(batch, indexerDeps(env))
   },
+  async scheduled(controller, env) {
+    const { runNightly } = await import('./ops/nightly')
+    await runNightly(env, defaultVaults, new Date(controller.scheduledTime))
+  },
 } satisfies ExportedHandler<Env>

@@ -17,6 +17,7 @@ import { vaultStub } from '../../vault/stub'
 import { exportResponse } from '../export'
 import { listClients, revokeClient } from './clients'
 import { auditQuery, createNoteBody, createTokenBody, CSRF_HEADER, editNoteBody, forgetNoteBody, listNotesQuery, restoreNoteBody, searchNotesQuery } from './contract'
+import { driftResponse } from './drift'
 import { ApiFailure, toApiFailure } from './errors'
 import { importVault } from './import'
 
@@ -201,6 +202,7 @@ export function apiV1Routes(publicOrigin: string) {
   app.get('/vaults/:vault/export', c => exportResponse(c.env, vaultName(c)))
 
   app.post('/vaults/:vault/import', c => importVault(c.env, actorFor(c.get('session')), vaultName(c), c.req.raw))
+  app.get('/vaults/:vault/drift', c => driftResponse(c.env, vaultName(c)))
 
   app.get('/tokens', async (c) => {
     const tokens = await listTokens(c.env.OAUTH_KV)
