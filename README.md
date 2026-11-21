@@ -182,6 +182,7 @@ Ask the agent to call `whoami` to check the connection.
 - [docs/tokens.md](docs/tokens.md): personal access tokens, the context endpoint and the Claude Code hook.
 - [docs/cli.md](docs/cli.md): `kioku init` and `kioku export`.
 - [docs/mirror-format.md](docs/mirror-format.md): the Markdown file format and the R2 layout.
+- [docs/vectors.md](docs/vectors.md): chunks, the embedded text, vector metadata and `POST /api/reindex`.
 - [docs/secret-scanning.md](docs/secret-scanning.md): the secret-scanning rules.
 - [docs/spikes/](docs/spikes): the M0 findings for FTS5, Vectorize and OAuth.
 - [CONTEXT.md](CONTEXT.md): the domain terms.

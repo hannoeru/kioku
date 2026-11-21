@@ -6,6 +6,7 @@ export interface VectorMetadata {
   status: NoteStatus
   path_prefix: string
   version: number
+  chunk_hash: string
 }
 
 export function vectorId(noteId: string, chunk: number): string {

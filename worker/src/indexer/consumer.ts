@@ -1,8 +1,10 @@
 import type { Derived } from '../markdown/derived'
-import type { MirrorNote } from '../markdown/note'
+import type { VectorDeps } from './vectors'
 import { z } from 'zod'
 import { extractDerived } from '../markdown/derived'
+import { vaultStub } from '../vault/stub'
 import { deleteNoteMirrors, deleteOwnMirrorAt, writeMirror } from './mirror'
+import { deleteVectors, syncVectors } from './vectors'
 
 const indexJobSchema = z.object({
   vault: z.string().min(1),
@@ -10,6 +12,7 @@ const indexJobSchema = z.object({
   version: z.int().positive(),
   op: z.enum(['upsert', 'delete']),
   previousPath: z.string().min(1).optional(),
+  vectorIds: z.array(z.string().min(1).max(64)).max(1000).optional(),
 })
 
 export type IndexJob = z.infer<typeof indexJobSchema>
@@ -19,10 +22,20 @@ export interface DerivedInput extends Derived {
   version: number
 }
 
-export interface IndexerDeps {
-  loadNote: (vault: string, id: string) => Promise<MirrorNote | null>
+export interface IndexerDeps extends VectorDeps {
   applyDerived: (vault: string, input: DerivedInput) => Promise<unknown>
   bucket: R2Bucket
+}
+
+export function indexerDeps(env: Env): IndexerDeps {
+  return {
+    bucket: env.MIRROR,
+    ai: env.AI,
+    vectorize: env.VECTORIZE,
+    loadNote: (vault, id) => vaultStub(env, vault).indexNote(id),
+    applyDerived: (vault, input) => vaultStub(env, vault).applyDerived(input),
+    applyChunks: (vault, input) => vaultStub(env, vault).applyChunks(input),
+  }
 }
 
 const RETRY_BASE_SECONDS = 10
@@ -41,7 +54,7 @@ export async function handleIndexBatch(batch: MessageBatch<unknown>, deps: Index
       return
     }
     try {
-      await runJob(job.data, deps)
+      await runJob(job.data, deps, message.attempts > 1)
       message.ack()
     }
     catch (error) {
@@ -58,14 +71,16 @@ export async function handleIndexBatch(batch: MessageBatch<unknown>, deps: Index
   }))
 }
 
-async function runJob(job: IndexJob, deps: IndexerDeps): Promise<void> {
+async function runJob(job: IndexJob, deps: IndexerDeps, retried: boolean): Promise<void> {
   if (job.op === 'delete') {
     await deleteNoteMirrors(deps.bucket, job.vault, job.noteId)
+    await deleteVectors(deps.vectorize, job.vectorIds ?? [])
     return
   }
-  const note = await deps.loadNote(job.vault, job.noteId)
-  if (!note)
+  const indexed = await deps.loadNote(job.vault, job.noteId)
+  if (!indexed)
     return
+  const { note } = indexed
   await writeMirror(deps.bucket, job.vault, note)
   if (job.previousPath && job.previousPath !== note.path)
     await deleteOwnMirrorAt(deps.bucket, job.vault, job.previousPath, note.id)
@@ -74,4 +89,5 @@ async function runJob(job: IndexJob, deps: IndexerDeps): Promise<void> {
     version: note.version,
     ...extractDerived(note.body),
   })
+  await syncVectors(job.vault, indexed, deps, retried)
 }

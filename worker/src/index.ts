@@ -4,6 +4,7 @@ import { env } from 'cloudflare:workers'
 import { Hono } from 'hono'
 import { contextRoutes } from './api/context'
 import { exportRoutes } from './api/export'
+import { reindexRoutes } from './api/reindex'
 import { parsePublicOrigin } from './auth/config'
 import { defaultVaults } from './auth/props'
 import { authRoutes } from './auth/routes'
@@ -31,6 +32,7 @@ app.use('/login', signInCap)
 app.route('/', authRoutes(publicOrigin))
 app.route('/', tokenRoutes(publicOrigin))
 app.route('/', exportRoutes())
+app.route('/', reindexRoutes())
 
 const oauthProvider = new OAuthProvider<Env>({
   apiRoute: '/mcp',
@@ -55,21 +57,12 @@ const oauthProvider = new OAuthProvider<Env>({
 })
 app.route('/', contextRoutes(publicOrigin, oauthProvider))
 
-async function loadIndexer() {
-  const { handleIndexBatch } = await import('./indexer/consumer')
-  return handleIndexBatch
-}
-
 export default {
   async fetch(request, env, ctx) {
     return await burstLimit(request, env) ?? oauthProvider.fetch(request, env, ctx)
   },
   async queue(batch, env) {
-    const handleIndexBatch = await loadIndexer()
-    await handleIndexBatch(batch, {
-      bucket: env.MIRROR,
-      loadNote: (vault, id) => vaultStub(env, vault).exportNote(id),
-      applyDerived: (vault, input) => vaultStub(env, vault).applyDerived(input),
-    })
+    const { handleIndexBatch, indexerDeps } = await import('./indexer/consumer')
+    await handleIndexBatch(batch, indexerDeps(env))
   },
 } satisfies ExportedHandler<Env>

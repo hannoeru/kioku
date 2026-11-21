@@ -3,7 +3,7 @@ import type { WriteInput } from '../../src/vault/inputs'
 import type { Actor, IndexJob } from '../../src/vault/model'
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { vi } from 'vitest'
+import { onTestFinished, vi } from 'vitest'
 import { vaultStub } from '../../src/vault/stub'
 
 export const actor: Actor = {
@@ -84,4 +84,21 @@ export async function rejection(call: Promise<unknown>): Promise<string> {
     return (error as Error).message
   }
   throw new Error('expected the call to reject')
+}
+
+export async function holdJobs(vault: DurableObjectStub<VaultDurableObject>): Promise<IndexJob[]> {
+  const held: IndexJob[] = []
+  await runInDurableObject(vault, (instance: VaultDurableObject) => {
+    const queue = (instance as unknown as { env: Env }).env.INDEX_QUEUE
+    const spy = vi.spyOn(queue, 'sendBatch').mockImplementation(async (messages) => {
+      held.push(...[...messages].map(message => message.body as IndexJob))
+      return {
+        metadata: {
+          metrics: { backlogCount: 0, backlogBytes: 0 },
+        },
+      } as QueueSendBatchResponse
+    })
+    onTestFinished(() => runInDurableObject(vault, () => spy.mockRestore()))
+  })
+  return held
 }
