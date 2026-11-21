@@ -3,7 +3,7 @@ import type { AuthProps } from '../auth/props'
 import { McpServer } from '@modelcontextprotocol/server'
 import { getMcpAuthContext } from 'agents/mcp/server'
 import { z } from 'zod'
-import { callerFrom } from './access'
+import { callerFrom, signedIn } from './access'
 import { serverInstructions } from './instructions'
 import { registerNoteResources } from './resources'
 import { registerMemoryTools } from './tools'
@@ -35,14 +35,13 @@ export function createKiokuServer({ authInfo }: McpRequestContext): McpServer {
       },
     },
     async () => {
-      if (!props || !authInfo)
-        throw new Error('This request has no signed-in user')
+      const self = signedIn(caller)
       const output = {
-        githubId: props.githubId,
-        login: props.login,
-        scopes: authInfo.scopes,
-        vaults: props.vaults,
-        clientId: authInfo.clientId,
+        githubId: self.actor.githubId,
+        login: self.login,
+        scopes: self.scopes,
+        vaults: self.vaults,
+        clientId: self.actor.clientId,
       }
       return {
         content: [

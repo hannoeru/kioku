@@ -6,6 +6,7 @@ import { hasScopes } from '../auth/scopes'
 
 export interface Caller {
   actor: Actor
+  login: string
   scopes: string[]
   vaults: string[]
 }
@@ -19,6 +20,7 @@ export function callerFrom(authInfo: AuthInfo | undefined, props: AuthProps | un
       githubId: props.githubId,
       ...(props.tokenId !== undefined && { tokenId: props.tokenId }),
     },
+    login: props.login,
     scopes: authInfo.scopes,
     vaults: props.vaults,
   }
