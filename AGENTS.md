@@ -8,6 +8,9 @@ Domain terms are in `CONTEXT.md`. Use them in code, tests and reports.
 
 ## Commands
 
+Use Node 26 (`.node-version`). CI reads the same file.
+
+
 Run from the repository root:
 
 - `pnpm install`: install all workspace packages.
@@ -31,6 +34,7 @@ In `worker/`:
 
 - Pin every dependency to an exact version. Do not add a dependency outside the stack in the design without approval from the owner.
 - Check each API against its current documentation (Cloudflare `llms.txt` pages, package READMEs and type definitions) before you use it. Many of these APIs changed recently: `createMcpHandler` replaced `McpAgent`, the MCP SDK is v2 (`@modelcontextprotocol/server`), `@cloudflare/workers-oauth-provider` is 1.x, and `@cloudflare/vitest-pool-workers` is now `@cloudflare/vitest-plugin`.
+- `@types/node` goes only in packages that run in Node (`scripts/`, `cli/`). The worker gets its types from `wrangler types`.
 - Use zod for all schemas. The MCP SDK requires it, and the stack has no second schema library.
 - Tests run locally with `remoteBindings: false`. They must not need a Cloudflare account. Workers AI and Vectorize have no local simulation, so put them behind a small interface and give tests a fake.
 - Never commit secrets. Local secrets go in `worker/.dev.vars`, which Git ignores. `worker/.dev.vars.example` lists the names.

@@ -71,7 +71,7 @@ Not run yet.
 
 ## Driver: REST API, not wrangler
 
-The probe calls the Cloudflare REST API with `fetch` from Node 24. It reads the token from `CLOUDFLARE_API_TOKEN` and sends it only in the `authorization` header. It never prints the token, and error messages do not contain it.
+The probe calls the Cloudflare REST API with `fetch` from Node 26. It reads the token from `CLOUDFLARE_API_TOKEN` and sends it only in the `authorization` header. It never prints the token, and error messages do not contain it.
 
 `wrangler vectorize` would reuse the owner's `wrangler login`, but in wrangler 4.166.0 it cannot run this probe:
 
