@@ -33,7 +33,7 @@ const links = computed(() => dashboardLinks(vault.value, () => {
           :class="collapsed ? 'mx-auto' : 'px-1.5'"
           aria-label="Kioku, open notes"
         >
-          <img src="/favicon.svg" alt="" class="size-7 shrink-0" width="28" height="28">
+          <span aria-hidden="true" class="shrink-0 text-2xl leading-none">🧠</span>
           <span v-if="!collapsed" class="flex min-w-0 items-baseline gap-2">
             <span class="font-semibold text-highlighted">Kioku</span>
             <span class="truncate text-sm text-muted" lang="ja">記憶</span>

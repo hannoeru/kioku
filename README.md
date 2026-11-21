@@ -1,8 +1,4 @@
-<p align="center">
-  <img src="docs/assets/kioku-mark.svg" alt="" width="96" height="96">
-</p>
-
-<h1 align="center">Kioku</h1>
+<h1 align="center">🧠 Kioku</h1>
 
 <p align="center">記憶 · One shared, searchable memory for all your AI tools, self-hosted on Cloudflare.</p>
 
