@@ -2,7 +2,7 @@
 
 Kioku is a self-hosted remote MCP memory server on Cloudflare. One Worker serves OAuth, the `/mcp` endpoint, the REST API and (from M3) the dashboard.
 
-Design (source of truth): https://app.notion.com/p/41e1307d1cb98137b274f454379aff03. Do not edit the Notion page. Put proposed design changes in your report.
+Design (source of truth for the owner's agents): https://app.notion.com/p/41e1307d1cb98137b274f454379aff03. The page is private. Do not edit it. Put proposed design changes in your report. Contributors without access follow `README.md`, `CONTEXT.md` and `docs/`.
 
 Domain terms are in `CONTEXT.md`. Use them in code, tests and reports.
 

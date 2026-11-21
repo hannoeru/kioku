@@ -2,6 +2,7 @@
   "name": "@kioku/vectorize-probe",
   "type": "module",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "probe": "node src/main.ts",
     "typecheck": "tsc --noEmit",

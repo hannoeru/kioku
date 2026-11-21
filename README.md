@@ -1,0 +1,140 @@
+# Kioku
+
+Kioku (記憶, "memory") is a remote MCP memory server that you deploy to your own Cloudflare account. Claude, ChatGPT, Grok, Claude Code and other MCP clients connect to one endpoint and share one memory that they can search, read and edit.
+
+Each note is Markdown with frontmatter. A SQLite Durable Object holds each vault and gives keyword search in English and Japanese. A Queue job copies every note to R2 as a Markdown file, so you can read or export your memory at any time.
+
+> **Status:** early. Milestone M1 (the MVP) is complete and tested locally. Semantic search (M2) and the dashboard (M3) are not built yet. Expect breaking changes.
+
+## Features
+
+- **Seven MCP tools:** `memory_search`, `memory_read`, `memory_context`, `memory_write`, `memory_edit`, `memory_list` and `memory_forget`. Each tool returns `structuredContent` with an output schema.
+- **Safe writes:** a write checks for duplicates first. A note replaces an older one only when the write asks for it. An edit needs the current version number, so two agents cannot overwrite each other without a warning.
+- **History:** every change keeps a version and an audit row. Forget can archive a note or delete it, and a delete leaves a tombstone that blocks a re-import.
+- **Secret scanning:** writes that contain API keys, tokens or private keys are rejected.
+- **Japanese and English keyword search:** two SQLite FTS5 indexes (`porter unicode61` and `trigram`) fused with reciprocal rank fusion.
+- **Markdown mirror in R2:** one file per note at `notes/<vault>/<path>.md`.
+- **Sign-in with GitHub only:** OAuth 2.1 with Client ID Metadata Documents (CIMD) and Dynamic Client Registration as a fallback. Only the numeric GitHub user IDs on your allowlist can sign in.
+- **Personal access tokens** for headless agents and scripts.
+
+## How it works
+
+```
+MCP client ──HTTPS + OAuth──▶ Worker ──RPC──▶ Vault Durable Object (SQLite, FTS5)
+                               │                     │
+                               │                     └─▶ Queue ──▶ consumer ──▶ R2 Markdown mirror
+                               └─ KV (OAuth grants, personal access tokens)
+```
+
+One Worker does all the work. `@cloudflare/workers-oauth-provider` wraps it. `/mcp` uses `createMcpHandler` from the Agents SDK with MCP SDK v2. Hono serves the consent page, the GitHub callback and the token page.
+
+## Requirements
+
+- A Cloudflare account. The Workers Paid plan is recommended, because OAuth and Markdown parsing can go past the 10 ms CPU limit of the Free plan.
+- Node 26 and pnpm. The repository pins Node in `mise.toml`.
+- Two GitHub Apps with no permissions: one for local development and one for production.
+
+## Run locally
+
+1. Install the tools and the packages:
+
+   ```sh
+   mise install
+   pnpm install
+   ```
+
+2. Create a GitHub App (GitHub, Settings, Developer settings, GitHub Apps, New GitHub App):
+   - Callback URL: `http://localhost:8788/oauth/github/callback`
+   - Webhook: off
+   - Permissions: none
+
+3. Copy `worker/.dev.vars.example` to `worker/.dev.vars` and fill it in:
+   - `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` from the GitHub App.
+   - `COOKIE_SECRET`: 32 or more random characters, for example from `openssl rand -base64 48`.
+   - `ALLOWED_GITHUB_IDS`: your numeric GitHub user ID (`gh api user --jq .id`). Separate more IDs with commas.
+
+4. Start the dev server:
+
+   ```sh
+   cd worker
+   pnpm dev
+   ```
+
+5. Open http://localhost:8788/api/health. It must show `"trigram": true`.
+
+6. Connect a client to `http://localhost:8788/mcp`, for example:
+
+   ```sh
+   claude mcp add --transport http kioku http://localhost:8788/mcp
+   ```
+
+   Use Chrome or Firefox for the sign-in page, because the session cookies use the `__Host-` prefix.
+
+## Deploy
+
+Run these commands in `worker/`.
+
+1. Create the resources that `wrangler.jsonc` names:
+
+   ```sh
+   pnpm exec wrangler kv namespace create OAUTH_KV
+   pnpm exec wrangler r2 bucket create kioku-mirror
+   pnpm exec wrangler queues create kioku-index
+   pnpm exec wrangler vectorize create kioku-notes --dimensions=1024 --metric=cosine
+   pnpm exec wrangler vectorize create-metadata-index kioku-notes --propertyName=type --type=string
+   pnpm exec wrangler vectorize create-metadata-index kioku-notes --propertyName=status --type=string
+   pnpm exec wrangler vectorize create-metadata-index kioku-notes --propertyName=path_prefix --type=string
+   ```
+
+   Put the KV namespace `id` into the `OAUTH_KV` binding. The Vectorize index is for M2, but the binding needs it now. Create the metadata indexes before any vector is inserted.
+
+2. Set `vars.PUBLIC_ORIGIN` in `wrangler.jsonc` to your public origin, for example `https://kioku.example.com`. Then add `PUBLIC_ORIGIN=http://localhost:8788` to `.dev.vars` so local development keeps working, and run `pnpm cf-typegen`.
+
+3. Create a second GitHub App with the callback URL `https://<your-host>/oauth/github/callback`.
+
+4. Set the secrets:
+
+   ```sh
+   pnpm exec wrangler secret put GITHUB_CLIENT_ID
+   pnpm exec wrangler secret put GITHUB_CLIENT_SECRET
+   pnpm exec wrangler secret put COOKIE_SECRET
+   pnpm exec wrangler secret put ALLOWED_GITHUB_IDS
+   ```
+
+5. Deploy, then check `https://<your-host>/api/health`:
+
+   ```sh
+   pnpm run deploy
+   ```
+
+Use only the `PUBLIC_ORIGIN` host. The `workers.dev` URL gets a different OAuth issuer, and `/mcp` refuses it.
+
+## Connect clients
+
+- **claude.ai:** Settings, Connectors, Add custom connector, with the URL `https://<your-host>/mcp`.
+- **ChatGPT:** turn on Developer mode, then create a connector with the same URL and OAuth.
+- **Claude Code and scripts:** create a personal access token at `https://<your-host>/tokens`, then follow [docs/tokens.md](docs/tokens.md).
+
+Ask the agent to call `whoami` to check the connection.
+
+## Documentation
+
+- [docs/tools.md](docs/tools.md): the tools, their arguments and output, the scopes and the server instructions.
+- [docs/tokens.md](docs/tokens.md): personal access tokens.
+- [docs/mirror-format.md](docs/mirror-format.md): the Markdown file format and the R2 layout.
+- [docs/secret-scanning.md](docs/secret-scanning.md): the secret-scanning rules.
+- [docs/spikes/](docs/spikes): the M0 findings for FTS5, Vectorize and OAuth.
+- [CONTEXT.md](CONTEXT.md): the domain terms.
+
+## Development
+
+```sh
+pnpm check   # lint, typecheck and tests
+pnpm lint:fix
+```
+
+Tests run in workerd through `@cloudflare/vitest-plugin` and need no Cloudflare account. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[MIT](LICENSE)
