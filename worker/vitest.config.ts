@@ -6,6 +6,20 @@ export default defineConfig({
     cloudflareTest({
       remoteBindings: false,
       config: true,
+      miniflare: {
+        serviceBindings: {
+          AI: { name: 'fake-semantic', entrypoint: 'FakeAi' },
+          VECTORIZE: { name: 'fake-semantic', entrypoint: 'FakeVectorize' },
+        },
+        workers: [
+          {
+            name: 'fake-semantic',
+            modules: true,
+            scriptPath: './test/fakes/semantic.mjs',
+            compatibilityDate: '2026-11-20',
+          },
+        ],
+      },
     }),
   ],
   test: {
