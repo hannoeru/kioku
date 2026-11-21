@@ -12,12 +12,6 @@ export function mirrorKey(vault: string, path: string): string {
   return `${mirrorPrefix(vault)}${path}.md`
 }
 
-/**
- * Writes the note's mirror unless the object at its key already holds this
- * version or a newer one of the same note. Each put is conditional on the
- * etag that the version check saw, so a concurrent writer cannot slip in
- * between the check and the put.
- */
 export async function writeMirror(bucket: R2Bucket, vault: string, note: MirrorNote): Promise<'written' | 'current'> {
   const key = mirrorKey(vault, note.path)
   for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
@@ -40,7 +34,6 @@ export async function writeMirror(bucket: R2Bucket, vault: string, note: MirrorN
   throw new Error(`mirror write to ${key} lost ${CAS_ATTEMPTS} races in a row`)
 }
 
-/** Deletes the object at `path` only if it is still this note's mirror. */
 export async function deleteMirrorAt(bucket: R2Bucket, vault: string, path: string, noteId: string): Promise<void> {
   const key = mirrorKey(vault, path)
   const existing = await bucket.head(key)
@@ -48,7 +41,6 @@ export async function deleteMirrorAt(bucket: R2Bucket, vault: string, path: stri
     await bucket.delete(key)
 }
 
-/** Deletes every mirror object of the note, wherever earlier paths left one. */
 export async function deleteNoteMirrors(bucket: R2Bucket, vault: string, noteId: string): Promise<void> {
   const keys: string[] = []
   let cursor: string | undefined

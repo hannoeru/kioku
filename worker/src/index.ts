@@ -50,7 +50,6 @@ export default {
     return oauthProvider.fetch(request, env, ctx)
   },
   async queue(batch, env) {
-    // The Markdown parser loads only for queue batches, so it stays off the request path.
     const { handleIndexBatch } = await import('./indexer/consumer')
     await handleIndexBatch(batch, {
       bucket: env.MIRROR,

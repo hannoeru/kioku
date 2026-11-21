@@ -24,7 +24,6 @@ const processor = unified().use(remarkParse).use(remarkGfm)
 type Root = ReturnType<typeof processor.parse>
 type MdNode = Root | Root['children'][number]
 
-/** Source text of one block, plus a copy with inline code blanked out so its brackets and hashes match nothing. */
 interface Line {
   raw: string
   masked: string
@@ -187,7 +186,6 @@ function isSingleParenthesized(text: string): boolean {
   return false
 }
 
-/** Outermost `[[...]]` spans; `start` is the index of `[[`, `end` the index of the closing `]]`. */
 function wikilinkSpans(text: string): { start: number, end: number }[] {
   const spans: { start: number, end: number }[] = []
   let start = text.indexOf('[[')
@@ -231,7 +229,6 @@ function isEscaped(text: string, position: number): boolean {
   return slashes % 2 === 1
 }
 
-/** `[[Target|Alias]]` links to `Target`. */
 function linkTarget(inner: string): string {
   return flatten(inner.split('|')[0] ?? '')
 }
@@ -243,7 +240,6 @@ function contextAround(raw: string, start: number): string {
   return text.slice(from, offset + CONTEXT_AFTER).trim()
 }
 
-/** Joins continuation lines of a block, dropping their indentation and blockquote markers. */
 function flatten(text: string): string {
   return text.replace(/\n[\t >]*/g, ' ').replace(/\s+/g, ' ').trim()
 }

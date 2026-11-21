@@ -25,7 +25,6 @@ export type JsonValue = JsonLeaf | Json3[] | { [key: string]: Json3 }
 
 const jsonSchema = z.json() as z.ZodType<JsonValue>
 
-/** The full current state of a note, as the mirror stores it. */
 export interface MirrorNote {
   id: string
   title: string
@@ -41,7 +40,6 @@ export interface MirrorNote {
   source: JsonValue | null
   created_at: string
   updated_at: string
-  /** Frontmatter keys outside the fixed set (`frontmatter_json`), for example `permalink` from an import. */
   frontmatter: Record<string, JsonValue>
   body: string
 }

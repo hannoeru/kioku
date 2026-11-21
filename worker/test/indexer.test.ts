@@ -35,7 +35,6 @@ function note(overrides: Partial<MirrorNote> = {}): MirrorNote {
   }
 }
 
-/** A vault double: `notes` is the current state the vault DO would export. */
 function fakeVault(notes: MirrorNote[], options: { failApplyFor?: string } = {}) {
   const current = new Map(notes.map(n => [n.id, n]))
   const applied: { vault: string, input: DerivedInput }[] = []
