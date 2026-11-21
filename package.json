@@ -18,7 +18,8 @@
     "test": "pnpm -r test",
     "check": "pnpm lint && pnpm typecheck && pnpm test",
     "probe:vectorize": "pnpm --filter @kioku/vectorize-probe probe",
-    "build": "pnpm -r build"
+    "build": "pnpm -r build",
+    "kioku": "node cli/src/index.ts"
   },
   "devDependencies": {
     "@antfu/eslint-config": "10.0.0",
