@@ -15,7 +15,8 @@ Each note is Markdown with frontmatter. A SQLite Durable Object holds each vault
 - **Japanese and English keyword search:** two SQLite FTS5 indexes (`porter unicode61` and `trigram`) fused with reciprocal rank fusion.
 - **Markdown mirror in R2:** one file per note at `notes/<vault>/<path>.md`.
 - **Sign-in with GitHub only:** OAuth 2.1 with Client ID Metadata Documents (CIMD) and Dynamic Client Registration as a fallback. Only the numeric GitHub user IDs on your allowlist can sign in.
-- **Personal access tokens** for headless agents and scripts.
+- **Personal access tokens** for headless agents and scripts, and `GET /api/context` for a Claude Code `SessionStart` hook.
+- **Abuse limits:** the OAuth endpoints that anyone can call have a burst limit per address and daily caps, so strangers cannot use up the KV write budget. See [Abuse limits](#abuse-limits).
 
 ## How it works
 
@@ -109,6 +110,22 @@ Run these commands in `worker/`.
 
 Use only the `PUBLIC_ORIGIN` host. The `workers.dev` URL gets a different OAuth issuer, and `/mcp` refuses it.
 
+The `BURST_LIMITER` rate-limit binding uses `namespace_id` `1001`. Two bindings with the same `namespace_id` in one account share their counters, so change the value if another Worker in your account uses `1001`.
+
+## Abuse limits
+
+Some OAuth endpoints write to KV before anyone signs in. The Workers Free plan allows 1,000 KV writes a day, so Kioku limits these endpoints:
+
+| Limit | Applies to | Value | Answer |
+| --- | --- | --- | --- |
+| Burst | `POST /oauth/register`, `/authorize`, `/login`, per client address and route | 10 requests in 60 seconds | `429` with `Retry-After: 60` |
+| New clients | Dynamic Client Registration, all addresses together | 20 per UTC day | `429` with `{"error":"temporarily_unavailable"}` |
+| Sign-in starts | `/authorize` and `/login` without a valid session cookie, all addresses together | 100 per UTC day | `429` with `Retry-After` until 00:00 UTC |
+
+- `/mcp`, `/oauth/token` (code exchange and token refresh), `/api/context` and requests from a signed-in owner are never limited. A client that registered earlier keeps working when the cap is reached.
+- The burst limit uses the Workers rate-limit binding. Its counts are approximate and apply separately in each Cloudflare location. The daily caps are strict, because one Durable Object (`DailyLimits`) counts them.
+- When the sign-in cap is reached, you can still sign in from a browser that has a Kioku session. A session lasts 12 hours.
+
 ## Connect clients
 
 - **claude.ai:** Settings, Connectors, Add custom connector, with the URL `https://<your-host>/mcp`.
@@ -120,7 +137,7 @@ Ask the agent to call `whoami` to check the connection.
 ## Documentation
 
 - [docs/tools.md](docs/tools.md): the tools, their arguments and output, the scopes and the server instructions.
-- [docs/tokens.md](docs/tokens.md): personal access tokens.
+- [docs/tokens.md](docs/tokens.md): personal access tokens, the context endpoint and the Claude Code hook.
 - [docs/mirror-format.md](docs/mirror-format.md): the Markdown file format and the R2 layout.
 - [docs/secret-scanning.md](docs/secret-scanning.md): the secret-scanning rules.
 - [docs/spikes/](docs/spikes): the M0 findings for FTS5, Vectorize and OAuth.

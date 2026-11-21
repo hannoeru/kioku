@@ -19,6 +19,7 @@ const usage = `usage:
   kioku-verify token <run> [scopes]       mint a PAT (default: memory:read,memory:write,memory:admin)
   kioku-verify mcp <run> <tool> [json]    call an MCP tool with the run's PAT
   kioku-verify rpc <run> <method> [json]  send any MCP JSON-RPC method with the run's PAT
+  kioku-verify context <run> [query]      GET /api/context?<query> with the run's PAT
   kioku-verify http <run> <method> <path> [curl args...]   raw request, response saved as evidence
   kioku-verify mirror <run> <note path>   print the R2 mirror file of a note
   kioku-verify down <run>                 stop the instance and delete its state; evidence stays`
@@ -269,6 +270,22 @@ async function rpc(run, method, params = '{}', bearer) {
     process.exit(1)
 }
 
+async function context(run, query = '') {
+  const { dir, meta } = runPaths(run)
+  const path = `/api/context${query
+    ? `?${query}`
+    : ''}`
+  const response = await fetch(`${meta.origin}${path}`, {
+    headers: { authorization: `Bearer ${process.env.KIOKU_VERIFY_TOKEN ?? tokenFor(run, dir)}` },
+  })
+  const text = await response.text()
+  const file = saveEvidence(run, `context-${query}`, `> GET ${path} (Authorization: Bearer <run PAT>)\n< HTTP ${response.status}\n< content-type: ${response.headers.get('content-type')}\n${text}\n`)
+  console.log(text)
+  console.error(`HTTP ${response.status}; evidence ${file}`)
+  if (!response.ok)
+    process.exit(1)
+}
+
 function http(run, method, path, extra) {
   const { meta } = runPaths(run)
   const out = execFileSync('curl', [
@@ -343,6 +360,8 @@ switch (command) {
   }))
     break
   case 'rpc': await rpc(run, rest[0], rest[1])
+    break
+  case 'context': await context(run, rest[0])
     break
   case 'http': http(run, rest[0], rest[1], rest.slice(2))
     break

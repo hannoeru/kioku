@@ -2,15 +2,19 @@ import type { AuthBindings } from './auth/routes'
 import { OAuthProvider } from '@cloudflare/workers-oauth-provider'
 import { env } from 'cloudflare:workers'
 import { Hono } from 'hono'
+import { contextRoutes } from './api/context'
 import { parsePublicOrigin } from './auth/config'
 import { defaultVaults } from './auth/props'
 import { authRoutes } from './auth/routes'
 import { memoryScopes } from './auth/scopes'
+import { burstLimit } from './limits/burst'
+import { registrationCap, signInCap } from './limits/daily'
 import { mcpApiHandler } from './mcp/handler'
 import { resolvePersonalAccessToken, withPersonalAccessTokenAuth } from './tokens/resolve'
 import { tokenRoutes } from './tokens/routes'
 import { vaultStub } from './vault/stub'
 
+export { DailyLimits } from './limits/daily'
 export { VaultDurableObject } from './vault'
 
 const publicOrigin = parsePublicOrigin(env.PUBLIC_ORIGIN)
@@ -21,6 +25,8 @@ app.get('/api/health', async (c) => {
   const vault = await vaultStub(c.env, defaultVaults[0]!).health()
   return c.json({ ok: vault.fts && vault.trigram, vault })
 })
+app.use('/authorize', signInCap)
+app.use('/login', signInCap)
 app.route('/', authRoutes(publicOrigin))
 app.route('/', tokenRoutes(publicOrigin))
 
@@ -33,6 +39,7 @@ const oauthProvider = new OAuthProvider<Env>({
   authorizeEndpoint: '/authorize',
   tokenEndpoint: '/oauth/token',
   clientRegistrationEndpoint: '/oauth/register',
+  clientRegistrationCallback: () => registrationCap(env),
   clientIdMetadataDocumentEnabled: true,
   scopesSupported: [...memoryScopes],
   requiredScopes: ['memory:read'],
@@ -44,6 +51,7 @@ const oauthProvider = new OAuthProvider<Env>({
     resource_name: 'Kioku',
   },
 })
+app.route('/', contextRoutes(publicOrigin, oauthProvider))
 
 async function loadIndexer() {
   const { handleIndexBatch } = await import('./indexer/consumer')
@@ -51,8 +59,8 @@ async function loadIndexer() {
 }
 
 export default {
-  fetch(request, env, ctx) {
-    return oauthProvider.fetch(request, env, ctx)
+  async fetch(request, env, ctx) {
+    return await burstLimit(request, env) ?? oauthProvider.fetch(request, env, ctx)
   },
   async queue(batch, env) {
     const handleIndexBatch = await loadIndexer()
