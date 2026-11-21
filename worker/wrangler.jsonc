@@ -10,9 +10,16 @@
     "required": ["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "COOKIE_SECRET", "ALLOWED_GITHUB_IDS"]
   },
   "durable_objects": {
-    "bindings": [{ "name": "VAULT", "class_name": "VaultDurableObject" }]
+    "bindings": [
+      { "name": "VAULT", "class_name": "VaultDurableObject" },
+      { "name": "DAILY_LIMITS", "class_name": "DailyLimits" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["VaultDurableObject"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["VaultDurableObject"] },
+    { "tag": "v2", "new_sqlite_classes": ["DailyLimits"] }
+  ],
+  "ratelimits": [{ "name": "BURST_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }],
   "kv_namespaces": [{ "binding": "OAUTH_KV" }],
   "r2_buckets": [{ "binding": "MIRROR", "bucket_name": "kioku-mirror" }],
   "queues": {
