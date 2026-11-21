@@ -15,8 +15,8 @@ Still open: the owner must connect claude.ai, ChatGPT and Grok to a deployed Wor
 | `@modelcontextprotocol/server` | 2.4.0 | The exact peer version of `agents` 0.33.0. |
 | `zod` | 4.6.7 | |
 | `hono` | 4.13.19 | Already in the project. |
-| `wrangler` | 4.166.0 | Already in the project. |
-| `@cloudflare/vitest-plugin` | 1.9.0 | Already in the project. |
+| `wrangler` | 4.165.0 | Already in the project. |
+| `@cloudflare/vitest-plugin` | 1.8.5 | Already in the project. |
 
 ## Routes
 
