@@ -1,0 +1,52 @@
+import type { QueryClient } from '@tanstack/vue-query'
+import type { Api } from './client'
+import type { SessionResponse } from './types'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { useApi } from './client'
+
+export const keys = {
+  session: ['session'] as const,
+  notes: (vault: string) => ['notes', vault] as const,
+  search: (vault: string) => ['search', vault] as const,
+  note: (vault: string, id: string) => ['note', vault, id] as const,
+  audit: (vault: string) => ['audit', vault] as const,
+  drift: (vault: string) => ['drift', vault] as const,
+  tokens: ['tokens'] as const,
+  clients: ['clients'] as const,
+}
+
+export function loadSession(queryClient: QueryClient, api: Api): Promise<SessionResponse> {
+  return queryClient.ensureQueryData({
+    queryKey: keys.session,
+    queryFn: () => api.session(),
+    staleTime: Infinity,
+  })
+}
+
+export function useSession() {
+  const api = useApi()
+  return useQuery({
+    queryKey: keys.session,
+    queryFn: () => api.session(),
+    staleTime: Infinity,
+    enabled: false,
+  })
+}
+
+export function useNoteChanged() {
+  const queryClient = useQueryClient()
+  return (vault: string, id: string) => Promise.all([
+    queryClient.invalidateQueries({
+      queryKey: keys.note(vault, id),
+    }),
+    queryClient.invalidateQueries({
+      queryKey: keys.notes(vault),
+    }),
+    queryClient.invalidateQueries({
+      queryKey: keys.search(vault),
+    }),
+    queryClient.invalidateQueries({
+      queryKey: keys.audit(vault),
+    }),
+  ])
+}

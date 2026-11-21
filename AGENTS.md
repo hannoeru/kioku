@@ -16,7 +16,7 @@ Run from the repository root:
 - `pnpm install`: install all workspace packages.
 - `pnpm lint`: ESLint with `@antfu/eslint-config`. `pnpm lint:fix` fixes what it can.
 - `pnpm typecheck`: in `worker/`, `cf workers types` (it writes `.cloudflare/types/index.d.ts` from `cloudflare.config.ts`) and then `tsc --noEmit` in each package.
-- `pnpm test`: Vitest in each package. Worker tests run in workerd through `@cloudflare/vitest-plugin`.
+- `pnpm test`: Vitest in each package. Worker tests run in workerd through `@cloudflare/vitest-plugin`. Dashboard tests run in happy-dom.
 - `pnpm check`: lint, typecheck and test. Run it before you report a task as done.
 - To prove a `worker/` change end to end on a real, isolated instance, use the `verify-kioku` skill (`.pi/skills/verify-kioku/SKILL.md`).
 
@@ -31,7 +31,7 @@ The Worker uses the `cf` CLI and `worker/cloudflare.config.ts`. Do not add a Wra
 ## Layout
 
 - `worker/`: the Worker, the vault Durable Object and the Queue consumer.
-- `dashboard/`: Vue 3, Vite and UnoCSS (M3). Not created yet.
+- `dashboard/`: the Vue 3 dashboard (Vite, UnoCSS, TanStack Query). The Worker build serves it as static assets; see the README Dashboard section.
 - `cli/`: citty and tsdown (`kioku init`, import, export). Not created yet.
 
 ## Conventions

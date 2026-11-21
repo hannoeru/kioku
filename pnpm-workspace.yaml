@@ -19,4 +19,5 @@ packages:
 allowBuilds:
   core-js-pure: false
   esbuild: true
+  vue-demi: false
   workerd: true

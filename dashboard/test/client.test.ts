@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest'
+import { ApiFailure, createApi, signInUrl } from '../src/api/client'
+import { note, session } from './fixtures'
+import { FakeServer } from './harness'
+
+function apiFor(server: FakeServer) {
+  const signIns: string[] = []
+  const api = createApi({
+    fetch: server.fetch,
+    signIn: path => signIns.push(path),
+    currentPath: () => '/vaults/personal/search?q=記憶',
+  })
+  return { api, signIns }
+}
+
+describe('the API client', () => {
+  it('sends the browser to sign in with the current path when the session ends', async () => {
+    const server = new FakeServer().on('GET /api/v1/vaults/personal/notes', { error: 'unauthorized', message: 'Sign in first.' }, 401)
+    const { api, signIns } = apiFor(server)
+    await expect(api.listNotes('personal', {})).rejects.toMatchObject({ status: 401 })
+    expect(signIns).toEqual(['/vaults/personal/search?q=記憶'])
+    expect(signInUrl(signIns[0]!)).toBe(`/login?return_to=${encodeURIComponent('/vaults/personal/search?q=記憶')}`)
+  })
+
+  it('sends the session CSRF token and JSON on a state-changing request', async () => {
+    const server = new FakeServer().on(`PATCH /api/v1/vaults/personal/notes/${note().id}`, {
+      status: 'updated',
+      id: note().id,
+      version: 3,
+      path: note().path,
+    })
+    const { api } = apiFor(server)
+    await api.session()
+    await api.editNote('personal', note().id, {
+      if_version: 2,
+      ops: [
+        { op: 'append', text: 'x' },
+      ],
+    })
+    const [patch] = server.callsTo(`PATCH /api/v1/vaults/personal/notes/${note().id}`)
+    expect(patch!.headers.get('X-Kioku-CSRF')).toBe(session.csrfToken)
+    expect(patch!.headers.get('Content-Type')).toBe('application/json')
+    expect(patch!.body).toEqual({
+      if_version: 2,
+      ops: [
+        { op: 'append', text: 'x' },
+      ],
+    })
+  })
+
+  it('returns an edit conflict as a result, not as an error', async () => {
+    const current = note({ version: 5 })
+    const server = new FakeServer().on(`PATCH /api/v1/vaults/personal/notes/${current.id}`, { status: 'conflict', current })
+    const { api } = apiFor(server)
+    await expect(api.editNote('personal', current.id, {
+      if_version: 2,
+      ops: [
+        { op: 'append', text: 'x' },
+      ],
+    })).resolves.toEqual({ status: 'conflict', current })
+  })
+
+  it('turns an ApiError body into an ApiFailure with its code and message', async () => {
+    const server = new FakeServer().on(`PATCH /api/v1/vaults/personal/notes/${note().id}`, { error: 'conflict', message: 'path is in use' }, 409)
+    const { api } = apiFor(server)
+    const failure = await api.editNote('personal', note().id, {
+      if_version: 2,
+      ops: [
+        { op: 'append', text: 'x' },
+      ],
+    }).catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(ApiFailure)
+    expect(failure).toMatchObject({ status: 409, code: 'conflict', message: 'path is in use' })
+  })
+
+  it('joins search tags with commas and leaves out empty filters', async () => {
+    const server = new FakeServer().on('GET /api/v1/vaults/personal/search', { mode_used: 'keyword', results: [] })
+    const { api } = apiFor(server)
+    await api.searchNotes('personal', {
+      q: 'store',
+      mode: 'auto',
+      tags: ['a', 'b'],
+      path_prefix: undefined,
+    })
+    const [search] = server.callsTo('GET /api/v1/vaults/personal/search')
+    expect(Object.fromEntries(search!.query)).toEqual({ q: 'store', mode: 'auto', tags: 'a,b' })
+  })
+})
