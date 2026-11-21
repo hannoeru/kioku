@@ -5,12 +5,12 @@ import { findToken } from '../tokens/store'
 
 export const noStore = { 'Cache-Control': 'no-store' }
 
-export interface ReadAccess {
+export interface PatAccess {
   token: string
   record: TokenRecord
 }
 
-export async function authenticatePat(env: Env, authorization: string | undefined): Promise<ReadAccess | Response> {
+export async function authenticatePat(env: Env, authorization: string | undefined): Promise<PatAccess | Response> {
   const header = authorization ?? ''
   const token = header.startsWith('Bearer ')
     ? header.slice('Bearer '.length).trim()
