@@ -4,7 +4,7 @@ import { env } from 'cloudflare:workers'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import worker from '../src/index'
 
-const origin = 'http://localhost:8788'
+const origin = env.PUBLIC_ORIGIN
 const resource = `${origin}/mcp`
 const claudeCallback = 'https://claude.ai/api/mcp/auth_callback'
 const githubToken = 'ghu_never_leaks_0123456789'

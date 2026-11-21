@@ -19,7 +19,7 @@ interface UpstreamData {
   verifier: string
 }
 
-export const githubCallbackPath = '/oauth/github/callback'
+const githubCallbackPath = '/oauth/github/callback'
 
 export function authRoutes(publicOrigin: string) {
   const githubRedirectUri = `${publicOrigin}${githubCallbackPath}`

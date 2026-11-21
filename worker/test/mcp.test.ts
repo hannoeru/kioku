@@ -1,7 +1,7 @@
-import { exports } from 'cloudflare:workers'
+import { env, exports } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 
-const origin = 'http://localhost:8788'
+const origin = env.PUBLIC_ORIGIN
 
 describe('discovery', () => {
   it('publishes protected resource metadata for /mcp', async () => {
