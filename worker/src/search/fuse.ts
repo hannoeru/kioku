@@ -1,11 +1,49 @@
-const RRF_K = 60
+import type { NoteType } from '../markdown/note'
 
-export function reciprocalRankFusion(rankedLists: string[][], k = RRF_K): Map<string, number> {
+export const RANKING = {
+  rrfK: 60,
+  keyword: 1,
+  vector: 0.8,
+  exactMatch: 1,
+  pinned: 1.2,
+  recency: {
+    types: ['event', 'task'] as readonly NoteType[],
+    halfLifeDays: 30,
+    floor: 0.5,
+  },
+}
+
+export interface RankedList {
+  ids: string[]
+  weight: number
+}
+
+export function reciprocalRankFusion(lists: RankedList[], k = RANKING.rrfK): Map<string, number> {
   const scores = new Map<string, number>()
-  for (const list of rankedLists) {
-    list.forEach((id, index) => {
-      scores.set(id, (scores.get(id) ?? 0) + 1 / (k + index + 1))
+  for (const { ids, weight } of lists) {
+    ids.forEach((id, index) => {
+      scores.set(id, (scores.get(id) ?? 0) + weight / (k + index + 1))
     })
   }
   return scores
+}
+
+export interface BoostedNote {
+  type: NoteType
+  pinned: boolean
+  updated_at: string
+}
+
+const DAY_MS = 86_400_000
+
+export function boost(note: BoostedNote, now: number): number {
+  let factor = note.pinned
+    ? RANKING.pinned
+    : 1
+  const { types, halfLifeDays, floor } = RANKING.recency
+  if (types.includes(note.type)) {
+    const ageDays = Math.max(0, now - Date.parse(note.updated_at)) / DAY_MS
+    factor *= floor + (1 - floor) * 0.5 ** (ageDays / halfLifeDays)
+  }
+  return factor
 }

@@ -1,11 +1,21 @@
-import { reciprocalRankFusion } from './fuse'
+import type { NoteType } from '../markdown/note'
+import type { RankedList } from './fuse'
+import { boost, RANKING, reciprocalRankFusion } from './fuse'
 import { codePointLength, escapeLike, LIKE_ESCAPE, MIN_TRIGRAM_LENGTH, splitTerms, toMatchExpression } from './query'
 
 export interface SearchHit {
   id: string
   title: string
   score: number
-  exactTitle: boolean
+  exact: boolean
+  keyword: boolean
+  chunk: number | null
+}
+
+export interface VectorHit {
+  id: string
+  score: number
+  chunk: number
 }
 
 export interface NoteFilter {
@@ -17,6 +27,9 @@ export interface SearchOptions {
   limit?: number
   filter?: NoteFilter
   titleOnly?: boolean
+  keyword?: boolean
+  vector?: VectorHit[]
+  now?: number
 }
 
 const LIST_LIMIT = 50
@@ -76,41 +89,63 @@ function cleanQuery(rawQuery: string): string {
   return rawQuery.replace(/\p{Cc}/gu, ' ').trim()
 }
 
+interface CandidateRow extends Record<string, SqlStorageValue> {
+  id: string
+  title: string
+  type: NoteType
+  pinned: number
+  updated_at: string
+  exact: number
+}
+
 export function searchNotes(sql: SqlStorage, rawQuery: string, options: SearchOptions = {}): SearchHit[] {
-  const { limit = 20, filter = NO_FILTER, titleOnly = false } = options
+  const { limit = 20, filter = NO_FILTER, titleOnly = false, keyword = true, vector = [], now = Date.now() } = options
   const query = cleanQuery(rawQuery)
   if (query.length === 0)
     return []
 
-  const scores = reciprocalRankFusion(rankedLists(sql, query, filter, titleOnly))
-  const exactIds = new Set(
-    sql.exec<{ id: string }>(
-      `SELECT id FROM notes WHERE title = ? COLLATE NOCASE AND (${filter.where})`,
-      query,
-      ...filter.params,
-    ).toArray().map(row => row.id),
-  )
-  for (const id of exactIds) {
-    if (!scores.has(id))
-      scores.set(id, 0)
-  }
+  const keywordLists = keyword
+    ? rankedLists(sql, query, filter, titleOnly)
+    : []
+  const lists: RankedList[] = [
+    ...keywordLists.map(ids => ({ ids, weight: RANKING.keyword })),
+    {
+      ids: vector.map(hit => hit.id),
+      weight: RANKING.vector,
+    },
+  ]
+  const scores = reciprocalRankFusion(lists)
+  const keywordIds = new Set(keywordLists.flat())
+  const chunks = new Map(vector.map(hit => [hit.id, hit.chunk]))
+  const rows = sql.exec<CandidateRow>(
+    `SELECT id, title, type, pinned, updated_at,
+       (?1 AND (title = ?2 COLLATE NOCASE OR topic_key = ?2 COLLATE NOCASE)) AS exact
+     FROM notes
+     WHERE (id IN (SELECT value FROM json_each(?3)) OR (?1 AND (title = ?2 COLLATE NOCASE OR topic_key = ?2 COLLATE NOCASE)))
+       AND (${filter.where})`,
+    Number(keyword),
+    query,
+    JSON.stringify([
+      ...scores.keys(),
+    ]),
+    ...filter.params,
+  ).toArray()
 
-  const titles = new Map(
-    sql.exec<{ id: string, title: string }>(
-      `SELECT id, title FROM notes WHERE id IN (SELECT value FROM json_each(?))`,
-      JSON.stringify([
-        ...scores.keys(),
-      ]),
-    ).toArray().map(row => [row.id, row.title]),
-  )
-
-  return [...scores]
-    .map(([id, score]) => ({
-      id,
-      title: titles.get(id)!,
-      score,
-      exactTitle: exactIds.has(id),
-    }))
-    .sort((a, b) => Number(b.exactTitle) - Number(a.exactTitle) || b.score - a.score || a.id.localeCompare(b.id))
+  return rows
+    .map((row) => {
+      const exact = row.exact === 1
+      const fused = (scores.get(row.id) ?? 0) + (exact
+        ? RANKING.exactMatch
+        : 0)
+      return {
+        id: row.id,
+        title: row.title,
+        score: fused * boost({ type: row.type, pinned: row.pinned === 1, updated_at: row.updated_at }, now),
+        exact,
+        keyword: exact || keywordIds.has(row.id),
+        chunk: chunks.get(row.id) ?? null,
+      }
+    })
+    .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
     .slice(0, limit)
 }

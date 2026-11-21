@@ -54,7 +54,7 @@ describe('english search through porter', () => {
 
   it('ranks an exact title match first even when BM25 prefers another note', async () => {
     const hits = await search('durable objects')
-    expect(hits.map(hit => [hit.id, hit.exactTitle])).toEqual([
+    expect(hits.map(hit => [hit.id, hit.exact])).toEqual([
       ['do', true],
       ['do-limits', false],
     ])
@@ -86,7 +86,7 @@ describe('like fallback on titles for queries shorter than 3 code points', () =>
       'tokyo-station',
       'cf-tokyo',
     ])
-    expect(hits[0]!.exactTitle).toBe(true)
+    expect(hits[0]!.exact).toBe(true)
   })
 
   it('does not search bodies, so a note with 東京 only in the body is missed', async () => {
