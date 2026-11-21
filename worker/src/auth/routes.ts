@@ -1,7 +1,7 @@
 import type { AuthRequest, OAuthHelpers } from '@cloudflare/workers-oauth-provider'
 import type { SignInConfig } from './config'
 import type { GithubIdentity } from './github'
-import type { AuthProps } from './props'
+import type { AuthProps, GrantMetadata } from './props'
 import { AuthorizationError, authorizationErrorRedirect, CimdFetchError } from '@cloudflare/workers-oauth-provider'
 import { Hono } from 'hono'
 import { parseSignInConfig } from './config'
@@ -9,6 +9,7 @@ import { renderConsentPage } from './consent-page'
 import { createPkcePair, fetchGithubIdentity, githubAuthorizeUrl } from './github'
 import { beginLogin, finishLogin, isLoginState, LoginError, parseReturnTo } from './login'
 import { defaultVaults, grantUserIdFor, normalizeClientName, subjectFor } from './props'
+import { clearClientRevoked, isClientRevoked } from './revoked'
 import { isMemoryScope } from './scopes'
 import { readSession, sessionCookie } from './session'
 
@@ -35,7 +36,7 @@ export function authRoutes(publicOrigin: string) {
       scope: requestedScopes(parsed.scope),
     }
     const session = await readSession(c, config)
-    if (session && await oauth.isConsentRemembered(c.req.raw, request, remember(config, session)))
+    if (session && !await isClientRevoked(c.env.OAUTH_KV, request.clientId) && await oauth.isConsentRemembered(c.req.raw, request, remember(config, session)))
       return redirect(await issueGrant(oauth, request, session), new Headers())
 
     const details = await oauth.describeConsent(request)
@@ -67,6 +68,7 @@ export function authRoutes(publicOrigin: string) {
       scope,
       remember: session && remember(config, session),
     })
+    await clearClientRevoked(c.env.OAUTH_KV, approved.request.clientId)
     if (session)
       return redirect(await issueGrant(oauth, approved.request, session), approved.headers)
 
@@ -155,18 +157,21 @@ function remember(config: SignInConfig, identity: GithubIdentity) {
 async function issueGrant(oauth: OAuthHelpers, request: AuthRequest, identity: GithubIdentity): Promise<string> {
   const client = await oauth.describeConsent(request)
   const clientName = normalizeClientName(client.clientName)
+  const names = {
+    ...(clientName !== undefined && { clientName }),
+    ...(client.clientDomain !== undefined && { clientDomain: client.clientDomain }),
+  }
   const props: AuthProps = {
     githubId: identity.githubId,
     login: identity.login,
     scopes: request.scope,
     vaults: defaultVaults,
-    ...(clientName !== undefined && { clientName }),
-    ...(client.clientDomain !== undefined && { clientDomain: client.clientDomain }),
+    ...names,
   }
   const { redirectTo } = await oauth.completeAuthorization({
     request,
     userId: grantUserIdFor(identity),
-    metadata: {},
+    metadata: names satisfies GrantMetadata,
     scope: request.scope,
     props,
   })

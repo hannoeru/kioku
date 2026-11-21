@@ -1,8 +1,9 @@
+import type { AuditEntry, NoteVersionResponse, VersionSummary } from './api/v1/contract'
 import type { DerivedInput } from './indexer/consumer'
 import type { ChunksInput, IndexedNote } from './indexer/vectors'
 import type { MirrorNote, NoteStatus } from './markdown/note'
 import type { ChunksResult } from './vault/chunks'
-import type { ContextInput, EditInput, ForgetInput, ListInput, ReadInput, SearchInput, WriteInput } from './vault/inputs'
+import type { AuditInput, ContextInput, EditInput, ForgetInput, ListInput, ReadInput, RestoreInput, SearchInput, WriteInput } from './vault/inputs'
 import type { Actor, IndexJob, Note } from './vault/model'
 import type { ContextResult, IncomingLink, NoteSummary, OutgoingLink, SearchResult } from './vault/recall'
 import type { Duplicate, NoteChange } from './vault/store'
@@ -15,7 +16,8 @@ import { renderNote } from './markdown/note'
 import { describeSecretFindings, scanForSecrets } from './secrets/scan'
 import { applyChunksInputSchema, chunkRows, replaceChunkRows } from './vault/chunks'
 import { applyEditOps } from './vault/edit-ops'
-import { applyDerivedInputSchema, contextInputSchema, editInputSchema, forgetInputSchema, listInputSchema, readInputSchema, searchInputSchema, writeInputSchema } from './vault/inputs'
+import { auditPage, versionSummaries } from './vault/history'
+import { applyDerivedInputSchema, auditInputSchema, contextInputSchema, editInputSchema, forgetInputSchema, ifVersionSchema, listInputSchema, noteIdSchema, readInputSchema, restoreInputSchema, searchInputSchema, writeInputSchema } from './vault/inputs'
 import { actorSchema, NOTE_BODY_MAX_BYTES } from './vault/model'
 import { buildContext, listNotes, noteLinks, searchVault } from './vault/recall'
 import * as schema from './vault/schema'
@@ -70,6 +72,14 @@ const RESIDUAL_COPY_DAYS = 30
 const encoder = new TextEncoder()
 const MEMORY_URL = 'memory://'
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/u
+const restoredFields = [
+  'title',
+  'type',
+  'tags',
+  'path',
+  'topic_key',
+  'body',
+] as const
 
 function parse<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
   const result = schema.safeParse(value)
@@ -153,7 +163,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     }
   }
 
-  private rejectSecrets(actor: Actor, op: 'write' | 'edit', noteId: string | null, title: string, body: string): SecretRejection | undefined {
+  private rejectSecrets(actor: Actor, op: 'write' | 'edit' | 'restore', noteId: string | null, title: string, body: string): SecretRejection | undefined {
     const findings = [
       ...scanForSecrets(title),
       ...scanForSecrets(body),
@@ -234,6 +244,81 @@ export class VaultDurableObject extends DurableObject<Env> {
       version: committed.note.version,
       path: committed.note.path,
     }
+  }
+
+  versions(id: string): VersionSummary[] | null {
+    parse(noteIdSchema, id)
+    return this.store.byId(id)
+      ? versionSummaries(this.ctx.storage.sql, id)
+      : null
+  }
+
+  version(id: string, version: number): NoteVersionResponse['version'] | null {
+    parse(noteIdSchema, id)
+    const note = this.store.version(id, parse(ifVersionSchema, version))
+    return note
+      ? {
+          version: note.version,
+          created_at: note.updated_at,
+          title: note.title,
+          type: note.type,
+          status: note.status,
+          tags: note.tags,
+          path: note.path,
+          topic_key: note.topic_key,
+          body: note.body,
+        }
+      : null
+  }
+
+  async restore(actor: Actor, input: RestoreInput): Promise<EditResult> {
+    const who = parse(actorSchema, actor)
+    const { id, version, if_version } = parse(restoreInputSchema, input)
+    const note = this.store.byId(id)
+    if (!note)
+      throw new Error(`note ${id} does not exist. A hard-deleted note cannot be restored, because its versions were deleted with it.`)
+    if (note.version !== if_version)
+      return { status: 'conflict', current: note }
+    const old = this.store.version(id, version)
+    if (!old)
+      throw new Error(`note ${id} does not exist at version ${version}`)
+    checkBodySize(old.body)
+    const rejected = this.rejectSecrets(who, 'restore', id, old.title, old.body)
+    if (rejected)
+      return rejected
+    const change: NoteChange = {}
+    for (const key of restoredFields) {
+      if (JSON.stringify(old[key]) !== JSON.stringify(note[key]))
+        Object.assign(change, { [key]: old[key] })
+    }
+    if (Object.keys(change).length === 0) {
+      return {
+        status: 'unchanged',
+        id,
+        version: note.version,
+        path: note.path,
+      }
+    }
+    if (change.title !== undefined || change.body !== undefined)
+      change.contentHash = await contentHash(old.title, old.body)
+
+    const current = this.store.byId(id)
+    if (!current)
+      throw new Error(`note ${id} does not exist`)
+    if (current.version !== if_version)
+      return { status: 'conflict', current }
+    const committed = this.ctx.storage.transactionSync(() => this.store.update(current, change, who, 'restore', `from v${version}; changed ${changeSummary(change)}`))
+    await this.send([committed.job])
+    return {
+      status: 'updated',
+      id,
+      version: committed.note.version,
+      path: committed.note.path,
+    }
+  }
+
+  audit(input: AuditInput): { items: AuditEntry[], next_cursor: string | null } {
+    return auditPage(this.ctx.storage.sql, parse(auditInputSchema, input))
   }
 
   read(actor: Actor, input: ReadInput): { notes: ReadNote[], missing: string[] } {

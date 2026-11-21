@@ -1,0 +1,258 @@
+import type { Context } from 'hono'
+import type { GithubIdentity } from '../../auth/github'
+import type { AuthBindings } from '../../auth/routes'
+import type { TokenRecord } from '../../tokens/store'
+import type { Actor } from '../../vault/model'
+import type { ApiError, AuditResponse, ClientsResponse, CreateNoteResponse, CreateTokenResponse, EditNoteResponse, ForgetNoteResponse, ListNotesResponse, NoteResponse, NoteVersionResponse, RestoreNoteResponse, SearchNotesResponse, SessionResponse, TokensResponse, TokenSummary, VersionsResponse } from './contract'
+import { Hono } from 'hono'
+import { z } from 'zod'
+import { parseSignInConfig } from '../../auth/config'
+import { sameSecret } from '../../auth/crypto'
+import { defaultVaults } from '../../auth/props'
+import { readSession, sessionCsrfToken } from '../../auth/session'
+import { hybridSearch, writeWithDedup } from '../../search/hybrid'
+import { createToken, listTokens, revokeToken } from '../../tokens/store'
+import { ifVersionSchema, noteIdSchema } from '../../vault/inputs'
+import { vaultStub } from '../../vault/stub'
+import { exportResponse } from '../export'
+import { listClients, revokeClient } from './clients'
+import { auditQuery, createNoteBody, createTokenBody, CSRF_HEADER, editNoteBody, forgetNoteBody, listNotesQuery, restoreNoteBody, searchNotesQuery } from './contract'
+import { ApiFailure, toApiFailure } from './errors'
+
+interface V1 {
+  Bindings: AuthBindings
+  Variables: { session: GithubIdentity }
+}
+
+type V1Context = Context<V1>
+
+const safeMethods = new Set(['GET', 'HEAD'])
+const versionParam = z.coerce.number().pipe(ifVersionSchema)
+
+function invalid(error: z.ZodError): ApiFailure {
+  return new ApiFailure('invalid_request', z.prettifyError(error))
+}
+
+function parsed<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
+  const result = schema.safeParse(value)
+  if (!result.success)
+    throw invalid(result.error)
+  return result.data
+}
+
+async function jsonBody<T extends z.ZodType>(c: V1Context, schema: T): Promise<z.output<T>> {
+  if (!c.req.header('Content-Type')?.startsWith('application/json'))
+    throw new ApiFailure('invalid_request', 'Send a JSON body with Content-Type: application/json.')
+  let value: unknown
+  try {
+    value = await c.req.json()
+  }
+  catch {
+    throw new ApiFailure('invalid_request', 'The body is not valid JSON.')
+  }
+  return parsed(schema, value)
+}
+
+function noteId(c: V1Context): string {
+  return parsed(noteIdSchema, c.req.param('id'))
+}
+
+function vaultName(c: V1Context): string {
+  return c.req.param('vault')!
+}
+
+function actorFor(session: GithubIdentity): Actor {
+  return { clientId: 'dashboard', clientName: 'Kioku dashboard', githubId: session.githubId }
+}
+
+function tokenSummary({ githubId: _id, login: _login, ...summary }: TokenRecord): TokenSummary {
+  return summary
+}
+
+function failure(c: V1Context, error: ApiFailure): Response {
+  return c.json({ error: error.code, message: error.message } satisfies ApiError, error.status)
+}
+
+export function apiV1Routes(publicOrigin: string) {
+  const app = new Hono<V1>()
+
+  app.use('*', async (c, next) => {
+    await next()
+    c.res.headers.set('Cache-Control', 'no-store')
+  })
+
+  app.use('*', async (c, next) => {
+    const config = parseSignInConfig(c.env)
+    const session = await readSession(c, config)
+    if (!session)
+      throw new ApiFailure('unauthorized', 'Sign in first at /login.')
+    if (!safeMethods.has(c.req.method)) {
+      if (c.req.header('Origin') !== publicOrigin)
+        throw new ApiFailure('forbidden', 'This request must come from this server.')
+      const csrf = await sessionCsrfToken(c, config)
+      if (!csrf || !await sameSecret(c.req.header(CSRF_HEADER) ?? '', csrf))
+        throw new ApiFailure('forbidden', `Send the ${CSRF_HEADER} header with the csrfToken of GET /api/v1/session.`)
+    }
+    c.set('session', session)
+    await next()
+  })
+
+  app.use('/vaults/:vault/*', async (c, next) => {
+    const vault = vaultName(c)
+    if (!defaultVaults.includes(vault))
+      throw new ApiFailure('forbidden', `Vault ${JSON.stringify(vault)} is not available. Available vaults: ${defaultVaults.join(', ')}.`)
+    await next()
+  })
+
+  app.get('/session', async (c) => {
+    const session = c.get('session')
+    const csrfToken = await sessionCsrfToken(c, parseSignInConfig(c.env))
+    return c.json({ ...session, vaults: defaultVaults, csrfToken: csrfToken! } satisfies SessionResponse)
+  })
+
+  app.get('/vaults/:vault/notes', async (c) => {
+    const query = parsed(listNotesQuery, c.req.query())
+    const page = await vaultStub(c.env, vaultName(c)).list(actorFor(c.get('session')), query)
+    return c.json(page satisfies ListNotesResponse)
+  })
+
+  app.get('/vaults/:vault/search', async (c) => {
+    const { q, mode, limit, type, status, path_prefix, tags, since } = parsed(searchNotesQuery, c.req.query())
+    const filters = {
+      ...(type && { type }),
+      ...(status && { status }),
+      ...(path_prefix && { path_prefix }),
+      ...(tags && { tags }),
+      ...(since && { since }),
+    }
+    const found = await hybridSearch(vaultName(c), actorFor(c.get('session')), { query: q, mode, limit, filters })
+    return c.json(found satisfies SearchNotesResponse)
+  })
+
+  app.post('/vaults/:vault/notes', async (c) => {
+    const input = await jsonBody(c, createNoteBody)
+    const { written } = await writeWithDedup(vaultName(c), actorFor(c.get('session')), input)
+    return c.json(written satisfies CreateNoteResponse)
+  })
+
+  app.get('/vaults/:vault/notes/:id', async (c) => {
+    const id = noteId(c)
+    const { notes } = await vaultStub(c.env, vaultName(c)).read(actorFor(c.get('session')), {
+      refs: [id],
+      include_links: true,
+    })
+    const note = notes[0]
+    if (!note)
+      throw new ApiFailure('not_found', `Note ${id} does not exist.`)
+    return c.json({ note } satisfies NoteResponse)
+  })
+
+  app.patch('/vaults/:vault/notes/:id', async (c) => {
+    const id = noteId(c)
+    const input = await jsonBody(c, editNoteBody)
+    const edited = await vaultStub(c.env, vaultName(c)).edit(actorFor(c.get('session')), { id, ...input })
+    return c.json(edited satisfies EditNoteResponse)
+  })
+
+  app.get('/vaults/:vault/notes/:id/versions', async (c) => {
+    const id = noteId(c)
+    const versions = await vaultStub(c.env, vaultName(c)).versions(id)
+    if (!versions)
+      throw new ApiFailure('not_found', `Note ${id} does not exist.`)
+    return c.json({ versions } satisfies VersionsResponse)
+  })
+
+  app.get('/vaults/:vault/notes/:id/versions/:version', async (c) => {
+    const id = noteId(c)
+    const number = parsed(versionParam, c.req.param('version'))
+    const version = await vaultStub(c.env, vaultName(c)).version(id, number)
+    if (!version)
+      throw new ApiFailure('not_found', `Note ${id} has no version ${number}.`)
+    return c.json({ version } satisfies NoteVersionResponse)
+  })
+
+  app.post('/vaults/:vault/notes/:id/restore', async (c) => {
+    const id = noteId(c)
+    const input = await jsonBody(c, restoreNoteBody)
+    const restored = await vaultStub(c.env, vaultName(c)).restore(actorFor(c.get('session')), { id, ...input })
+    return c.json(restored satisfies RestoreNoteResponse)
+  })
+
+  app.post('/vaults/:vault/notes/:id/forget', async (c) => {
+    const id = noteId(c)
+    const { mode, reason } = await jsonBody(c, forgetNoteBody)
+    const forgotten = await vaultStub(c.env, vaultName(c)).forget(actorFor(c.get('session')), {
+      ids: [id],
+      mode,
+      reason,
+    })
+    if (forgotten.results[0]?.result === 'not_found')
+      throw new ApiFailure('not_found', `Note ${id} does not exist.`)
+    return c.json(forgotten satisfies ForgetNoteResponse)
+  })
+
+  app.get('/vaults/:vault/audit', async (c) => {
+    const query = parsed(auditQuery, c.req.query())
+    const page = await vaultStub(c.env, vaultName(c)).audit(query)
+    return c.json(page satisfies AuditResponse)
+  })
+
+  app.get('/vaults/:vault/export', c => exportResponse(c.env, vaultName(c)))
+
+  app.get('/tokens', async (c) => {
+    const tokens = await listTokens(c.env.OAUTH_KV)
+    return c.json({
+      tokens: tokens.map(tokenSummary),
+    } satisfies TokensResponse)
+  })
+
+  app.post('/tokens', async (c) => {
+    const { name, scopes, vaults, expires_in_days } = await jsonBody(c, createTokenBody)
+    const refused = vaults.filter(vault => !defaultVaults.includes(vault))
+    if (refused.length > 0)
+      throw new ApiFailure('forbidden', `Vaults ${refused.join(', ')} are not available. Available vaults: ${defaultVaults.join(', ')}.`)
+    const { token, record } = await createToken(c.env.OAUTH_KV, {
+      name,
+      scopes,
+      vaults: [
+        ...new Set(vaults),
+      ],
+      expiresInDays: expires_in_days,
+      owner: c.get('session'),
+    })
+    return c.json({
+      token,
+      record: tokenSummary(record),
+    } satisfies CreateTokenResponse, 201)
+  })
+
+  app.delete('/tokens/:id', async (c) => {
+    if (!await revokeToken(c.env.OAUTH_KV, c.req.param('id')))
+      throw new ApiFailure('not_found', 'No token has this ID.')
+    return c.body(null, 204)
+  })
+
+  app.get('/clients', async (c) => {
+    const clients = await listClients(c.env.OAUTH_PROVIDER, c.get('session'))
+    return c.json({ clients } satisfies ClientsResponse)
+  })
+
+  app.delete('/clients/:clientId', async (c) => {
+    await revokeClient(c.env.OAUTH_PROVIDER, c.env.OAUTH_KV, c.get('session'), c.req.param('clientId'))
+    return c.body(null, 204)
+  })
+
+  app.all('*', () => {
+    throw new ApiFailure('not_found', 'No such API route.')
+  })
+
+  app.onError((error, c) => {
+    const known = toApiFailure(error)
+    if (known)
+      return failure(c, known)
+    console.error('api request failed', { path: c.req.path, error })
+    return failure(c, new ApiFailure('internal', 'The request failed. Try again.'))
+  })
+
+  return app
+}

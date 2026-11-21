@@ -37,19 +37,22 @@ export function exportRoutes() {
     const refused = refuseVaultRead(access.record, vault)
     if (refused)
       return refused
-
-    const exportedAt = new Date()
-    const filename = `kioku-${vault}-${exportedAt.toISOString().slice(0, 10)}.zip`
-    return new Response(zipStream(vaultEntries(c.env, vault, exportedAt)), {
-      headers: {
-        ...noStore,
-        'Content-Type': 'application/zip',
-        'Content-Disposition': `attachment; filename="${filename}"`,
-      },
-    })
+    return exportResponse(c.env, vault)
   })
 
   return app
+}
+
+export function exportResponse(env: Env, vault: string): Response {
+  const exportedAt = new Date()
+  const filename = `kioku-${vault}-${exportedAt.toISOString().slice(0, 10)}.zip`
+  return new Response(zipStream(vaultEntries(env, vault, exportedAt)), {
+    headers: {
+      ...noStore,
+      'Content-Type': 'application/zip',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+    },
+  })
 }
 
 async function* vaultEntries(env: Env, vault: string, exportedAt: Date): AsyncGenerator<ZipEntry> {
