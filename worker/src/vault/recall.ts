@@ -231,14 +231,8 @@ export function searchVault(sql: SqlStorage, input: SearchParams): SearchResult[
 function snippetSource(sql: SqlStorage, hit: SearchHit): string | undefined {
   if (hit.keyword || hit.chunk === null)
     return undefined
-  const chunk = sql.exec<{ text: string }>('SELECT text FROM chunks WHERE note_id = ? AND idx = ?', hit.id, hit.chunk).toArray()[0]
-  if (!chunk)
-    return undefined
-  const title = hit.title.trim()
-  const text = chunk.text.split('\n').filter(line => line.replace(/^#+\s*/u, '').trim() !== title).join('\n')
-  return text.trim().length > 0
-    ? text
-    : undefined
+  const text = sql.exec<{ text: string }>('SELECT text FROM chunks WHERE note_id = ? AND idx = ?', hit.id, hit.chunk).toArray()[0]?.text
+  return text || undefined
 }
 
 export interface ContextItem {

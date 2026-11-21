@@ -23,6 +23,7 @@ export async function indexVectors(vault: string, note: { id: string, path: stri
       status: meta.status ?? 'active',
       path_prefix: pathPrefix(note.path),
       version: 1,
+      chunk_hash: `hash-${chunk}`,
     } satisfies VectorMetadata as unknown as Record<string, VectorizeVectorMetadata>,
   })))
 }

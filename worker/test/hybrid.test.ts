@@ -1,13 +1,14 @@
 import type { Connection } from './fixtures/mcp'
-import { runInDurableObject } from 'cloudflare:test'
+import { createMessageBatch, runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vitest'
+import { handleIndexBatch, indexerDeps } from '../src/indexer/consumer'
 import { SEMANTIC_TIMEOUT_MS } from '../src/search/semantic'
 import { SIMILAR_MEANING_MIN } from '../src/vault/store'
 import { vaultStub } from '../src/vault/stub'
 import { patConnection, text, tool } from './fixtures/mcp'
 import { indexVectors, recordingVectorize, storeChunks, withBindings } from './fixtures/semantic'
-import { actor, openVault, rejection } from './fixtures/vault'
+import { actor, holdJobs, openVault, rejection } from './fixtures/vault'
 
 const writer = () => patConnection(['memory:write'])
 
@@ -40,7 +41,7 @@ async function releaseNotes(connection: Connection) {
   const vectorOnly = await write(connection, 'Publishing a new version', 'Old first line.\nMore text.')
   await indexVectors(vault, both, ['Release steps for the CLI\nTag, build, publish.'])
   await indexVectors(vault, vectorOnly, ['release steps'])
-  await storeChunks(vault, vectorOnly.id, ['Publishing a new version\nBump the version, tag it and push the tag.'])
+  await storeChunks(vault, vectorOnly.id, ['Bump the version, tag it and push the tag.\nThen write the notes.'])
   return { both, keywordOnly, vectorOnly }
 }
 
@@ -57,7 +58,7 @@ describe('memory_search modes', () => {
     expect(text(result)).toContain('(hybrid search)')
   })
 
-  it('takes the snippet of a vector-only hit from its best chunk, without the title line', async () => {
+  it('takes the snippet of a vector-only hit from its best chunk', async () => {
     const connection = await writer()
     const { vectorOnly, keywordOnly } = await releaseNotes(connection)
     const result = await tool(connection, 'memory_search', { query: 'release steps' })
@@ -239,13 +240,44 @@ describe('memory_context topic', () => {
   })
 })
 
+async function indexed(connection: Connection) {
+  const jobs = await holdJobs(vaultStub(env, connection.vaults[0]!))
+  return async () => {
+    const batch = createMessageBatch('kioku-index', jobs.splice(0).map((body, i) => ({
+      id: `m${i}`,
+      timestamp: new Date(),
+      attempts: 1,
+      body,
+    })))
+    await handleIndexBatch(batch, indexerDeps(env))
+  }
+}
+
+describe('with the real indexer', () => {
+  it('finds a note by its chunk in semantic mode after the Queue job ran', async () => {
+    const connection = await writer()
+    const drain = await indexed(connection)
+    const note = await write(connection, 'Kioku storage', '## Storage\n\nThe vault Durable Object keeps notes in SQLite.')
+    const before = await tool(connection, 'memory_search', { query: 'Kioku storage', mode: 'semantic' })
+    expect(ids(before)).toEqual([])
+    await drain()
+    const after = await tool(connection, 'memory_search', { query: 'Kioku storage', mode: 'semantic' })
+    expect(after.structuredContent.results).toEqual([
+      expect.objectContaining({
+        id: note.id,
+        snippet: ['## Storage'],
+      }),
+    ])
+  })
+})
+
 describe('memory_write dedup by meaning', () => {
   it('returns similar_meaning candidates that keyword dedup misses and writes nothing', async () => {
     const connection = await writer()
-    const vault = connection.vaults[0]!
+    const drain = await indexed(connection)
     const body = '明日は晴れ。最高気温は20度。'
     const first = await write(connection, '東京の天気', body)
-    await indexVectors(vault, first, [`東京の天気\n\n${body}`])
+    await drain()
     const again = await tool(connection, 'memory_write', { title: '東京の天気予報', body, type: 'fact' })
     expect(again.structuredContent.status).toBe('duplicates')
     expect(again.structuredContent.duplicates).toEqual([
