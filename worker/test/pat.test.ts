@@ -2,6 +2,7 @@ import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import worker from '../src/index'
+import { Browser, s256 } from './fixtures/http'
 
 const origin = env.PUBLIC_ORIGIN
 const resource = `${origin}/mcp`
@@ -28,32 +29,6 @@ async function call(input: string, init?: RequestInit): Promise<Response> {
   await waitOnExecutionContext(ctx)
   seen.push(await response.clone().text(), JSON.stringify([...response.headers]))
   return response
-}
-
-class Browser {
-  cookies = new Map<string, string>()
-
-  async fetch(input: string, init: RequestInit = {}): Promise<Response> {
-    const headers = new Headers(init.headers)
-    if (this.cookies.size > 0)
-      headers.set('Cookie', [...this.cookies].map(([name, value]) => `${name}=${value}`).join('; '))
-    const response = await call(input, { ...init, headers })
-    for (const cookie of response.headers.getSetCookie()) {
-      const [pair = '', ...attributes] = cookie.split(';').map(part => part.trim())
-      const separator = pair.indexOf('=')
-      const name = pair.slice(0, separator)
-      if (attributes.some(attribute => attribute.toLowerCase() === 'max-age=0'))
-        this.cookies.delete(name)
-      else
-        this.cookies.set(name, pair.slice(separator + 1))
-    }
-    return response
-  }
-}
-
-async function s256(verifier: string): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)))
-  return btoa(String.fromCharCode(...digest)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
 function mockGithub() {
@@ -91,7 +66,7 @@ async function startLogin(browser: Browser, returnTo = '/tokens'): Promise<strin
   return `${origin}/oauth/github/callback?code=${code}&state=${encodeURIComponent(github.searchParams.get('state') ?? '')}`
 }
 
-async function signIn(browser = new Browser()): Promise<Browser> {
+async function signIn(browser = new Browser(call)): Promise<Browser> {
   const callback = await browser.fetch(await startLogin(browser))
   expect(callback.status).toBe(302)
   expect(callback.headers.get('Location')).toBe('/tokens')
@@ -204,7 +179,7 @@ describe('dashboard sign-in', () => {
   })
 
   it('signs in through GitHub with PKCE and a browser-bound state, then returns to return_to', async () => {
-    const browser = new Browser()
+    const browser = new Browser(call)
     const login = await browser.fetch(`${origin}/login?return_to=${encodeURIComponent('/tokens?tab=all')}`)
     expect(login.status).toBe(302)
     expect(login.headers.get('Cache-Control')).toBe('no-store')
@@ -252,11 +227,11 @@ describe('dashboard sign-in', () => {
   })
 
   it('accepts a state only once', async () => {
-    const browser = new Browser()
+    const browser = new Browser(call)
     const callbackUrl = await startLogin(browser)
     const cookies = new Map(browser.cookies)
     expect((await browser.fetch(callbackUrl)).status).toBe(302)
-    const replay = new Browser()
+    const replay = new Browser(call)
     replay.cookies = cookies
     const response = await replay.fetch(callbackUrl)
     expect(response.status).toBe(400)
@@ -265,7 +240,7 @@ describe('dashboard sign-in', () => {
   })
 
   it('rejects a state after ten minutes', async () => {
-    const browser = new Browser()
+    const browser = new Browser(call)
     const callbackUrl = await startLogin(browser)
     laterBy(601)
     const response = await browser.fetch(callbackUrl)
@@ -275,8 +250,8 @@ describe('dashboard sign-in', () => {
   })
 
   it('rejects a state from another browser', async () => {
-    const callbackUrl = await startLogin(new Browser())
-    const other = new Browser()
+    const callbackUrl = await startLogin(new Browser(call))
+    const other = new Browser(call)
     const response = await other.fetch(callbackUrl)
     expect(response.status).toBe(400)
     expect(await response.text()).toContain('not started in this browser')
@@ -285,14 +260,14 @@ describe('dashboard sign-in', () => {
 
   it('denies a GitHub user whose numeric ID is not allowed, even with the owner login', async () => {
     githubUser = { id: 2002, login: owner.login }
-    const browser = new Browser()
+    const browser = new Browser(call)
     const response = await browser.fetch(await startLogin(browser))
     expect(response.status).toBe(403)
     expect(browser.cookies.has('__Host-kioku_session')).toBe(false)
   })
 
   it('denies the sign-in when the user cancels at GitHub', async () => {
-    const browser = new Browser()
+    const browser = new Browser(call)
     const callbackUrl = new URL(await startLogin(browser))
     callbackUrl.searchParams.delete('code')
     callbackUrl.searchParams.set('error', 'access_denied')

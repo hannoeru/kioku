@@ -6,6 +6,7 @@ import { env } from 'cloudflare:workers'
 import { grantUserIdFor } from '../../src/auth/props'
 import worker from '../../src/index'
 import { createToken } from '../../src/tokens/store'
+import { s256 } from './http'
 import { testVaultName } from './vault'
 
 export const origin = env.PUBLIC_ORIGIN
@@ -53,11 +54,6 @@ export async function patConnection(scopes: MemoryScope[], vaults = [
 }
 
 const callback = 'https://claude.ai/api/mcp/auth_callback'
-
-async function s256(verifier: string): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)))
-  return btoa(String.fromCharCode(...digest)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-}
 
 export async function oauthConnection(scopes: MemoryScope[], vaults = [
   testVaultName(),
