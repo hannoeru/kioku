@@ -1,10 +1,11 @@
 # The kioku CLI
 
-The `kioku` CLI is in `cli/`. It sets up Kioku in your Cloudflare account and downloads your memory. Run it from the root of a Kioku checkout:
+The `kioku` CLI is in `cli/`. It sets up Kioku in your Cloudflare account, downloads your memory and imports Markdown notes. Run it from the root of a Kioku checkout:
 
 ```sh
 pnpm kioku init
 pnpm kioku export --origin https://kioku.example.com
+pnpm kioku import ~/notes --origin https://kioku.example.com
 ```
 
 `pnpm kioku` runs `cli/src/index.ts` with Node 26, so you do not build the CLI first. `pnpm --filter @kioku/cli build` writes a bundled `cli/dist/index.mjs`.
@@ -45,3 +46,33 @@ KIOKU_TOKEN=kioku_pat_... pnpm kioku export --origin https://kioku.example.com [
 `kioku export` downloads `GET /api/export` with the personal access token in `KIOKU_TOKEN`. The token needs the `memory:read` scope. Without `--vault`, the server uses the first vault of the token. The CLI writes the zip with the file name that the server sends (`kioku-<vault>-<YYYY-MM-DD>.zip`) in the directory where you ran the command, or to `--out`. It does not overwrite a file. A `401` means that the server refused the token. Create a new one at `<origin>/tokens`.
 
 The zip holds `notes/<vault>/<path>.md` for each note in the mirror format ([mirror-format.md](mirror-format.md)) and `manifest.json`.
+
+## kioku import
+
+```sh
+KIOKU_TOKEN=kioku_pat_... pnpm kioku import <folder|zip> --origin https://kioku.example.com [--vault personal] [--on-duplicate return|create] [--dry-run]
+```
+
+`kioku import` sends Markdown notes to `POST /api/import` with the personal access token in `KIOKU_TOKEN`. The token needs the `memory:write` scope. Without `--vault`, the server uses the first vault of the token.
+
+The source is a folder or a zip file. In a folder, the CLI reads each `.md` file in all subfolders. It does not read `.git`, `.obsidian`, `.trash` and `node_modules`. In a zip, it reads each `.md` entry, so a zip from `kioku export` imports directly. A file larger than 128 KiB or a file that is not UTF-8 is skipped and reported. The CLI sends at most 50 files and 8 MiB of JSON in each request.
+
+The server finds the format of each file from its frontmatter:
+
+| Format | How the server finds it | What it keeps |
+| --- | --- | --- |
+| Kioku note file | The frontmatter has `id` and `version`. | All fields as they are: id, version, status, supersedes, superseded_by, pinned, source, created_at, updated_at and the extra frontmatter. The note gets one version row with its version number and an audit entry `import vN`. |
+| basic-memory note | The frontmatter has `permalink`. | `title`, `type` and `tags` (a list or a comma-separated string). The permalink becomes the path when it is a valid Kioku path. Other keys go to the extra frontmatter, `permalink` included. |
+| Obsidian or plain note | Any other file. | The title is the file name. The path is the folder and the file name as slugs, so `Kitchen/Pour Over.md` becomes `kitchen/pour-over`. `tags` lose their `#`. `aliases` and other keys go to the extra frontmatter. |
+
+For basic-memory and Obsidian notes, the type maps to a Kioku note type. `meeting` becomes `event` and `todo` becomes `task`. Another unknown type becomes `note`, and the original value goes to `original_type` in the extra frontmatter. A key with the name of a Kioku field, such as `status`, gets the prefix `original_`. Observations, relations and `[[links]]` in the body work as in a note written by an agent ([mirror-format.md](mirror-format.md#body-syntax)).
+
+These notes go through the normal write path. Kioku checks for duplicates by topic key, title and meaning. With `--on-duplicate return` (the default), a note that has a duplicate is skipped and reported with the duplicates. With `--on-duplicate create`, it is imported anyway.
+
+Every format goes through the secret scan and the tombstone check. A file with a secret is skipped as `rejected`, and a file with the content of a deleted note is skipped as `tombstoned`. A Kioku note whose id exists is `unchanged` when it is equal, and skipped as `duplicate` when it is different. Import never rewrites a note. A Kioku note whose path another note uses is also skipped as `duplicate`. Thus you can run the same import again: the notes that came in are unchanged or duplicates.
+
+At the end, the CLI prints the counts of created, unchanged and skipped notes, and the reason for each skipped file. If a request fails, the batches before it stay imported. Run the command again to continue.
+
+`--dry-run` reads the files and prints each file with the format that it finds. It sends nothing, so it needs no token and no `--origin`. A file that the server cannot read, such as a file with broken YAML, appears only in the real import, as `invalid`.
+
+An export imported into an empty vault gives the same export again. Each note file, its time in the zip and the manifest are the same, except `exported_at`.

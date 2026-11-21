@@ -23,7 +23,7 @@ type Json3 = JsonLeaf | Json2[] | { [key: string]: Json2 }
 // A recursive JSON type through the Durable Object RPC stub types fails with TS2589, so the static type stops four levels deep. Deeper runtime values stay intact.
 export type JsonValue = JsonLeaf | Json3[] | { [key: string]: Json3 }
 
-const jsonSchema = z.json() as z.ZodType<JsonValue>
+export const jsonSchema = z.json() as z.ZodType<JsonValue>
 
 export interface MirrorNote {
   id: string
@@ -61,8 +61,8 @@ const frontmatterSchema = z.object({
   updated_at: z.string(),
 })
 
-const fixedKeys = new Set<string>(Object.keys(frontmatterSchema.shape))
-const extraSchema = z.record(z.string(), jsonSchema)
+export const fixedKeys: ReadonlySet<string> = new Set(Object.keys(frontmatterSchema.shape))
+export const extraSchema = z.record(z.string(), jsonSchema)
 
 const OPEN = '---\n'
 const CLOSE = '\n---\n'

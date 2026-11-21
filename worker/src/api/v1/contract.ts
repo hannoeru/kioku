@@ -191,7 +191,19 @@ export interface DriftReport {
 }
 
 // GET /vaults/:vault/export: application/zip, the same file as the PAT endpoint /api/export.
-// POST /vaults/:vault/import: see ImportResult.
+// POST /vaults/:vault/import (session) and POST /api/import?vault= (personal access token with memory:write).
+// A batch is at most IMPORT_BATCH_FILES files and IMPORT_REQUEST_MAX_BYTES of JSON. A file larger than IMPORT_FILE_MAX_BYTES is skipped as invalid.
+// The server detects the format of each file: Kioku note files, basic-memory notes or plain Obsidian notes.
+export const IMPORT_BATCH_FILES = 50
+export const IMPORT_FILE_MAX_BYTES = 128 * 1024
+export const IMPORT_REQUEST_MAX_BYTES = 8 * 1024 * 1024
+export const importBody = z.strictObject({
+  files: z.array(z.strictObject({
+    path: z.string().min(1).max(1000),
+    content: z.string(),
+  })).min(1).max(IMPORT_BATCH_FILES),
+  on_duplicate: z.enum(['return', 'create']).default('return'),
+})
 // Kioku export files keep their id, version, status and timestamps. A note whose id exists is unchanged when its content is equal and skipped as a duplicate otherwise; import never rewrites a note.
 export interface ImportResult {
   created: number

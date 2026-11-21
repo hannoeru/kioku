@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { extraSchema } from '../markdown/note'
 import { editOpSchema } from './edit-ops'
 import { notePathSchema, noteStatusSchema, noteTypeSchema, sourceSchema, tagsSchema, titleSchema, topicKeySchema } from './model'
 
@@ -68,6 +69,7 @@ export const writeInputSchema = z.strictObject({
   source: sourceSchema.default({}),
   pinned: z.boolean().default(false),
   similar: similarNotesSchema.default([]),
+  extra_frontmatter: extraSchema.default({}),
 }).refine(input => !(input.supersedes && input.supersede_topic), 'use supersedes or supersede_topic, not both').refine(input => !input.supersede_topic || input.topic_key, 'supersede_topic needs a topic_key')
 
 export const editInputSchema = z.strictObject({

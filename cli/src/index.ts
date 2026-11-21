@@ -3,6 +3,7 @@ import type { Session } from './session.ts'
 import process from 'node:process'
 import { defineCommand, runMain } from 'citty'
 import { exportVault } from './export.ts'
+import { importNotes } from './import.ts'
 import { init } from './init.ts'
 import { createSession } from './session.ts'
 import { closeTerminal, terminalDeps } from './terminal.ts'
@@ -62,7 +63,37 @@ const exportCommand = defineCommand({
   },
 })
 
+const importCommand = defineCommand({
+  meta: { name: 'import', description: 'Import a folder or zip of Markdown notes (Kioku export, basic-memory or Obsidian). Reads the token from KIOKU_TOKEN.' },
+  args: {
+    'source': { type: 'positional', required: true, description: 'Folder or zip file to import.' },
+    'origin': { type: 'string', description: 'Public origin of Kioku, for example https://kioku.example.com. Not needed with --dry-run.' },
+    'vault': { type: 'string', description: 'Vault to import into (default: the first vault of the token).' },
+    'on-duplicate': {
+      type: 'enum',
+      options: ['return', 'create'],
+      default: 'return',
+      description: '"return": skip a note when a similar note exists. "create": import it anyway.',
+    },
+    'dry-run': { type: 'boolean', description: 'Read the files and show what would be sent, and send nothing.' },
+  },
+  async run({ args }) {
+    const session = createSession(terminalDeps(false), args['dry-run'] === true)
+    await guarded(session, () => importNotes(session, {
+      origin: args.origin,
+      token: process.env.KIOKU_TOKEN,
+      source: args.source,
+      vault: args.vault,
+      onDuplicate: args['on-duplicate'] === 'create'
+        ? 'create'
+        : 'return',
+      dryRun: args['dry-run'] === true,
+      cwd: process.env.INIT_CWD ?? process.cwd(),
+    }))
+  },
+})
+
 await runMain(defineCommand({
-  meta: { name: 'kioku', description: 'Set up, deploy and export a self-hosted Kioku memory server.' },
-  subCommands: { init: initCommand, export: exportCommand },
+  meta: { name: 'kioku', description: 'Set up, deploy, export and import a self-hosted Kioku memory server.' },
+  subCommands: { init: initCommand, export: exportCommand, import: importCommand },
 }))
