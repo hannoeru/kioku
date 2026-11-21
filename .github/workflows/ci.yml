@@ -28,3 +28,5 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+        env:
+          KIOKU_PUBLIC_ORIGIN: https://kioku.example.com

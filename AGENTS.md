@@ -23,7 +23,7 @@ Run from the repository root:
 In `worker/`:
 
 - `pnpm dev`: `cf dev`, which starts the Vite dev server with `@cloudflare/vite-plugin` on http://localhost:8788.
-- `pnpm build`: `cf build`, which writes the Build Output to `.cloudflare/output/v1/`.
+- `pnpm build`: `cf build`, which writes the Build Output to `.cloudflare/output/v1/`. It is a production build, so it needs `KIOKU_PUBLIC_ORIGIN` (an `https` origin). Any valid origin works for a local check, for example `KIOKU_PUBLIC_ORIGIN=https://kioku.example.com pnpm build`.
 - `pnpm cf-typegen`: `cf workers types`. Run it after you change `cloudflare.config.ts` so that your editor sees the new `Env`. Git ignores the generated file.
 
 The Worker uses the `cf` CLI and `worker/cloudflare.config.ts`. Do not add a Wrangler configuration file. To find a `cf` command, use `cf cli search "<task>"` and `--help`.

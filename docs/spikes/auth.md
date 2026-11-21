@@ -98,11 +98,11 @@ The issuer is the origin of the request (`OAuthProvider` derives it). Use only t
 
 The owner does these steps. The other M0 spikes cover the remaining bindings in `worker/cloudflare.config.ts`. [README.md](../../README.md), "Deploy", has the current commands. The client menu names below can change; I did not check them against the live apps.
 
-1. Choose the public origin, for example `https://kioku.<your-domain>`. Set `productionOrigin` in `worker/cloudflare.config.ts` to it. Local dev keeps `http://localhost:8788`.
+1. Choose the public origin, for example `https://kioku.<your-domain>`. Export it as `KIOKU_PUBLIC_ORIGIN` before you build or deploy. Local dev keeps `http://localhost:8788`.
 2. Create the `OAUTH_KV` namespace (`pnpm exec cf kv namespaces create --title kioku-oauth`) and put its `id` in the binding: `bindings.kv({ id: '<id>' })`.
 3. Create a second GitHub App as in local development, with the callback URL `https://<your-host>/oauth/github/callback`.
 4. Put the secrets `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `COOKIE_SECRET` and `ALLOWED_GITHUB_IDS` in `worker/.env.secrets`.
-5. Deploy: `pnpm run deploy --secrets-file .env.secrets` in `worker/`. Then check `https://<your-host>/.well-known/oauth-authorization-server`.
+5. Deploy: `KIOKU_PUBLIC_ORIGIN=https://<your-host> pnpm run deploy --secrets-file .env.secrets` in `worker/`. Then check `https://<your-host>/.well-known/oauth-authorization-server`.
 6. claude.ai: Settings, Connectors, Add custom connector. URL `https://<your-host>/mcp`. Then ask Claude to call `whoami`.
 7. ChatGPT: Settings, Apps and Connectors, Advanced, turn on Developer mode. Create a connector with URL `https://<your-host>/mcp` and OAuth authentication. Then call `whoami`.
 8. Grok: add a custom connector with URL `https://<your-host>/mcp` (see https://docs.x.ai/grok/connectors). Then call `whoami`.

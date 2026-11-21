@@ -17,11 +17,28 @@ const kioku = defineWorker({
 })
 
 const devOrigin = 'http://localhost:8788'
-const productionOrigin = 'http://localhost:8788'
+
+// eslint-disable-next-line node/prefer-global/process -- the worker has no @types/node, but Node evaluates this file
+const { env: processEnv } = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process
+
+function isLoopback(hostname: string): boolean {
+  return hostname === 'localhost' || hostname === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(hostname)
+}
+
+function productionOrigin(): string {
+  const value = processEnv.KIOKU_PUBLIC_ORIGIN
+  if (!value)
+    throw new Error('KIOKU_PUBLIC_ORIGIN is not set. Set it to the public origin of Kioku, for example KIOKU_PUBLIC_ORIGIN=https://kioku.example.com, before cf build or cf deploy.')
+  const url = URL.parse(value)
+  const secure = url?.protocol === 'https:' || (url?.protocol === 'http:' && isLoopback(url.hostname))
+  if (!url || !secure || url.pathname !== '/' || url.search || url.hash || url.username || url.password)
+    throw new Error(`KIOKU_PUBLIC_ORIGIN must be an https origin with no path, for example https://kioku.example.com (http is allowed only for localhost). Got ${JSON.stringify(value)}.`)
+  return url.origin
+}
 
 export default defineConfig(({ mode }) => {
   const publicOrigin = mode === 'production'
-    ? productionOrigin
+    ? productionOrigin()
     : devOrigin
   return {
     worker: {

@@ -91,7 +91,7 @@ Kioku uses the [`cf` CLI](https://developers.cloudflare.com/cf/) and `worker/clo
 
    Put the KV namespace `id` into the `OAUTH_KV` binding: `bindings.kv({ id: '<id>' })`. The Vectorize index is for M2, but the binding needs it now. Create the metadata indexes before any vector is inserted.
 
-2. Set `productionOrigin` in `cloudflare.config.ts` to your public origin, for example `https://kioku.example.com`. `cf build` and `cf deploy` use the `production` mode and this origin. `pnpm dev` uses the `development` mode and `http://localhost:8788`.
+2. Choose your public origin, for example `https://kioku.example.com`. `cf build` and `cf deploy` use the `production` mode, which reads the origin from the `KIOKU_PUBLIC_ORIGIN` environment variable. The value must be an `https` origin with no path. They stop with an error when the variable is missing or invalid, so a build never ships `localhost`. Set the variable in your shell, because `cf` does not read it from `.env` files. `pnpm dev` and the tests use `http://localhost:8788` and do not need it.
 
 3. Create a second GitHub App with the callback URL `https://<your-host>/oauth/github/callback`.
 
@@ -100,10 +100,10 @@ Kioku uses the [`cf` CLI](https://developers.cloudflare.com/cf/) and `worker/clo
 5. Deploy with the secrets, then check `https://<your-host>/api/health`:
 
    ```sh
-   pnpm run deploy --secrets-file .env.secrets
+   KIOKU_PUBLIC_ORIGIN=https://kioku.example.com pnpm run deploy --secrets-file .env.secrets
    ```
 
-   Later deploys keep the secrets, so `pnpm run deploy` is enough. Delete `.env.secrets` when you no longer need it. To change one secret, run `pnpm exec cf workers secrets update <NAME> --worker kioku --type secret_text --text '<value>'`.
+   Later deploys keep the secrets, so `KIOKU_PUBLIC_ORIGIN=<origin> pnpm run deploy` is enough. Delete `.env.secrets` when you no longer need it. To change one secret, run `pnpm exec cf workers secrets update <NAME> --worker kioku --type secret_text --text '<value>'`.
 
 Use only the `PUBLIC_ORIGIN` host. The `workers.dev` URL gets a different OAuth issuer, and `/mcp` refuses it.
 
