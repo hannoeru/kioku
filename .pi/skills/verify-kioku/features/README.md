@@ -1,6 +1,6 @@
 # Kioku verification map
 
-This directory is the maintained source for verifying Kioku as its users see it: MCP clients, agents with a personal access token (PAT), and the owner on the sign-in pages. Read this index first, then use the matching feature file as the recipe.
+This directory is the maintained source for verifying Kioku as its users see it: MCP clients, agents with a personal access token (PAT), and the owner on the sign-in pages and in the dashboard. Read this index first, then use the matching feature file as the recipe.
 
 ## Baseline preconditions
 
@@ -19,6 +19,7 @@ This directory is the maintained source for verifying Kioku as its users see it:
 
 - MCP proof is the evidence file of the call, plus a second read-only call that shows the stored state.
 - Mirror proof is the `mirror` evidence file with the expected `version:` frontmatter.
+- Dashboard proof is a screenshot of the browser state after the action, plus the `mcp`, `context` or `mirror` evidence that shows the stored state.
 - Report an entry point that this harness cannot reach (GitHub sign-in, `/tokens`, hosted clients) as unverified. Give the reason. Never count it as verified through a different path.
 
 ## Features
@@ -29,4 +30,5 @@ This directory is the maintained source for verifying Kioku as its users see it:
 - [Markdown mirror](./mirror.md): the Queue writes, updates and removes the R2 Markdown copy.
 - [Context endpoint and the Claude Code hook](./context-hook.md): `GET /api/context` with a PAT, its refusals, and the hook script from `docs/tokens.md`.
 - [Export](./export.md): `GET /api/export` with a PAT, the zip in the mirror format with a manifest, checked with the system `unzip`, and its refusals.
+- [Dashboard](./dashboard.md): the owner in a browser with a signed session: browse, search, read with links, edit with a conflict, history with diffs and restore, archive, delete, tokens, connected apps, audit, drift and export.
 - [Abuse limits](./abuse-limits.md): the burst limit per address, the daily caps on registrations and sign-in starts, and the paths that are never limited.
