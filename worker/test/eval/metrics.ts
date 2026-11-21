@@ -17,7 +17,7 @@ export interface Score {
 export interface NegativeScore {
   queries: number
   empty: number
-  meanResults: number
+  meanTop5: number
 }
 
 export interface ModeReport {
@@ -68,7 +68,7 @@ export function modeReport(runs: QueryRun[]): ModeReport {
     negative: {
       queries: negative.length,
       empty: negative.filter(run => run.ranked.length === 0).length,
-      meanResults: mean(negative.map(run => run.ranked.length)),
+      meanTop5: mean(negative.map(run => Math.min(run.ranked.length, RECALL_DEPTH))),
     },
   }
 }
@@ -143,14 +143,14 @@ export function negativeTable(reports: Record<string, ModeReport>): string {
     [
       'Mode',
       'Negative queries',
-      'Empty results',
-      'Mean results',
+      'No result',
+      'Mean false hits in the top 5',
     ],
     Object.entries(reports).map(([mode, report]) => [
       mode,
       String(report.negative.queries),
       String(report.negative.empty),
-      report.negative.meanResults.toFixed(1),
+      report.negative.meanTop5.toFixed(1),
     ]),
   )
 }

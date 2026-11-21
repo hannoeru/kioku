@@ -50,7 +50,7 @@ describe('ranking metrics', () => {
     expect(report.overall).toEqual({ queries: 2, recallAt5: 1, mrr: 0.75 })
     expect(report.byKind.paraphrase).toEqual({ queries: 1, recallAt5: 1, mrr: 0.5 })
     expect(report.byKind.negative).toBeUndefined()
-    expect(report.negative).toEqual({ queries: 2, empty: 1, meanResults: 1 })
+    expect(report.negative).toEqual({ queries: 2, empty: 1, meanTop5: 1 })
   })
 
   it('computes precision and recall of duplicate flags at each threshold', () => {
