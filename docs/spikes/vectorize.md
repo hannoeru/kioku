@@ -39,7 +39,7 @@ The probe is in `scripts/vectorize-probe/`. It has not run against Cloudflare ye
    pnpm probe:vectorize cleanup kioku-probe-<…> --run
    ```
 
-   `pnpm exec wrangler vectorize list` (in `worker/`) shows any leftover probe indexes.
+   `pnpm exec cf vectorize list` (in `worker/`) shows any leftover probe indexes.
 
 To run the probe again, run step 3 again. Each run makes a new index name and deletes only that index.
 

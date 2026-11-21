@@ -75,42 +75,39 @@ One Worker does all the work. `@cloudflare/workers-oauth-provider` wraps it. `/m
 
 Run these commands in `worker/`.
 
-1. Create the resources that `wrangler.jsonc` names:
+Kioku uses the [`cf` CLI](https://developers.cloudflare.com/cf/) and `worker/cloudflare.config.ts`. Sign in once with `pnpm exec cf auth login`.
+
+1. Create the resources that `cloudflare.config.ts` names:
 
    ```sh
-   pnpm exec wrangler kv namespace create OAUTH_KV
-   pnpm exec wrangler r2 bucket create kioku-mirror
-   pnpm exec wrangler queues create kioku-index
-   pnpm exec wrangler vectorize create kioku-notes --dimensions=1024 --metric=cosine
-   pnpm exec wrangler vectorize create-metadata-index kioku-notes --propertyName=type --type=string
-   pnpm exec wrangler vectorize create-metadata-index kioku-notes --propertyName=status --type=string
-   pnpm exec wrangler vectorize create-metadata-index kioku-notes --propertyName=path_prefix --type=string
+   pnpm exec cf kv namespaces create --title kioku-oauth
+   pnpm exec cf r2 buckets create --name kioku-mirror
+   pnpm exec cf queues create --queue-name kioku-index
+   pnpm exec cf vectorize create --name kioku-notes --index-config-dimensions 1024 --index-config-metric cosine
+   pnpm exec cf vectorize metadata-index create kioku-notes --property-name type --index-type string
+   pnpm exec cf vectorize metadata-index create kioku-notes --property-name status --index-type string
+   pnpm exec cf vectorize metadata-index create kioku-notes --property-name path_prefix --index-type string
    ```
 
-   Put the KV namespace `id` into the `OAUTH_KV` binding. The Vectorize index is for M2, but the binding needs it now. Create the metadata indexes before any vector is inserted.
+   Put the KV namespace `id` into the `OAUTH_KV` binding: `bindings.kv({ id: '<id>' })`. The Vectorize index is for M2, but the binding needs it now. Create the metadata indexes before any vector is inserted.
 
-2. Set `vars.PUBLIC_ORIGIN` in `wrangler.jsonc` to your public origin, for example `https://kioku.example.com`. Then add `PUBLIC_ORIGIN=http://localhost:8788` to `.dev.vars` so local development keeps working, and run `pnpm cf-typegen`.
+2. Set `productionOrigin` in `cloudflare.config.ts` to your public origin, for example `https://kioku.example.com`. `cf build` and `cf deploy` use the `production` mode and this origin. `pnpm dev` uses the `development` mode and `http://localhost:8788`.
 
 3. Create a second GitHub App with the callback URL `https://<your-host>/oauth/github/callback`.
 
-4. Set the secrets:
+4. Put the production secrets in `worker/.env.secrets` in `.env` format, with the same names as `.dev.vars`. Git ignores the file.
+
+5. Deploy with the secrets, then check `https://<your-host>/api/health`:
 
    ```sh
-   pnpm exec wrangler secret put GITHUB_CLIENT_ID
-   pnpm exec wrangler secret put GITHUB_CLIENT_SECRET
-   pnpm exec wrangler secret put COOKIE_SECRET
-   pnpm exec wrangler secret put ALLOWED_GITHUB_IDS
+   pnpm run deploy --secrets-file .env.secrets
    ```
 
-5. Deploy, then check `https://<your-host>/api/health`:
-
-   ```sh
-   pnpm run deploy
-   ```
+   Later deploys keep the secrets, so `pnpm run deploy` is enough. Delete `.env.secrets` when you no longer need it. To change one secret, run `pnpm exec cf workers secrets update <NAME> --worker kioku --type secret_text --text '<value>'`.
 
 Use only the `PUBLIC_ORIGIN` host. The `workers.dev` URL gets a different OAuth issuer, and `/mcp` refuses it.
 
-The `BURST_LIMITER` rate-limit binding uses `namespace_id` `1001`. Two bindings with the same `namespace_id` in one account share their counters, so change the value if another Worker in your account uses `1001`.
+The `BURST_LIMITER` rate-limit binding uses the namespace `1001`. Two bindings with the same namespace in one account share their counters, so change the value if another Worker in your account uses `1001`.
 
 ## Abuse limits
 
