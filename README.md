@@ -33,7 +33,7 @@ One Worker does all the work. `@cloudflare/workers-oauth-provider` wraps it. `/m
 
 - A Cloudflare account. The Workers Paid plan is recommended, because OAuth and Markdown parsing can go past the 10 ms CPU limit of the Free plan.
 - Node 26 and pnpm. The repository pins Node in `mise.toml`.
-- Two GitHub Apps with no permissions: one for local development and one for production.
+- One GitHub App with no permissions. It holds the callback URLs for local development and for production.
 
 ## Run locally
 
@@ -45,7 +45,7 @@ One Worker does all the work. `@cloudflare/workers-oauth-provider` wraps it. `/m
    ```
 
 2. Create a GitHub App (GitHub, Settings, Developer settings, GitHub Apps, New GitHub App):
-   - Callback URL: `http://localhost:8788/oauth/github/callback`
+   - Callback URL: `http://localhost:8788/oauth/github/callback`. Add the production callback to the same app when you deploy.
    - Webhook: off
    - Permissions: none
 
@@ -73,41 +73,70 @@ One Worker does all the work. `@cloudflare/workers-oauth-provider` wraps it. `/m
 
 ## Deploy
 
-Run these commands in `worker/`.
+Kioku uses the [`cf` CLI](https://developers.cloudflare.com/cf/) and `worker/cloudflare.config.ts`. Run the commands in `worker/`. Sign in once with `pnpm exec cf auth login`.
 
-Kioku uses the [`cf` CLI](https://developers.cloudflare.com/cf/) and `worker/cloudflare.config.ts`. Sign in once with `pnpm exec cf auth login`.
+1. **Choose the public origin.** Use your `workers.dev` URL (`https://kioku.<subdomain>.workers.dev`) or a custom domain, for example `https://kioku.example.com`. `cf build` and `cf deploy` read it from the `KIOKU_PUBLIC_ORIGIN` environment variable. They stop with an error when it is missing or is not an `https` origin with no path, so a build never ships `localhost`. `cf` does not read this variable from `.env` files, so set it in your shell. `pnpm dev` and the tests use `http://localhost:8788` and do not need it.
 
-1. Create the resources that `cloudflare.config.ts` names:
+2. **Create the Vectorize index and its metadata indexes.** M2 uses the index, but the binding needs it now. The metadata indexes must exist before the first vector is inserted:
 
    ```sh
-   pnpm exec cf kv namespaces create --title kioku-oauth
-   pnpm exec cf r2 buckets create --name kioku-mirror
-   pnpm exec cf queues create --queue-name kioku-index
    pnpm exec cf vectorize create --name kioku-notes --index-config-dimensions 1024 --index-config-metric cosine
    pnpm exec cf vectorize metadata-index create kioku-notes --property-name type --index-type string
    pnpm exec cf vectorize metadata-index create kioku-notes --property-name status --index-type string
    pnpm exec cf vectorize metadata-index create kioku-notes --property-name path_prefix --index-type string
    ```
 
-   Put the KV namespace `id` into the `OAUTH_KV` binding: `bindings.kv({ id: '<id>' })`. The Vectorize index is for M2, but the binding needs it now. Create the metadata indexes before any vector is inserted.
+   Metadata indexes are created in the background. Run `pnpm exec cf vectorize metadata-index list --index-name kioku-notes` until it lists all three.
 
-2. Choose your public origin, for example `https://kioku.example.com`. `cf build` and `cf deploy` use the `production` mode, which reads the origin from the `KIOKU_PUBLIC_ORIGIN` environment variable. The value must be an `https` origin with no path. They stop with an error when the variable is missing or invalid, so a build never ships `localhost`. Set the variable in your shell, because `cf` does not read it from `.env` files. `pnpm dev` and the tests use `http://localhost:8788` and do not need it.
+   You do not create the KV namespace, the R2 bucket `kioku-mirror` or the Queue `kioku-index`. `cf deploy` creates them on the first deploy, and later deploys reuse them.
 
-3. Create a second GitHub App with the callback URL `https://<your-host>/oauth/github/callback`.
+3. **Create one GitHub App** at GitHub, Settings, Developer settings, GitHub Apps, New GitHub App:
+   - Callback URLs: `<origin>/oauth/github/callback` and `http://localhost:8788/oauth/github/callback`. One app can hold both, so local development and production share it.
+   - Webhook: off. Permissions: none. Installable: only on this account.
+   - Copy the Client ID and generate a client secret. You do not need the private key.
 
-4. Put the production secrets in `worker/.env.secrets` in `.env` format, with the same names as `.dev.vars`. Git ignores the file.
-
-5. Deploy with the secrets, then check `https://<your-host>/api/health`:
+4. **Write the secrets** to a file outside the repository, in `.env` format:
 
    ```sh
-   KIOKU_PUBLIC_ORIGIN=https://kioku.example.com pnpm run deploy --secrets-file .env.secrets
+   GITHUB_CLIENT_ID=<client id>
+   GITHUB_CLIENT_SECRET=<client secret>
+   COOKIE_SECRET=<32 or more random characters, for example from openssl rand -base64 48>
+   ALLOWED_GITHUB_IDS=<your numeric GitHub user ID, from gh api user --jq .id>
    ```
 
-   Later deploys keep the secrets, so `KIOKU_PUBLIC_ORIGIN=<origin> pnpm run deploy` is enough. Delete `.env.secrets` when you no longer need it. To change one secret, run `pnpm exec cf workers secrets update <NAME> --worker kioku --type secret_text --text '<value>'`.
+5. **Deploy**, then delete the secrets file:
 
-Use only the `PUBLIC_ORIGIN` host. The `workers.dev` URL gets a different OAuth issuer, and `/mcp` refuses it.
+   ```sh
+   KIOKU_PUBLIC_ORIGIN=https://kioku.example.com pnpm run deploy --secrets-file /path/to/secrets.env
+   ```
+
+   Later deploys keep the secrets. To change one secret, run `pnpm exec cf workers secrets update <NAME> --worker kioku --type secret_text --text '<value>'`.
+
+6. **Check the deploy.** `<origin>/api/health` must return `"ok": true` with `"trigram": true`, which proves that the production SQLite has the trigram tokenizer. `POST <origin>/mcp` without a token must return `401`.
+
+If you add a custom domain, use only the host in `KIOKU_PUBLIC_ORIGIN`. Any other host, including the `workers.dev` URL, gets a different OAuth issuer, and `/mcp` refuses it.
 
 The `BURST_LIMITER` rate-limit binding uses the namespace `1001`. Two bindings with the same namespace in one account share their counters, so change the value if another Worker in your account uses `1001`.
+
+### Deploy on every push (Workers Builds)
+
+After the first deploy, you can connect the repository so that each push to `main` builds and deploys the Worker. In the Cloudflare dashboard, open Workers, `kioku`, Settings, Builds, and connect your GitHub repository with these settings:
+
+| Setting | Value |
+| --- | --- |
+| Branch | `main` |
+| Root directory | `/` |
+| Build command | `pnpm --filter @kioku/worker exec cf build` |
+| Deploy command | `pnpm --filter @kioku/worker exec cf deploy` |
+| Build variables | `KIOKU_PUBLIC_ORIGIN=<origin>`, `NODE_VERSION=26` |
+| Previews | Off |
+
+- The build image reads pnpm's version from `packageManager` in `package.json`, so you do not set it.
+- Keep previews off. A preview runs on another host, and OAuth refuses it.
+- The build token needs Workers Scripts, Workers KV Storage, Workers R2 Storage, Queues, Vectorize and Workers AI write access, plus Account Settings read.
+- Secrets stay on the Worker. Builds do not need them.
+
+The same setup works from the terminal with `cf builds tokens create` and `cf builds workers create --body '<json>'`. Run `cf schema builds workers create` for the request shape. In the request, each build variable is an object, `{"value": "...", "is_secret": false}`.
 
 ## Abuse limits
 
@@ -127,6 +156,7 @@ Some OAuth endpoints write to KV before anyone signs in. The Workers Free plan a
 
 - **claude.ai:** Settings, Connectors, Add custom connector, with the URL `https://<your-host>/mcp`.
 - **ChatGPT:** turn on Developer mode, then create a connector with the same URL and OAuth.
+- **Pi:** add `{"url": "<origin>/mcp", "oauth": {"clientRegistration": "cimd", "scope": "memory:read memory:write"}}` as `kioku` under `mcpServers` in `~/.pi/agent/mcp.json`, then run `pi mcp login kioku`. Without `scope`, Pi asks only for `memory:read`.
 - **Claude Code and scripts:** create a personal access token at `https://<your-host>/tokens`, then follow [docs/tokens.md](docs/tokens.md).
 
 Ask the agent to call `whoami` to check the connection.

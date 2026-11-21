@@ -38,9 +38,9 @@ Still open: the owner must connect claude.ai, ChatGPT and Grok to a deployed Wor
 3. The client opens `/authorize`. `parseAuthRequest()` resolves the client and matches the redirect URI exactly. A bad redirect URI shows a local `400` page and never redirects.
 4. Kioku keeps only the requested scopes it knows (`memory:read`, `memory:write`, `memory:admin`). If none remain, it asks for `memory:read`.
 5. If a valid `__Host-kioku_session` cookie exists and `isConsentRemembered()` is true for this client, redirect URI, resource, user and scopes, Kioku issues the grant at once.
-6. Otherwise Kioku shows the consent page (`describeConsent()`, `beginConsent()`). The page shows the client name, the CIMD client domain or "Not verified" for DCR, the client ID, the redirect host, a warning for a loopback host, the signed-in login, the scopes as checkboxes and the vault `personal`. Hono's `html` template escapes every value.
-7. Deny calls `denyConsent()` and redirects to the client with `error=access_denied`, `state` and `iss`.
-8. Allow calls `approveConsent()` with the ticked scopes. With a session, it also remembers the approval and issues the grant. Without a session, it calls `beginUpstream()` with a PKCE verifier in `data` and redirects to GitHub with `state`, `code_challenge` and `code_challenge_method=S256`.
+2. Otherwise Kioku shows the consent page (`describeConsent()`, `beginConsent()`). The page shows the client name, the CIMD client domain or "Not verified" for DCR, the client ID, the redirect host, a warning for a loopback host, the signed-in login, the scopes as checkboxes and the vault `personal`. Hono's `html` template escapes every value.
+3. Deny calls `denyConsent()` and redirects to the client with `error=access_denied`, `state` and `iss`.
+4. Allow calls `approveConsent()` with the ticked scopes. With a session, it also remembers the approval and issues the grant. Without a session, it calls `beginUpstream()` with a PKCE verifier in `data` and redirects to GitHub with `state`, `code_challenge` and `code_challenge_method=S256`.
 9. The callback calls `finishUpstream()`, which checks the `state` binding cookie and uses the state once. Kioku exchanges the code at GitHub with the verifier, calls `GET https://api.github.com/user` with a `User-Agent`, and checks the numeric `id` against `ALLOWED_GITHUB_IDS`. The GitHub token is then dropped.
 10. A user not on the allowlist goes back to the client with `error=access_denied`. Kioku sets no session and stores no grant.
 11. An allowed user gets a session cookie, and `completeAuthorization()` issues the grant with props `{ githubId, login, scopes, vaults: ['personal'] }`.
@@ -98,14 +98,10 @@ The issuer is the origin of the request (`OAuthProvider` derives it). Use only t
 
 The owner does these steps. The other M0 spikes cover the remaining bindings in `worker/cloudflare.config.ts`. [README.md](../../README.md), "Deploy", has the current commands. The client menu names below can change; I did not check them against the live apps.
 
-1. Choose the public origin, for example `https://kioku.<your-domain>`. Export it as `KIOKU_PUBLIC_ORIGIN` before you build or deploy. Local dev keeps `http://localhost:8788`.
-2. Create the `OAUTH_KV` namespace (`pnpm exec cf kv namespaces create --title kioku-oauth`) and put its `id` in the binding: `bindings.kv({ id: '<id>' })`.
-3. Create a second GitHub App as in local development, with the callback URL `https://<your-host>/oauth/github/callback`.
-4. Put the secrets `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `COOKIE_SECRET` and `ALLOWED_GITHUB_IDS` in `worker/.env.secrets`.
-5. Deploy: `KIOKU_PUBLIC_ORIGIN=https://<your-host> pnpm run deploy --secrets-file .env.secrets` in `worker/`. Then check `https://<your-host>/.well-known/oauth-authorization-server`.
-6. claude.ai: Settings, Connectors, Add custom connector. URL `https://<your-host>/mcp`. Then ask Claude to call `whoami`.
-7. ChatGPT: Settings, Apps and Connectors, Advanced, turn on Developer mode. Create a connector with URL `https://<your-host>/mcp` and OAuth authentication. Then call `whoami`.
-8. Grok: add a custom connector with URL `https://<your-host>/mcp` (see https://docs.x.ai/grok/connectors). Then call `whoami`.
+1. Deploy as [README.md](../../README.md), "Deploy", describes. One GitHub App holds both the local and the production callback URL.
+2. claude.ai: Settings, Connectors, Add custom connector. URL `https://<your-host>/mcp`. Then ask Claude to call `whoami`.
+3. ChatGPT: Settings, Apps and Connectors, Advanced, turn on Developer mode. Create a connector with URL `https://<your-host>/mcp` and OAuth authentication. Then call `whoami`.
+4. Grok: add a custom connector with URL `https://<your-host>/mcp` (see https://docs.x.ai/grok/connectors). Then call `whoami`.
 
 ## What to record for each client
 
