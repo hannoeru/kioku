@@ -4,9 +4,7 @@ import type { VaultDurableObject } from '../src/vault'
 import type { IndexJob } from '../src/vault/model'
 import { createExecutionContext, createMessageBatch, createScheduledController, getQueueResult, runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { Hono } from 'hono'
 import { describe, expect, it } from 'vitest'
-import { driftRoutes } from '../src/api/v1/drift'
 import worker from '../src/index'
 import { mirrorKey } from '../src/indexer/mirror'
 import { parseNoteFile, renderNote } from '../src/markdown/note'
@@ -14,7 +12,8 @@ import { neverChecked, snapshotTables } from '../src/ops/model'
 import { reconcileVault } from '../src/ops/reconcile'
 import { PART_BYTES, snapshotKey, uploadStream } from '../src/ops/snapshot'
 import { vectorId } from '../src/semantic/vectors'
-import { testEnv } from './fixtures/mcp'
+import { call, origin, testEnv } from './fixtures/mcp'
+import { api, dashboard } from './fixtures/session'
 import { actor, created, holdJobs, note, openVault, testVaultName } from './fixtures/vault'
 import { readZip } from './fixtures/zip'
 
@@ -230,18 +229,11 @@ describe('reconcile', () => {
 })
 
 describe('drift route', () => {
-  const requireSession = driftRoutes(async (c, next) => c.req.header('Cookie') === 'session=ok'
-    ? next()
-    : c.json({ error: 'unauthorized', message: 'sign in' }, 401))
-  const app = new Hono<{ Bindings: Env }>().route('/api/v1', requireSession)
-  const get = (path: string, cookie = 'session=ok') => app.request(path, {
-    headers: { Cookie: cookie },
-  }, env)
-
-  it('returns the latest DriftReport of a configured vault behind the session check', async () => {
+  it('returns the latest DriftReport of the vault to a signed-in dashboard, with no-store', async () => {
+    await reconcileVault(env, 'personal')
     const stored = await openVault('personal').drift()
 
-    const response = await get('/api/v1/vaults/personal/drift')
+    const response = await api(await dashboard(), '/vaults/personal/drift')
 
     expect(response.status).toBe(200)
     expect(response.headers.get('Cache-Control')).toBe('no-store')
@@ -250,10 +242,12 @@ describe('drift route', () => {
     expect(Object.keys(body).sort()).toEqual(Object.keys(neverChecked).sort())
   })
 
-  it('refuses a request without a session and answers not_found for a vault that is not configured', async () => {
-    expect((await get('/api/v1/vaults/personal/drift', '')).status).toBe(401)
-    const missing = await get('/api/v1/vaults/work/drift')
-    expect(missing.status).toBe(404)
-    expect(await missing.json()).toEqual({ error: 'not_found', message: 'vault work does not exist' })
+  it('refuses a request without a session and a vault that is not configured', async () => {
+    const anonymous = await call(`${origin}/api/v1/vaults/personal/drift`)
+    expect(anonymous.status).toBe(401)
+    expect(await anonymous.json()).toMatchObject({ error: 'unauthorized' })
+    const other = await api(await dashboard(), '/vaults/work/drift')
+    expect(other.status).toBe(403)
+    expect(await other.json()).toMatchObject({ error: 'forbidden' })
   })
 })

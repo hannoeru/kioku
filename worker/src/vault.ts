@@ -2,7 +2,7 @@ import type { AuditEntry, DriftReport, NoteVersionResponse, VersionSummary } fro
 import type { DerivedInput } from './indexer/consumer'
 import type { ChunksInput, IndexedNote } from './indexer/vectors'
 import type { MirrorNote, NoteStatus } from './markdown/note'
-import type { ReconcilePage, RepairInput, RowPage, SnapshotRecord, SnapshotTable } from './ops/model'
+import type { ReconcilePage, RepairInput, RowPage, SnapshotTable } from './ops/model'
 import type { ChunksResult } from './vault/chunks'
 import type { AuditInput, ContextInput, EditInput, ForgetInput, ListInput, ReadInput, RestoreInput, SearchInput, WriteInput } from './vault/inputs'
 import type { Actor, IndexJob, Note } from './vault/model'
@@ -15,7 +15,7 @@ import { z } from 'zod'
 import migrations from '../drizzle/migrations.js'
 import { hasVectors } from './indexer/vectors'
 import { renderNote } from './markdown/note'
-import { driftReportSchema, neverChecked, repairInputSchema, snapshotRecordSchema, snapshotTableSchema } from './ops/model'
+import { driftReportSchema, neverChecked, repairInputSchema, snapshotTableSchema } from './ops/model'
 import { rowPage } from './ops/rows'
 import { describeSecretFindings, scanForSecrets } from './secrets/scan'
 import { applyChunksInputSchema, chunkRows, replaceChunkRows } from './vault/chunks'
@@ -74,7 +74,7 @@ const EXPORT_PAGE_BYTES = 4 * 1024 * 1024
 const EXPORT_BATCH = 50
 const REINDEX_BATCH = 100
 const RECONCILE_BATCH = 200
-const LAST_SNAPSHOT_KEY = 'ops:last_snapshot'
+const LAST_SNAPSHOT_KEY = 'ops:last_snapshot_at'
 const DRIFT_KEY = 'ops:drift'
 const RESIDUAL_COPY_DAYS = 30
 const encoder = new TextEncoder()
@@ -435,7 +435,7 @@ export class VaultDurableObject extends DurableObject<Env> {
       fts: tables.has('notes_fts'),
       trigram: tables.has('notes_fts_tri'),
       migrations,
-      last_snapshot_at: this.lastSnapshot()?.at ?? null,
+      last_snapshot_at: this.ctx.storage.kv.get<string>(LAST_SNAPSHOT_KEY) ?? null,
     }
   }
 
@@ -443,12 +443,8 @@ export class VaultDurableObject extends DurableObject<Env> {
     return rowPage(this.ctx.storage.sql, parse(snapshotTableSchema, table), after)
   }
 
-  lastSnapshot(): SnapshotRecord | null {
-    return this.ctx.storage.kv.get<SnapshotRecord>(LAST_SNAPSHOT_KEY) ?? null
-  }
-
-  recordSnapshot(record: SnapshotRecord): void {
-    this.ctx.storage.kv.put(LAST_SNAPSHOT_KEY, parse(snapshotRecordSchema, record))
+  recordSnapshot(at: string): void {
+    this.ctx.storage.kv.put(LAST_SNAPSHOT_KEY, parse(z.iso.datetime(), at))
   }
 
   reconcilePage(after: string | null): ReconcilePage {

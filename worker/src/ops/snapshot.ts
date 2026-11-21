@@ -1,6 +1,6 @@
 import type { ZipEntry } from '../api/zip'
 import type { VaultDurableObject } from '../vault'
-import type { SnapshotRecord, SnapshotTable } from './model'
+import type { SnapshotTable } from './model'
 import { zipStream } from '../api/zip'
 import { vaultStub } from '../vault/stub'
 import { snapshotTables } from './model'
@@ -109,7 +109,7 @@ export async function uploadStream(bucket: R2Bucket, key: string, stream: Readab
   }
 }
 
-export async function writeSnapshot(env: Env, vault: string, day: Date): Promise<SnapshotRecord> {
+export async function writeSnapshot(env: Env, vault: string, day: Date): Promise<void> {
   const stub = vaultStub(env, vault)
   const { migrations } = await stub.health()
   const createdAt = new Date().toISOString()
@@ -127,15 +127,12 @@ export async function writeSnapshot(env: Env, vault: string, day: Date): Promise
       observations: 0,
     },
   }
-  const key = snapshotKey(vault, day)
-  const bytes = await uploadStream(env.MIRROR, key, zipStream(snapshotEntries(stub, manifest)), {
+  await uploadStream(env.MIRROR, snapshotKey(vault, day), zipStream(snapshotEntries(stub, manifest)), {
     httpMetadata: { contentType: 'application/zip' },
     customMetadata: {
       format: String(SNAPSHOT_FORMAT),
       created_at: createdAt,
     },
   })
-  const record = { at: createdAt, key, bytes }
-  await stub.recordSnapshot(record)
-  return record
+  await stub.recordSnapshot(createdAt)
 }

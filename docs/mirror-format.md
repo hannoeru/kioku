@@ -91,7 +91,7 @@ Differences from basic-memory:
 notes/<vault>/<path>.md     one object per note, the note file above
 ```
 
-Each object has this custom metadata: `id` (the note ID) and `version` (the note version as a decimal string). The content type is `text/markdown; charset=utf-8`. Nothing else is under `notes/`. Snapshots (not built yet) need their own top-level prefix, such as `snapshots/`, so that one lifecycle rule can expire them without touching the mirror.
+Each object has this custom metadata: `id` (the note ID) and `version` (the note version as a decimal string). The content type is `text/markdown; charset=utf-8`. Nothing else is under `notes/`. The nightly snapshots are under their own top-level prefix, `snapshots/`, so that one lifecycle rule can expire them without touching the mirror. See [operations.md](operations.md).
 
 ### Why the key is the path
 
@@ -121,13 +121,13 @@ There is no JSON manifest. Every concurrent consumer invocation would have to up
 
 The mirror keeps the full current state of each note. It does not keep:
 
-- **Older versions** (`note_versions`). The consumer loads only the current note. When a job for version 2 runs after the note is at version 3, version 2 never reaches R2. The design puts the version history in the nightly snapshot, which is not built yet.
-- **Audit rows and tombstones.** A vault rebuilt from the mirror alone does not block the re-import of deleted content. These also need the nightly snapshot.
+- **Older versions** (`note_versions`). The consumer loads only the current note. When a job for version 2 runs after the note is at version 3, version 2 never reaches R2. The nightly snapshot keeps the version history (`note_versions.jsonl`, see [operations.md](operations.md)).
+- **Audit rows and tombstones.** A vault rebuilt from the mirror alone does not block the re-import of deleted content. The nightly snapshot keeps them (`audit.jsonl`, `tombstones.jsonl`).
 - **`content_hash`.** The vault calculates it again from the title and body.
 - **Chunks and vectors.** These are derived data, and M2 makes them again from the bodies.
 - **Deleted notes.** A delete job removes their objects. This is intentional for forget.
 
 ### Known gaps
 
-- Between the `head` and the `delete` of a rename, another note can take the old path and write its mirror there. The delete then removes that note's mirror. This needs a rename and a new note on the same path within milliseconds. The next change to the other note writes its mirror again. The design's reconcile cron (not built yet) is the general repair.
-- A rename job that is lost leaves the old object in place until the note is deleted or a reconcile pass removes it. The rebuild keeps the higher version (step 3).
+- Between the `head` and the `delete` of a rename, another note can take the old path and write its mirror there. The delete then removes that note's mirror. This needs a rename and a new note on the same path within milliseconds. The next change to the other note writes its mirror again. The nightly reconcile job also finds the missing mirror and writes it again.
+- A rename job that is lost leaves the old object in place until the note is deleted or the nightly reconcile job deletes it as an orphan mirror. The rebuild keeps the higher version (step 3).

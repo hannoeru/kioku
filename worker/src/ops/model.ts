@@ -17,18 +17,6 @@ export interface RowPage {
   next: number | null
 }
 
-export interface SnapshotRecord {
-  at: string
-  key: string
-  bytes: number
-}
-
-export const snapshotRecordSchema = z.strictObject({
-  at: z.iso.datetime(),
-  key: z.string().startsWith('snapshots/'),
-  bytes: z.int().nonnegative(),
-})
-
 export interface ReconcileChunk {
   vector_id: string | null
   embedded_version: number | null
@@ -47,7 +35,7 @@ export interface ReconcilePage {
   next: string | null
 }
 
-const noteIds = z.array(z.ulid()).max(100_000)
+const noteIds = z.array(z.string().min(1).max(64)).max(100_000)
 
 export const repairInputSchema = z.strictObject({
   vectors: noteIds,
