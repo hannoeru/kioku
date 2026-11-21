@@ -7,6 +7,8 @@ export type { NoteStatus, NoteType } from '../markdown/note'
 
 export interface Actor {
   clientId: string
+  clientName: string
+  clientDomain?: string
   tokenId?: string
   githubId: number
 }
@@ -17,6 +19,8 @@ export const NOTE_BODY_MAX_BYTES = 64 * 1024
 
 export const actorSchema = z.strictObject({
   clientId: z.string().min(1).max(512),
+  clientName: z.string().min(1).max(512),
+  clientDomain: z.string().min(1).max(253).optional(),
   tokenId: z.string().min(1).max(128).optional(),
   githubId: z.int().positive(),
 })

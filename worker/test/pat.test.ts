@@ -463,8 +463,9 @@ describe('tokens page', () => {
 })
 
 describe('/mcp with a personal access token', () => {
-  it('runs whoami with the token scopes, vaults and ID', async () => {
+  it('runs whoami with the token scopes, vaults, ID and name', async () => {
     const token = await createPat(await signIn(), {
+      name: 'Claude Code hook token',
       scopes: ['memory:write'],
     })
     const [key] = await storedTokens()
@@ -474,6 +475,7 @@ describe('/mcp with a personal access token', () => {
       scopes: ['memory:write'],
       vaults: ['personal'],
       clientId: `pat:${key?.metadata?.id}`,
+      clientName: 'Claude Code hook token',
     })
   })
 

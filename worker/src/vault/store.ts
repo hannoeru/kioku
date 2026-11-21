@@ -207,6 +207,7 @@ export class VaultStore {
     this.db.insert(audit).values({
       at,
       actorClient: actor.clientId,
+      actorName: actor.clientName,
       tokenId: actor.tokenId ?? null,
       op,
       noteId,

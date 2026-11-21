@@ -14,6 +14,8 @@ const whoamiOutput = z.object({
   scopes: z.array(z.string()),
   vaults: z.array(z.string()),
   clientId: z.string(),
+  clientName: z.string(),
+  clientDomain: z.string().optional(),
 })
 
 export function createKiokuServer({ authInfo }: McpRequestContext): McpServer {
@@ -42,10 +44,15 @@ export function createKiokuServer({ authInfo }: McpRequestContext): McpServer {
         scopes: self.scopes,
         vaults: self.vaults,
         clientId: self.actor.clientId,
+        clientName: self.actor.clientName,
+        ...(self.actor.clientDomain !== undefined && { clientDomain: self.actor.clientDomain }),
       }
+      const client = output.clientDomain === undefined
+        ? JSON.stringify(output.clientName)
+        : `${JSON.stringify(output.clientName)} (verified domain ${output.clientDomain})`
       return {
         content: [
-          { type: 'text', text: `Signed in as ${output.login} (GitHub ID ${output.githubId}). Scopes: ${output.scopes.join(' ')}. Vaults: ${output.vaults.join(', ')}.` },
+          { type: 'text', text: `Signed in as ${output.login} (GitHub ID ${output.githubId}). Scopes: ${output.scopes.join(' ')}. Vaults: ${output.vaults.join(', ')}. Client: ${client}.` },
         ],
         structuredContent: output,
       }

@@ -29,7 +29,7 @@ Preconditions:
 - **Secret.** Build a fake classic GitHub token at run time: `ghp_` plus 36 random letters and digits. Do not paste a fixed token into files. Write it as a body. The result has `isError: true`, `status: "rejected"` and `rules: ["github-pat"]`, and the message shows only `ghp_…`.
 - **English search.** Run `$V mcp $RUN memory_search '{"query":"serialized writes"}'`. The first result is `$ID`, with a snippet line that contains `Serialized writes`. `mode_used` is `keyword`.
 - **Japanese search.** Run `$V mcp $RUN memory_search '{"query":"東京都"}'` and `'{"query":"東京"}'`. Both return `fact/東京オフィス`.
-- **Read with links.** Run `$V mcp $RUN memory_read "{\"ids\":[\"$ID\"],\"include_links\":true}"`. `notes[0].links.outgoing[0]` has `rel: "relates_to"` and a non-null `to_id` for 東京オフィス, after the Queue has processed the target. `notes[0].content.notice` marks the text as retrieved content.
+- **Read with links.** Run `$V mcp $RUN memory_read "{\"ids\":[\"$ID\"],\"include_links\":true}"`. `notes[0].links.outgoing[0]` has `rel: "relates_to"` and a non-null `to_id` for 東京オフィス, after the Queue has processed the target. `notes[0].content.notice` marks the text as retrieved content. `notes[0].source` and `notes[0].content.provenance.source` are `{"client":"pat:<uuid>","client_name":"verify"}`.
 - **Context.** Run `$V mcp $RUN memory_context '{"topic":"kioku"}'`. The result has `recent` items, each with `content.provenance`. `used_tokens` is at most `budget_tokens` plus the wrapper.
 
 ## Gotchas

@@ -1,6 +1,7 @@
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { assert, describe, expect, it } from 'vitest'
+import drizzleMigrations from '../drizzle/migrations.js'
 import { vaultStub } from '../src/vault/stub'
 import { actor, captureJobs, created, note, openVault, rejection, testVaultName } from './fixtures/vault'
 
@@ -42,7 +43,7 @@ describe('migrations', () => {
     const vault = openVault(name)
     const migrations = await runInDurableObject(vault, (_instance, state) =>
       state.storage.sql.exec<{ count: number }>('SELECT count(*) AS count FROM __drizzle_migrations').one().count)
-    expect(migrations).toBe(2)
+    expect(migrations).toBe(drizzleMigrations.journal.entries.length)
     expect((await vault.read(actor, {
       refs: [id],
     })).notes[0]?.title).toBe('Restart survivor')

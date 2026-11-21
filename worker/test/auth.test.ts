@@ -201,6 +201,45 @@ async function mcpCall(accessToken: string, method: string, params: unknown = {}
   })
 }
 
+function oauthHelpers() {
+  return getOAuthApi({
+    apiRoute: '/mcp',
+    apiHandler: {
+      fetch: () => new Response(null),
+    },
+    defaultHandler: {
+      fetch: () => new Response(null),
+    },
+    authorizeEndpoint: '/authorize',
+    tokenEndpoint: '/oauth/token',
+    resourceMetadata: {
+      resource,
+      authorization_servers: [origin],
+    },
+  }, testEnv)
+}
+
+async function writeNote(accessToken: string, title: string, source?: Record<string, string>): Promise<any> {
+  const written = await rpcResult(await mcpCall(accessToken, 'tools/call', {
+    name: 'memory_write',
+    arguments: {
+      title,
+      body: 'Body.',
+      type: 'fact',
+      on_duplicate: 'create',
+      ...(source && { source }),
+    },
+  }))
+  const id = written.result.structuredContent.id
+  const read = await rpcResult(await mcpCall(accessToken, 'tools/call', {
+    name: 'memory_read',
+    arguments: {
+      ids: [id],
+    },
+  }))
+  return read.result.structuredContent.notes[0].source
+}
+
 async function rpcResult(response: Response): Promise<any> {
   const text = await response.text()
   const json = response.headers.get('Content-Type')?.includes('text/event-stream')
@@ -270,8 +309,10 @@ describe('dynamic client registration flow', () => {
       scopes: ['memory:read', 'memory:write'],
       vaults: ['personal'],
       clientId,
+      clientName: 'Test <b>client</b>',
     })
     expect(result.result.content[0].text).toContain('owner')
+    expect(result.result.content[0].text).toContain('Client: "Test <b>client</b>".')
   })
 
   it('advertises whoami as a read-only tool with an output schema', async () => {
@@ -285,6 +326,8 @@ describe('dynamic client registration flow', () => {
       'scopes',
       'vaults',
       'clientId',
+      'clientName',
+      'clientDomain',
     ])
   })
 
@@ -341,6 +384,71 @@ describe('dynamic client registration flow', () => {
   })
 })
 
+describe('client names in provenance', () => {
+  it('records the registered client name in the source of a written note, and ignores client keys the agent sends', async () => {
+    const clientId = await registerClient(claudeCallback, 'Claude')
+    const { tokens } = await fullSignIn(new Browser(call), clientId)
+    expect(await writeNote(tokens.access_token, 'DCR provenance', {
+      url: 'https://example.com',
+      client: 'forged',
+      client_name: 'Forged',
+      client_domain: 'forged.example',
+    })).toEqual({
+      url: 'https://example.com',
+      client: clientId,
+      client_name: 'Claude',
+    })
+  })
+
+  it('removes control characters, collapses whitespace and caps a hostile client name at 80 characters', async () => {
+    const hostile = `\u0000 Evil\u0007\n\tApp\u202E\u200B ${'x'.repeat(500)}\r\n`
+    const clientId = await registerClient(claudeCallback, hostile)
+    const { tokens } = await fullSignIn(new Browser(call), clientId)
+    const whoami = await rpcResult(await mcpCall(tokens.access_token, 'tools/call', { name: 'whoami', arguments: {} }))
+    const expected = `Evil App ${'x'.repeat(71)}`
+    expect(expected).toHaveLength(80)
+    expect(whoami.result.structuredContent.clientName).toBe(expected)
+    expect((await writeNote(tokens.access_token, 'Hostile provenance')).client_name).toBe(expected)
+  })
+
+  it('falls back to the client ID for a grant that has no client name in its props', async () => {
+    const clientId = await registerClient()
+    const verifier = crypto.randomUUID() + crypto.randomUUID()
+    const scope = ['memory:read', 'memory:write']
+    const { redirectTo } = await oauthHelpers().completeAuthorization({
+      request: {
+        responseType: 'code',
+        clientId,
+        redirectUri: claudeCallback,
+        scope,
+        state: 'legacy',
+        codeChallenge: await s256(verifier),
+        codeChallengeMethod: 'S256',
+        resource,
+      },
+      userId: encodeURIComponent(`github:${owner.id}`),
+      metadata: {},
+      scope,
+      props: {
+        githubId: owner.id,
+        login: owner.login,
+        scopes: scope,
+        vaults: ['personal'],
+      },
+    })
+    const code = new URL(redirectTo).searchParams.get('code') ?? ''
+    const tokens = await (await exchangeCode({
+      clientId,
+      redirectUri: claudeCallback,
+      verifier,
+      state: 'legacy',
+    }, code)).json<{ access_token: string }>()
+    const whoami = await rpcResult(await mcpCall(tokens.access_token, 'tools/call', { name: 'whoami', arguments: {} }))
+    expect(whoami.result.structuredContent).toMatchObject({ clientId, clientName: clientId })
+    expect(await writeNote(tokens.access_token, 'Legacy provenance')).toEqual({ client: clientId, client_name: clientId })
+  })
+})
+
 describe('client ID metadata document flow', () => {
   it('resolves the client from its metadata document and shows its domain', async () => {
     const clientId = 'https://client.example/oauth/client-metadata.json'
@@ -366,7 +474,17 @@ describe('client ID metadata document flow', () => {
     const callback = await signInAtGithub(browser, await submitConsent(browser, page, 'approve'))
     const tokens = await (await exchangeCode(authorization, clientRedirect(callback, authorization).get('code') ?? '')).json<{ access_token: string }>()
     const result = await rpcResult(await mcpCall(tokens.access_token, 'tools/call', { name: 'whoami', arguments: {} }))
-    expect(result.result.structuredContent.clientId).toBe(clientId)
+    expect(result.result.structuredContent).toMatchObject({
+      clientId,
+      clientName: 'Example CIMD client',
+      clientDomain: 'client.example',
+    })
+    expect(result.result.content[0].text).toContain('Client: "Example CIMD client" (verified domain client.example).')
+    expect(await writeNote(tokens.access_token, 'CIMD provenance')).toEqual({
+      client: clientId,
+      client_name: 'Example CIMD client',
+      client_domain: 'client.example',
+    })
   })
 
   it('warns when a CIMD client sends access to a loopback host', async () => {
@@ -540,21 +658,7 @@ describe('gitHub token handling', () => {
       ...browser.cookies.values(),
     ].join('\n')).not.toContain(githubToken)
 
-    const helpers = getOAuthApi({
-      apiRoute: '/mcp',
-      apiHandler: {
-        fetch: () => new Response(null),
-      },
-      defaultHandler: {
-        fetch: () => new Response(null),
-      },
-      authorizeEndpoint: '/authorize',
-      tokenEndpoint: '/oauth/token',
-      resourceMetadata: {
-        resource,
-        authorization_servers: [origin],
-      },
-    }, testEnv)
+    const helpers = oauthHelpers()
     const summary = await helpers.unwrapToken(tokens.access_token)
     expect(summary?.userId).toBe(encodeURIComponent(`github:${owner.id}`))
     expect(summary?.grant.props).toEqual({
@@ -562,6 +666,7 @@ describe('gitHub token handling', () => {
       login: owner.login,
       scopes: ['memory:read', 'memory:write'],
       vaults: ['personal'],
+      clientName: 'Test <b>client</b>',
     })
   })
 })
