@@ -1,4 +1,10 @@
-# Kioku
+<p align="center">
+  <img src="docs/assets/kioku-mark.svg" alt="" width="96" height="96">
+</p>
+
+<h1 align="center">Kioku</h1>
+
+<p align="center">記憶 · One shared, searchable memory for all your AI tools, self-hosted on Cloudflare.</p>
 
 Kioku (記憶, "memory") is a remote MCP memory server that you deploy to your own Cloudflare account. Claude, ChatGPT, Grok, Claude Code and other MCP clients connect to one endpoint and share one memory that they can search, read and edit.
 
