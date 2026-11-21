@@ -58,8 +58,10 @@ A new bucket has one rule, `Default Multipart Abort Rule`. The command below kee
 cf r2 buckets lifecycle update kioku-mirror --rules '[
   {"id":"Default Multipart Abort Rule","enabled":true,"conditions":{},"abortMultipartUploadsTransition":{"condition":{"type":"Age","maxAge":604800}}},
   {"id":"Expire snapshots after 30 days","enabled":true,"conditions":{"prefix":"snapshots/"},"deleteObjectsTransition":{"condition":{"type":"Age","maxAge":2592000}}}
-]'
+]' --force
 ```
+
+`--force` confirms the replace. Without it, `cf` asks for confirmation, and in a non-interactive shell it prints `Aborted.` and exits 0 without changing anything.
 
 Add `--dry-run` to see the request before you send it. `2592000` seconds is 30 days. Run `cf r2 buckets lifecycle get kioku-mirror` again to make sure that both rules are there. The rule does not touch `notes/`.
 
