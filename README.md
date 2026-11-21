@@ -73,7 +73,22 @@ One Worker does all the work. `@cloudflare/workers-oauth-provider` wraps it. `/m
 
 ## Deploy
 
-Kioku uses the [`cf` CLI](https://developers.cloudflare.com/cf/) and `worker/cloudflare.config.ts`. Run the commands in `worker/`. Sign in once with `pnpm exec cf auth login`.
+### With `kioku init`
+
+Run these commands from the repository root:
+
+```sh
+mise install
+pnpm install
+pnpm --dir worker exec cf auth login
+pnpm kioku init
+```
+
+`kioku init` does the manual steps below in order. It asks for the Cloudflare account and the public origin, creates the Vectorize index, opens a page that creates the GitHub App (you click once on GitHub), uploads the secrets with the first deploy and checks the result. If you run it again, it skips each part that exists. Use `pnpm kioku init --dry-run` to see each command before it changes your account. To also deploy on each push, add `--builds`. [docs/cli.md](docs/cli.md) describes each step and flag.
+
+### Manual steps
+
+Use these steps if you cannot use `kioku init`, or to see what it does. Kioku uses the [`cf` CLI](https://developers.cloudflare.com/cf/) and `worker/cloudflare.config.ts`. Run the commands in `worker/`. Sign in once with `pnpm exec cf auth login`.
 
 1. **Choose the public origin.** Use your `workers.dev` URL (`https://kioku.<subdomain>.workers.dev`) or a custom domain, for example `https://kioku.example.com`. `cf build` and `cf deploy` read it from the `KIOKU_PUBLIC_ORIGIN` environment variable. They stop with an error when it is missing or is not an `https` origin with no path, so a build never ships `localhost`. `cf` does not read this variable from `.env` files, so set it in your shell. `pnpm dev` and the tests use `http://localhost:8788` and do not need it.
 
@@ -120,7 +135,7 @@ The `BURST_LIMITER` rate-limit binding uses the namespace `1001`. Two bindings w
 
 ### Deploy on every push (Workers Builds)
 
-After the first deploy, you can connect the repository so that each push to `main` builds and deploys the Worker. In the Cloudflare dashboard, open Workers, `kioku`, Settings, Builds, and connect your GitHub repository with these settings:
+After the first deploy, you can connect the repository so that each push to `main` builds and deploys the Worker. `pnpm kioku init --builds` does this for you. To do it by hand, in the Cloudflare dashboard, open Workers, `kioku`, Settings, Builds, and connect your GitHub repository with these settings:
 
 | Setting | Value |
 | --- | --- |
@@ -165,6 +180,7 @@ Ask the agent to call `whoami` to check the connection.
 
 - [docs/tools.md](docs/tools.md): the tools, their arguments and output, the scopes and the server instructions.
 - [docs/tokens.md](docs/tokens.md): personal access tokens, the context endpoint and the Claude Code hook.
+- [docs/cli.md](docs/cli.md): `kioku init` and `kioku export`.
 - [docs/mirror-format.md](docs/mirror-format.md): the Markdown file format and the R2 layout.
 - [docs/secret-scanning.md](docs/secret-scanning.md): the secret-scanning rules.
 - [docs/spikes/](docs/spikes): the M0 findings for FTS5, Vectorize and OAuth.

@@ -1,0 +1,47 @@
+# The kioku CLI
+
+The `kioku` CLI is in `cli/`. It sets up Kioku in your Cloudflare account and downloads your memory. Run it from the root of a Kioku checkout:
+
+```sh
+pnpm kioku init
+pnpm kioku export --origin https://kioku.example.com
+```
+
+`pnpm kioku` runs `cli/src/index.ts` with Node 26, so you do not build the CLI first. `pnpm --filter @kioku/cli build` writes a bundled `cli/dist/index.mjs`.
+
+## kioku init
+
+`kioku init` deploys `worker/`, so it must run inside a Kioku checkout. It uses the `cf` CLI in `worker/node_modules`. Before you start, run `pnpm install` and sign in with `pnpm --dir worker exec cf auth login`.
+
+| Flag | Effect |
+| --- | --- |
+| `--dry-run` | Runs only the read-only commands. Each command that changes something runs with `cf --dry-run` or is printed. No secret is printed. |
+| `--yes` | Uses the defaults and asks no questions. A step that has no default stops with an error that names the flag to pass. |
+| `--account <id>` | Selects the Cloudflare account. Without it, `kioku init` asks when `cf` can reach more than one account. |
+| `--origin <origin>` | Sets the public origin. Without it, `kioku init` asks and offers the `workers.dev` URL as the default. |
+| `--rotate-github` | Creates a new GitHub App even when the Worker has GitHub secrets. |
+| `--builds` | Also connects Workers Builds (step 7). |
+
+Each step checks what exists first and skips it. You can run `kioku init` again after an error.
+
+1. **Account.** `cf auth whoami` gives the accounts. `kioku init` sets `CLOUDFLARE_ACCOUNT_ID` for each later `cf` command.
+2. **Public origin.** The default is `https://kioku.<subdomain>.workers.dev`. `cf` has no command that returns the account subdomain, so `kioku init` reads it from the URL of a Worker in `cf workers list`. A new account has no Worker, so you type the origin. The origin must be an `https` origin with no path, which is the same rule as `worker/cloudflare.config.ts`. If you use a custom domain, add it to the Worker in the dashboard. The check in step 6 fails until the domain points to the Worker.
+3. **Vectorize.** `kioku init` creates the index `kioku-notes` (1024 dimensions, cosine) and the string metadata indexes `type`, `status` and `path_prefix` if they are missing. Then it runs `cf vectorize metadata-index list` every 2 seconds until all three are listed. It stops after 3 minutes.
+4. **GitHub App.** `kioku init` reads the secret names with `cf workers secrets list --worker kioku`. If `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` exist, it skips this step, unless you pass `--rotate-github`. Otherwise it starts a page on `http://127.0.0.1:<random port>/` and prints its URL. It opens your browser only if you say yes. The page sends a [GitHub App manifest](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest) to GitHub: private, no permissions, webhook off, with the callback URLs `<origin>/oauth/github/callback` and `http://localhost:8788/oauth/github/callback`. You click **Create GitHub App** once. GitHub sends you back to the local page with a code and the `state` value. `kioku init` refuses a wrong `state`. It exchanges the code at `POST /app-manifests/<code>/conversions` and keeps only the client ID and the client secret. It does not keep the private key or the webhook secret. The page waits for 15 minutes.
+5. **Secrets and deploy.** `kioku init` makes `COOKIE_SECRET` from 48 random bytes. It gets `ALLOWED_GITHUB_IDS` from `gh api user` when the GitHub CLI is signed in, or it asks for the numeric ID. It writes only the missing secrets to a JSON file with mode `0600` in a new temporary directory and runs `cf deploy --secrets-file <file>` in `worker/` with `KIOKU_PUBLIC_ORIGIN` set. It deletes the directory after the deploy, also when the deploy fails. If a deploy fails, you can try again with the same secrets, so you do not need a second GitHub App. If no secret is missing, it runs `cf deploy` with no file. Secrets that exist on the Worker stay as they are.
+6. **Check.** `kioku init` requests `<origin>/api/health` until it returns `"ok": true` and `"trigram": true` (for up to 3 minutes, because a new `workers.dev` name can take time), then checks that `POST <origin>/mcp` without a token returns `401`.
+7. **Workers Builds** (`--builds`). If the Worker has a build configuration, `kioku init` skips this step. Otherwise it gets the repository and owner IDs with `gh api repos/{owner}/{repo}`. It uses the build token named `kioku build token` if one exists. If not, you make a Cloudflare API token in the dashboard with the permissions that `kioku init` prints, and paste it. Your input is hidden. A `cf auth login` session cannot create API tokens, so this part is manual. `kioku init` gets the token ID with `cf user tokens verify` and registers the token with `cf builds tokens create --body @<0600 file>`. Then it connects the repository and creates the build configuration with the settings in the README, with previews off. The repository connection needs the Cloudflare Workers and Pages GitHub App on the repository owner. If it is not installed, `kioku init` says how to install it.
+
+### Where secrets go
+
+No secret goes in a command argument. Secrets go to `cf` through a `0600` file that is deleted in a `finally` block (`--secrets-file`, `--body @file`) or through the environment of the child process (`CLOUDFLARE_API_TOKEN` for `cf user tokens verify`). `kioku init` replaces each secret in its output with `***`. `secrets.json` uses JSON, not `.env`, because `cf` expands `$VAR` in `.env` files.
+
+## kioku export
+
+```sh
+KIOKU_TOKEN=kioku_pat_... pnpm kioku export --origin https://kioku.example.com [--vault personal] [--out backup.zip]
+```
+
+`kioku export` downloads `GET /api/export` with the personal access token in `KIOKU_TOKEN`. The token needs the `memory:read` scope. Without `--vault`, the server uses the first vault of the token. The CLI writes the zip with the file name that the server sends (`kioku-<vault>-<YYYY-MM-DD>.zip`) in the directory where you ran the command, or to `--out`. It does not overwrite a file. A `401` means that the server refused the token. Create a new one at `<origin>/tokens`.
+
+The zip holds `notes/<vault>/<path>.md` for each note in the mirror format ([mirror-format.md](mirror-format.md)) and `manifest.json`.
