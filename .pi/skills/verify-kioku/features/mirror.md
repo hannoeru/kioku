@@ -24,5 +24,5 @@ Preconditions:
 
 ## Gotchas
 
-- `wrangler dev` bundles with esbuild. Production uses `vite build`. A bundling difference shows up only in a deployed Worker or in `pnpm build`.
+- `cf dev` serves source modules through the Vite dev server. Production uses the bundle from `cf build`. A bundling difference shows up only in a deployed Worker or in `pnpm build`.
 - The local Queue delivers batches by itself. Never run the consumer by hand here. That path belongs to `worker/test/e2e.test.ts`.

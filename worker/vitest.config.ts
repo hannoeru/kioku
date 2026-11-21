@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [
     cloudflareTest({
       remoteBindings: false,
-      wrangler: { configPath: './wrangler.jsonc' },
+      config: true,
     }),
   ],
   test: {
