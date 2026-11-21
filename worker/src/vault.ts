@@ -29,7 +29,7 @@ export type WriteResult
   = | SecretRejection
     | { status: 'created', id: string, version: number, path: string, superseded: string[], duplicates: Duplicate[] }
     | { status: 'duplicates', duplicates: Duplicate[] }
-    | { status: 'tombstoned', deleted_at: string, reason: string, duplicates: [] }
+    | { status: 'tombstoned', deleted_at: string, reason: string, duplicates: never[] }
 
 export type EditResult
   = | SecretRejection

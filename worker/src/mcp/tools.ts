@@ -1,11 +1,9 @@
 import type { CallToolResult, McpServer, ToolAnnotations } from '@modelcontextprotocol/server'
-import type { VectorHit } from '../search/search'
 import type { ReadNote } from '../vault'
-import type { Actor } from '../vault/model'
 import type { Caller } from './access'
 import { env } from 'cloudflare:workers'
 import { z } from 'zod'
-import { DEDUP_TOP_K, dedupText, nearestNotes, SEARCH_TOP_K, vectorFilter } from '../search/semantic'
+import { hybridSearch, topicHits, writeWithDedup } from '../search/hybrid'
 import { bodySchema, budgetTokensSchema, contextDepthSchema, contextTopicSchema, editOpsSchema, forgetIdsSchema, forgetModes, forgetReasonSchema, ifVersionSchema, listCursorSchema, listLimitSchema, listSorts, noteIdSchema, onDuplicateModes, oneOrMany, pathPrefixSchema, refsSchema, searchLimitSchema, searchModes, searchModesUsed, searchQuerySchema, searchTagsSchema, sinceSchema, timeframeSchema } from '../vault/inputs'
 import { notePathSchema, noteStatusSchema, noteTypeSchema, sourceSchema, tagsSchema, titleSchema, topicKeySchema } from '../vault/model'
 import { duplicateReasons } from '../vault/store'
@@ -21,18 +19,6 @@ const readOnly: ToolAnnotations = {
 }
 
 const vaultInput = z.string().min(1).max(32).optional().describe('Vault name. Default: the first vault of this connection.')
-
-async function nearestOrError(vault: string, text: string, filter: VectorizeVectorMetadataFilter, topK: number, purpose: string): Promise<VectorHit[] | Error> {
-  try {
-    return await nearestNotes(env, vault, text, filter, topK)
-  }
-  catch (error) {
-    console.error(`semantic ${purpose} failed; using keyword only`, { vault, error })
-    return error instanceof Error
-      ? error
-      : new Error(String(error))
-  }
-}
 
 const noteFields = {
   id: z.string(),
@@ -123,16 +109,6 @@ function renderNote(note: z.infer<typeof fullNoteSchema>): string {
   return lines.join('\n')
 }
 
-function provenanceSource(source: z.infer<typeof sourceSchema> | undefined, actor: Actor): z.infer<typeof sourceSchema> {
-  const { client: _client, client_name: _name, client_domain: _domain, ...given } = source ?? {}
-  return {
-    ...given,
-    client: actor.clientId,
-    client_name: actor.clientName,
-    ...(actor.clientDomain !== undefined && { client_domain: actor.clientDomain }),
-  }
-}
-
 function result<T extends Record<string, unknown>>(text: string, structuredContent: T, isError = false): CallToolResult {
   return {
     content: [
@@ -174,27 +150,7 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
   }, async ({ query, vault, filters, mode, limit }) => {
     const self = signedIn(caller)
     const name = vaultFor(self, vault)
-    const found = mode === 'keyword'
-      ? undefined
-      : await nearestOrError(name, query, vectorFilter(filters), SEARCH_TOP_K, 'search')
-    const vector = found instanceof Error
-      ? undefined
-      : found
-    const notice = found instanceof Error
-      ? `Semantic search failed (${found.message}), so this used keyword search.`
-      : undefined
-    const mode_used = vector === undefined
-      ? 'keyword'
-      : mode === 'semantic'
-        ? 'semantic'
-        : 'hybrid'
-    const hits = await vaultStub(env, name).search(self.actor, {
-      query,
-      limit,
-      mode: mode_used,
-      ...(vector && { vector }),
-      ...(filters && { filters }),
-    })
+    const { mode_used, notice, results: hits } = await hybridSearch(name, self.actor, { query, mode, limit, filters })
     const results = hits.map(hit => ({
       ...hit,
       url: memoryUrl(name, hit.path),
@@ -285,12 +241,12 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
   }, async ({ vault, ...input }) => {
     const self = signedIn(caller)
     const name = vaultFor(self, vault)
-    const found = input.topic
-      ? await nearestOrError(name, input.topic, vectorFilter(), SEARCH_TOP_K, 'topic search')
+    const vector = input.topic
+      ? await topicHits(name, input.topic)
       : undefined
     const context = await vaultStub(env, name).context(self.actor, {
       ...input,
-      ...(Array.isArray(found) && { vector: found }),
+      ...(vector && { vector }),
     })
     const items = (section: typeof context.pinned) => section.map(item => ({
       id: item.id,
@@ -374,17 +330,10 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
     const self = signedIn(caller)
     requireScope(self, 'memory:write', 'memory_write')
     const name = vaultFor(self, vault)
-    const found = await nearestOrError(name, dedupText(input.title, input.body), vectorFilter(), DEDUP_TOP_K, 'duplicate check')
-    const dedupNotice = found instanceof Error
-      ? ' The check for notes with a similar meaning failed, so only the keyword duplicate check ran.'
-      : ''
-    const written = await vaultStub(env, name).write(self.actor, {
-      ...input,
-      source: provenanceSource(source, self.actor),
-      ...(Array.isArray(found) && {
-        similar: found.map(({ id, score }) => ({ id, score })),
-      }),
-    })
+    const { written, meaningChecked } = await writeWithDedup(name, self.actor, { ...input, source })
+    const dedupNotice = meaningChecked
+      ? ''
+      : ' The check for notes with a similar meaning failed, so only the keyword duplicate check ran.'
     if (written.status === 'rejected') {
       return result(written.message, {
         status: 'rejected',
