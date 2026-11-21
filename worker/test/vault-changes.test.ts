@@ -257,7 +257,7 @@ describe('exportNote and applyDerived', () => {
     expect(Object.keys(exported).sort()).toEqual([
       'body',
       'created_at',
-      'frontmatter',
+      'extra_frontmatter',
       'id',
       'path',
       'pinned',
@@ -276,7 +276,7 @@ describe('exportNote and applyDerived', () => {
       id,
       tags: ['x'],
       pinned: false,
-      frontmatter: {},
+      extra_frontmatter: {},
       source: { client: 'test' },
     })
     expect(new Date(exported.created_at).toISOString()).toBe(exported.created_at)

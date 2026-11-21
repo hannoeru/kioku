@@ -29,13 +29,12 @@ function note(overrides: Partial<MirrorNote> = {}): MirrorNote {
     source: { client: 'claude.ai' },
     created_at: '2026-11-21T04:00:00.000Z',
     updated_at: '2026-11-21T04:00:00.000Z',
-    frontmatter: {},
+    extra_frontmatter: {},
     body: 'One DO per vault.\n\n- [reason] Serialized writes #do\n- part_of [[Kioku]]\n',
     ...overrides,
   }
 }
 
-/** A vault double: `notes` is the current state the vault DO would export. */
 function fakeVault(notes: MirrorNote[], options: { failApplyFor?: string } = {}) {
   const current = new Map(notes.map(n => [n.id, n]))
   const applied: { vault: string, input: DerivedInput }[] = []
@@ -406,7 +405,7 @@ describe('rebuild from the mirror', () => {
         path: 'project/c',
         pinned: true,
         source: null,
-        frontmatter: { permalink: 'c' },
+        extra_frontmatter: { permalink: 'c' },
       }),
     ]
     await run(notes.map(n => ({

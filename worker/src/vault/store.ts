@@ -67,7 +67,7 @@ function toNote(row: NoteRow): Note {
     status: row.status as NoteStatus,
     topic_key: row.topicKey,
     body: row.body,
-    frontmatter: JSON.parse(row.frontmatterJson) as Record<string, JsonValue>,
+    extra_frontmatter: JSON.parse(row.frontmatterJson) as Record<string, JsonValue>,
     tags: JSON.parse(row.tagsJson) as string[],
     version: row.version,
     supersedes: row.supersedes,

@@ -51,7 +51,7 @@ The fields always come in this order:
 | `source` | any JSON value, written in flow style | when null |
 | `created_at`, `updated_at` | ISO 8601 strings | never |
 
-After these fields come the extra keys from the note's `frontmatter_json`, for example `permalink` from a basic-memory import. An extra key with the same name as a fixed field is not written. The fixed field always wins.
+After these fields come the extra keys from the note's `frontmatter_json`, for example `permalink` from a basic-memory import. An extra key with the same name as a fixed field is not written. The fixed field always wins. These keys stay at the top level of the file. In code they are the note's `extra_frontmatter`.
 
 Rules for readers and writers:
 
@@ -114,7 +114,7 @@ There is no JSON manifest. Every concurrent consumer invocation would have to up
 1. List `notes/<vault>/` and follow the cursor while `truncated` is true.
 2. Get each object and call `parseNoteFile` on its text. A file that fails to parse is reported and skipped. Do not guess its values.
 3. If two objects have the same `id`, keep the one with the higher `version`. A lost rename job can leave two such objects.
-4. Write each note into the new vault DO with its own `id`, `version`, `status`, `supersedes`, `superseded_by`, timestamps and `frontmatter`. Do not use the normal write path for this step, because the normal path assigns new IDs and versions.
+4. Write each note into the new vault DO with its own `id`, `version`, `status`, `supersedes`, `superseded_by`, timestamps and `extra_frontmatter`. Do not use the normal write path for this step, because the normal path assigns new IDs and versions.
 5. Run `extractDerived` on each body and resolve the links, as the consumer does with `applyDerived`. Observations, links and search rows are derived data, so the rebuild makes them again.
 
 ## What the mirror does not keep

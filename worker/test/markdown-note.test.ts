@@ -17,7 +17,7 @@ const designExample: MirrorNote = {
   source: { client: 'claude.ai', at: '2026-11-21' },
   created_at: '2026-11-21T04:19:33.229Z',
   updated_at: '2026-11-21T05:00:00.000Z',
-  frontmatter: {},
+  extra_frontmatter: {},
   body: 'One SQLite Durable Object per vault holds notes, FTS and links.\n\n- [reason] Serialized writes prevent lost updates from parallel agents\n- relates_to [[Cloudflare Vectorize]]\n',
 }
 
@@ -105,7 +105,7 @@ function randomNote(seed: number): MirrorNote {
     })),
     created_at: '2026-11-21T04:19:33.229Z',
     updated_at: '2026-11-21T05:00:00.000Z',
-    frontmatter: next() < 0.3
+    extra_frontmatter: next() < 0.3
       ? {
           permalink: pick(awkwardStrings),
           weight: 1.5,
@@ -147,7 +147,7 @@ One SQLite Durable Object per vault holds notes, FTS and links.
   it('keeps extra frontmatter keys but never lets them replace a fixed field', () => {
     const text = renderNote({
       ...designExample,
-      frontmatter: { permalink: 'memory-mcp', title: 'shadow' },
+      extra_frontmatter: { permalink: 'memory-mcp', title: 'shadow' },
     })
     expect(text).toContain('\npermalink: memory-mcp\n')
     expect(text).not.toContain('shadow')

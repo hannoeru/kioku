@@ -25,7 +25,6 @@ export type JsonValue = JsonLeaf | Json3[] | { [key: string]: Json3 }
 
 const jsonSchema = z.json() as z.ZodType<JsonValue>
 
-/** The full current state of a note, as the mirror stores it. */
 export interface MirrorNote {
   id: string
   title: string
@@ -41,8 +40,7 @@ export interface MirrorNote {
   source: JsonValue | null
   created_at: string
   updated_at: string
-  /** Frontmatter keys outside the fixed set (`frontmatter_json`), for example `permalink` from an import. */
-  frontmatter: Record<string, JsonValue>
+  extra_frontmatter: Record<string, JsonValue>
   body: string
 }
 
@@ -70,13 +68,13 @@ const OPEN = '---\n'
 const CLOSE = '\n---\n'
 
 export function renderNote(note: MirrorNote): string {
-  const { body, frontmatter, ...fixed } = note
+  const { body, extra_frontmatter, ...fixed } = note
   const fields: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(fixed)) {
     if (value !== null)
       fields[key] = value
   }
-  for (const [key, value] of Object.entries(frontmatter)) {
+  for (const [key, value] of Object.entries(extra_frontmatter)) {
     if (!fixedKeys.has(key))
       fields[key] = value
   }
@@ -101,7 +99,7 @@ export function parseNoteFile(text: string): MirrorNote {
   const afterFence = text.slice(close + CLOSE.length)
   return {
     ...fixed,
-    frontmatter: extraSchema.parse(rest),
+    extra_frontmatter: extraSchema.parse(rest),
     body: afterFence.startsWith('\n')
       ? afterFence.slice(1)
       : afterFence,

@@ -2,7 +2,7 @@ import type { Derived } from '../markdown/derived'
 import type { MirrorNote } from '../markdown/note'
 import { z } from 'zod'
 import { extractDerived } from '../markdown/derived'
-import { deleteMirrorAt, deleteNoteMirrors, writeMirror } from './mirror'
+import { deleteNoteMirrors, deleteOwnMirrorAt, writeMirror } from './mirror'
 
 const indexJobSchema = z.object({
   vault: z.string().min(1),
@@ -68,7 +68,7 @@ async function runJob(job: IndexJob, deps: IndexerDeps): Promise<void> {
     return
   await writeMirror(deps.bucket, job.vault, note)
   if (job.previousPath && job.previousPath !== note.path)
-    await deleteMirrorAt(deps.bucket, job.vault, job.previousPath, note.id)
+    await deleteOwnMirrorAt(deps.bucket, job.vault, job.previousPath, note.id)
   await deps.applyDerived(job.vault, {
     noteId: note.id,
     version: note.version,
