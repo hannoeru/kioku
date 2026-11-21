@@ -1,6 +1,11 @@
-import type { ProbeNote } from '../../src/vault'
+export interface FixtureNote {
+  id: string
+  title: string
+  body: string
+  tags: string[]
+}
 
-export const notes: ProbeNote[] = [
+export const notes: FixtureNote[] = [
   {
     id: 'run',
     title: 'Morning run routine',

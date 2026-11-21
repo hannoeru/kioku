@@ -1,39 +1,302 @@
-import type { SearchHit } from './search/search'
+import type { DrizzleSqliteDODatabase } from 'drizzle-orm/durable-sqlite'
+import type { DerivedInput } from './indexer/consumer'
+import type { ContextInput, EditInput, ForgetInput, ListInput, ReadInput, SearchInput, WriteInput } from './vault/inputs'
+import type { Actor, IndexJob, Note, VaultMirrorNote } from './vault/model'
+import type { ContextResult, IncomingLink, NoteSummary, OutgoingLink, SearchResult } from './vault/recall'
+import type { Duplicate, NoteChange } from './vault/store'
 import { DurableObject } from 'cloudflare:workers'
-import { createSearchTables } from './search/schema'
-import { searchNotes } from './search/search'
+import { drizzle } from 'drizzle-orm/durable-sqlite'
+import { migrate } from 'drizzle-orm/durable-sqlite/migrator'
+import { z } from 'zod'
+import migrations from '../drizzle/migrations.js'
+import { describeSecretFindings, scanForSecrets } from './secrets/scan'
+import { applyEditOps } from './vault/edit-ops'
+import { applyDerivedInputSchema, contextInputSchema, editInputSchema, forgetInputSchema, listInputSchema, readInputSchema, searchInputSchema, writeInputSchema } from './vault/inputs'
+import { actorSchema, NOTE_BODY_MAX_BYTES } from './vault/model'
+import { buildContext, listNotes, noteLinks, searchVault } from './vault/recall'
+import * as schema from './vault/schema'
+import { changeSummary, VaultStore } from './vault/store'
+import { VAULT_NAME } from './vault/stub'
+import { byteLength, contentHash } from './vault/text'
 
-export interface ProbeNote {
-  id: string
-  title: string
-  body: string
-  tags: string[]
+export type WriteResult
+  = | { status: 'created', id: string, version: number, path: string, superseded: string[], duplicates: Duplicate[] }
+    | { status: 'duplicates', duplicates: Duplicate[] }
+    | { status: 'tombstoned', deleted_at: string, reason: string, duplicates: [] }
+
+export type EditResult
+  = | { status: 'updated' | 'unchanged', id: string, version: number, path: string }
+    | { status: 'conflict', current: Note }
+
+export type ReadNote = Note & { links?: { outgoing: OutgoingLink[], incoming: IncomingLink[] } }
+
+export interface ForgetResult {
+  results: { id: string, result: 'archived' | 'deleted' | 'unchanged' | 'not_found' }[]
+  residual_copies: { do_point_in_time_recovery_until: string, r2_snapshots_until: string }
+}
+
+const RESIDUAL_COPY_DAYS = 30
+const MEMORY_URL = 'memory://'
+const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/u
+
+function parse<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
+  const result = schema.safeParse(value)
+  if (!result.success)
+    throw new Error(`invalid input: ${z.prettifyError(result.error)}`)
+  return result.data
+}
+
+function checkBodySize(body: string): void {
+  const bytes = byteLength(body)
+  if (bytes > NOTE_BODY_MAX_BYTES)
+    throw new Error(`note body is ${bytes} bytes; the limit is ${NOTE_BODY_MAX_BYTES}. Split it into linked notes.`)
 }
 
 export class VaultDurableObject extends DurableObject<Env> {
+  private readonly db: DrizzleSqliteDODatabase<typeof schema>
+  private readonly store: VaultStore
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
+    const name = ctx.id.name
+    if (name === undefined || !VAULT_NAME.test(name))
+      throw new Error(`a vault Durable Object needs a vault name that matches ${VAULT_NAME.source}`)
+    this.db = drizzle(ctx.storage, { schema })
+    this.store = new VaultStore(this.db, ctx.storage.sql, name)
     void ctx.blockConcurrencyWhile(async () => {
-      createSearchTables(ctx.storage.sql)
+      await migrate(this.db, migrations)
     })
   }
 
-  putNote(note: ProbeNote): void {
-    this.ctx.storage.sql.exec(
-      `INSERT INTO notes (id, title, body, tags) VALUES (?, ?, ?, ?)
-       ON CONFLICT (id) DO UPDATE SET title = excluded.title, body = excluded.body, tags = excluded.tags`,
-      note.id,
-      note.title,
-      note.body,
-      note.tags.join(' '),
-    )
+  private async send(jobs: IndexJob[]): Promise<void> {
+    if (jobs.length === 0)
+      return
+    try {
+      await this.env.INDEX_QUEUE.sendBatch(jobs.map(body => ({ body, contentType: 'json' })))
+    }
+    catch (error) {
+      console.error('index job send failed after commit; the reconcile cron repairs the drift', { jobs, error })
+    }
   }
 
-  deleteNote(id: string): void {
-    this.ctx.storage.sql.exec('DELETE FROM notes WHERE id = ?', id)
+  async write(actor: Actor, input: WriteInput): Promise<WriteResult> {
+    const who = parse(actorSchema, actor)
+    const note = parse(writeInputSchema, input)
+    checkBodySize(note.body)
+    this.rejectSecrets(who, 'write', null, note.title, note.body)
+    const hash = await contentHash(note.title, note.body)
+
+    const tombstone = this.store.tombstone(hash)
+    if (tombstone)
+      return { status: 'tombstoned', ...tombstone, duplicates: [] }
+
+    const supersede = note.supersedes
+      ? [
+          this.activeNote(note.supersedes),
+        ]
+      : note.supersede_topic
+        ? this.store.activeByTopic(note.topic_key!)
+        : []
+    const duplicates = this.store.duplicates(note.title, note.topic_key, new Set(supersede.map(old => old.id)))
+    if (duplicates.length > 0 && note.on_duplicate === 'return')
+      return { status: 'duplicates', duplicates }
+
+    const committed = this.ctx.storage.transactionSync(() => this.store.create({ ...note, contentHash: hash }, who, supersede))
+    await this.send(committed.map(change => change.job))
+    const created = committed[0]!.note
+    return {
+      status: 'created',
+      id: created.id,
+      version: created.version,
+      path: created.path,
+      superseded: supersede.map(old => old.id),
+      duplicates,
+    }
   }
 
-  search(query: string, limit?: number): SearchHit[] {
-    return searchNotes(this.ctx.storage.sql, query, limit)
+  private rejectSecrets(actor: Actor, op: 'write' | 'edit', noteId: string | null, title: string, body: string): void {
+    const findings = [
+      ...scanForSecrets(title),
+      ...scanForSecrets(body),
+    ]
+    if (findings.length === 0)
+      return
+    this.store.rejection(actor, op, noteId, [
+      ...new Set(findings.map(finding => finding.rule)),
+    ])
+    throw new Error(describeSecretFindings(findings))
+  }
+
+  private activeNote(id: string): Note {
+    const note = this.store.byId(id)
+    if (!note)
+      throw new Error(`supersedes: note ${id} does not exist`)
+    if (note.status !== 'active')
+      throw new Error(`supersedes: note ${id} is ${note.status}, not active`)
+    return note
+  }
+
+  async edit(actor: Actor, input: EditInput): Promise<EditResult> {
+    const who = parse(actorSchema, actor)
+    const { id, if_version, ops } = parse(editInputSchema, input)
+    const note = this.store.byId(id)
+    if (!note)
+      throw new Error(`note ${id} does not exist`)
+    if (note.version !== if_version)
+      return { status: 'conflict', current: note }
+
+    const draft = applyEditOps(note.body, ops)
+    checkBodySize(draft.body)
+    this.rejectSecrets(who, 'edit', id, draft.frontmatter.title ?? note.title, draft.body)
+    const change: NoteChange = {}
+    if (draft.body !== note.body)
+      change.body = draft.body
+    for (const key of [
+      'title',
+      'type',
+      'tags',
+      'path',
+      'topic_key',
+      'pinned',
+    ] as const) {
+      const value = draft.frontmatter[key]
+      if (value !== undefined && JSON.stringify(value) !== JSON.stringify(note[key]))
+        Object.assign(change, { [key]: value })
+    }
+    if (Object.keys(change).length === 0) {
+      return {
+        status: 'unchanged',
+        id,
+        version: note.version,
+        path: note.path,
+      }
+    }
+    if (change.title !== undefined || change.body !== undefined)
+      change.contentHash = await contentHash(change.title ?? note.title, change.body ?? note.body)
+
+    const current = this.store.byId(id)
+    if (!current)
+      throw new Error(`note ${id} does not exist`)
+    if (current.version !== if_version)
+      return { status: 'conflict', current }
+    const summary = `${ops.map(op => op.op).join(',')}; changed ${changeSummary(change)}`
+    const committed = this.ctx.storage.transactionSync(() => this.store.update(current, change, who, 'edit', summary))
+    await this.send([committed.job])
+    return {
+      status: 'updated',
+      id,
+      version: committed.note.version,
+      path: committed.note.path,
+    }
+  }
+
+  read(actor: Actor, input: ReadInput): { notes: ReadNote[], missing: string[] } {
+    parse(actorSchema, actor)
+    const { refs, include_links, version } = parse(readInputSchema, input)
+    const found: ReadNote[] = []
+    const missing: string[] = []
+    const seen = new Set<string>()
+    for (const ref of refs) {
+      const current = this.resolveRef(ref)
+      const note = current && version !== undefined
+        ? this.store.version(current.id, version)
+        : current
+      if (!note) {
+        missing.push(ref)
+        continue
+      }
+      if (seen.has(note.id))
+        continue
+      seen.add(note.id)
+      found.push(include_links
+        ? {
+            ...note,
+            links: noteLinks(this.ctx.storage.sql, note.id),
+          }
+        : note)
+    }
+    return { notes: found, missing }
+  }
+
+  private resolveRef(ref: string): Note | undefined {
+    if (ref.startsWith(MEMORY_URL)) {
+      const rest = ref.slice(MEMORY_URL.length)
+      const slash = rest.indexOf('/')
+      const vault = slash < 0
+        ? rest
+        : rest.slice(0, slash)
+      if (vault !== this.store.vault)
+        throw new Error(`${ref} names vault ${vault}, but this is vault ${this.store.vault}`)
+      let path = rest.slice(slash + 1)
+      try {
+        path = decodeURIComponent(path)
+      }
+      catch {}
+      return slash < 0
+        ? undefined
+        : this.store.byPath(path)
+    }
+    return (ULID.test(ref)
+      ? this.store.byId(ref)
+      : undefined) ?? this.store.byPath(ref)
+  }
+
+  list(actor: Actor, input: ListInput): { items: NoteSummary[], next_cursor: string | null } {
+    parse(actorSchema, actor)
+    return listNotes(this.ctx.storage.sql, parse(listInputSchema, input))
+  }
+
+  search(actor: Actor, input: SearchInput): SearchResult[] {
+    parse(actorSchema, actor)
+    return searchVault(this.ctx.storage.sql, parse(searchInputSchema, input))
+  }
+
+  context(actor: Actor, input: ContextInput): ContextResult {
+    parse(actorSchema, actor)
+    return buildContext(this.ctx.storage.sql, parse(contextInputSchema, input))
+  }
+
+  async forget(actor: Actor, input: ForgetInput): Promise<ForgetResult> {
+    const who = parse(actorSchema, actor)
+    const { ids, mode, reason } = parse(forgetInputSchema, input)
+    const jobs: IndexJob[] = []
+    const results = this.ctx.storage.transactionSync(() => ids.map((id) => {
+      const note = this.store.byId(id)
+      if (!note)
+        return { id, result: 'not_found' as const }
+      if (mode === 'delete') {
+        jobs.push(this.store.hardDelete(note, who, reason))
+        return { id, result: 'deleted' as const }
+      }
+      if (note.status === 'archived')
+        return { id, result: 'unchanged' as const }
+      jobs.push(this.store.update(note, { status: 'archived' }, who, 'archive', 'status archived').job)
+      return { id, result: 'archived' as const }
+    }))
+    await this.send(jobs)
+    const until = new Date(Date.now() + RESIDUAL_COPY_DAYS * 86_400_000).toISOString()
+    return {
+      results,
+      residual_copies: { do_point_in_time_recovery_until: until, r2_snapshots_until: until },
+    }
+  }
+
+  exportNote(id: string): VaultMirrorNote | null {
+    const note = this.store.byId(id)
+    if (!note)
+      return null
+    const { content_hash: _hash, ...mirror } = note
+    return mirror
+  }
+
+  applyDerived(input: DerivedInput): { status: 'applied' | 'stale' | 'not_found' } {
+    const derived = parse(applyDerivedInputSchema, input)
+    const note = this.store.byId(derived.noteId)
+    if (!note)
+      return { status: 'not_found' }
+    if (derived.version !== note.version)
+      return { status: 'stale' }
+    this.ctx.storage.transactionSync(() => this.store.replaceDerived(note, derived))
+    return { status: 'applied' }
   }
 }

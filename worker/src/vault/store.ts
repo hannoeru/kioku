@@ -1,0 +1,360 @@
+import type { DrizzleSqliteDODatabase } from 'drizzle-orm/durable-sqlite'
+import type { Derived } from '../markdown/derived'
+import type { Actor, IndexJob, Note, NoteStatus, NoteType, RpcJson } from './model'
+import type * as schema from './schema'
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { monotonicFactory } from 'ulid'
+import { searchNotes } from '../search/search'
+import { audit, chunks, links, notes, noteVersions, observations, tombstones } from './schema'
+import { slugify, titleSimilarity } from './text'
+
+type Db = DrizzleSqliteDODatabase<typeof schema>
+type NoteRow = typeof notes.$inferSelect
+
+export type DuplicateReason = 'topic_key' | 'title' | 'similar_title'
+
+export interface Duplicate {
+  id: string
+  title: string
+  path: string
+  type: NoteType
+  status: NoteStatus
+  updated_at: string
+  score: number
+  reason: DuplicateReason
+}
+
+export interface NewNote {
+  title: string
+  body: string
+  type: NoteType
+  tags: string[]
+  path?: string
+  topic_key?: string
+  pinned: boolean
+  source: Record<string, RpcJson>
+  contentHash: string
+}
+
+export interface NoteChange {
+  title?: string
+  body?: string
+  type?: NoteType
+  tags?: string[]
+  path?: string
+  topic_key?: string | null
+  pinned?: boolean
+  status?: NoteStatus
+  superseded_by?: string
+  contentHash?: string
+}
+
+export interface Committed {
+  note: Note
+  job: IndexJob
+}
+
+const SIMILAR_TITLE_MIN = 0.6
+const SIMILAR_TITLE_HITS = 5
+
+export function toNote(row: NoteRow): Note {
+  return {
+    id: row.id,
+    path: row.path,
+    title: row.title,
+    type: row.type as NoteType,
+    status: row.status as NoteStatus,
+    topic_key: row.topicKey,
+    body: row.body,
+    frontmatter: JSON.parse(row.frontmatterJson) as Record<string, RpcJson>,
+    tags: JSON.parse(row.tagsJson) as string[],
+    version: row.version,
+    supersedes: row.supersedes,
+    superseded_by: row.supersededBy,
+    source: JSON.parse(row.sourceJson) as RpcJson,
+    content_hash: row.contentHash,
+    pinned: row.pinned,
+    created_at: row.createdAt,
+    updated_at: row.updatedAt,
+  }
+}
+
+function snapshot(note: Note): string {
+  const { body: _body, content_hash: _hash, id: _id, version: _version, created_at: _created, updated_at: _updated, ...frontmatter } = note
+  return JSON.stringify(frontmatter)
+}
+
+export function changeSummary(change: NoteChange): string {
+  const fields = Object.keys(change).filter(key => key !== 'contentHash')
+  return fields.length > 0
+    ? fields.join(',')
+    : 'none'
+}
+
+export class VaultStore {
+  private readonly newId = monotonicFactory()
+
+  constructor(
+    private readonly db: Db,
+    private readonly sql: SqlStorage,
+    readonly vault: string,
+  ) {}
+
+  byId(id: string): Note | undefined {
+    const row = this.db.select().from(notes).where(eq(notes.id, id)).get()
+    return row && toNote(row)
+  }
+
+  byPath(path: string): Note | undefined {
+    const row = this.db.select().from(notes).where(eq(notes.path, path)).get()
+    return row && toNote(row)
+  }
+
+  version(id: string, version: number): Note | undefined {
+    const current = this.byId(id)
+    const row = this.db.select().from(noteVersions).where(and(eq(noteVersions.noteId, id), eq(noteVersions.version, version))).get()
+    if (!current || !row)
+      return undefined
+    const frontmatter = JSON.parse(row.frontmatterJson) as Omit<Note, 'body' | 'content_hash' | 'id' | 'version' | 'created_at' | 'updated_at'>
+    return {
+      ...current,
+      ...frontmatter,
+      body: row.body,
+      version: row.version,
+      updated_at: row.createdAt,
+    }
+  }
+
+  tombstone(contentHash: string): { deleted_at: string, reason: string } | undefined {
+    const row = this.db.select().from(tombstones).where(eq(tombstones.contentHash, contentHash)).get()
+    return row && { deleted_at: row.deletedAt, reason: row.reason }
+  }
+
+  activeByTopic(topicKey: string): Note[] {
+    return this.db.select().from(notes).where(and(eq(notes.topicKey, topicKey), eq(notes.status, 'active'))).orderBy(sql`${notes.updatedAt} DESC`, sql`${notes.id} DESC`).all().map(toNote)
+  }
+
+  duplicates(title: string, topicKey: string | undefined, exclude: Set<string>): Duplicate[] {
+    const found = new Map<string, Duplicate>()
+    const add = (note: Note, score: number, reason: DuplicateReason) => {
+      if (exclude.has(note.id) || (found.get(note.id)?.score ?? -1) >= score)
+        return
+      found.set(note.id, {
+        id: note.id,
+        title: note.title,
+        path: note.path,
+        type: note.type,
+        status: note.status,
+        updated_at: note.updated_at,
+        score,
+        reason,
+      })
+    }
+    if (topicKey) {
+      for (const note of this.activeByTopic(topicKey))
+        add(note, 1, 'topic_key')
+    }
+    this.db.select().from(notes).where(and(sql`${notes.title} = ${title} COLLATE NOCASE`, eq(notes.status, 'active'))).all().forEach(row => add(toNote(row), 1, 'title'))
+    const hits = searchNotes(this.sql, title, {
+      titleOnly: true,
+      limit: SIMILAR_TITLE_HITS,
+      filter: { where: `notes.status = 'active'`, params: [] },
+    })
+    for (const hit of hits) {
+      const score = Math.round(titleSimilarity(title, hit.title) * 100) / 100
+      const note = score >= SIMILAR_TITLE_MIN
+        ? this.byId(hit.id)
+        : undefined
+      if (note)
+        add(note, score, 'similar_title')
+    }
+    return [
+      ...found.values(),
+    ].sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
+  }
+
+  private freePath(wanted: string, id: string): string {
+    for (const candidate of [
+      wanted,
+      `${wanted}-${id.slice(-4).toLowerCase()}`,
+      `${wanted}-${id.slice(-8).toLowerCase()}`,
+      `${wanted}-${id.toLowerCase()}`,
+    ]) {
+      if (!this.byPath(candidate))
+        return candidate
+    }
+    throw new Error(`no free path for ${wanted}`)
+  }
+
+  private record(note: Note, actor: Actor, op: string, summary: string): void {
+    this.db.insert(noteVersions).values({
+      noteId: note.id,
+      version: note.version,
+      body: note.body,
+      frontmatterJson: snapshot(note),
+      actor: JSON.stringify(actor),
+      createdAt: note.updated_at,
+    }).run()
+    this.audit(actor, op, note.id, summary, note.updated_at)
+  }
+
+  rejection(actor: Actor, op: 'write' | 'edit', noteId: string | null, rules: string[]): void {
+    this.audit(actor, `${op}_rejected`, noteId, `secret scan: ${rules.join(',')}`, new Date().toISOString())
+  }
+
+  private audit(actor: Actor, op: string, noteId: string | null, summary: string, at: string): void {
+    this.db.insert(audit).values({
+      at,
+      actorClient: actor.clientId,
+      tokenId: actor.tokenId ?? null,
+      op,
+      noteId,
+      summary,
+    }).run()
+  }
+
+  private job(note: Note, op: IndexJob['op'], previousPath?: string): IndexJob {
+    return {
+      vault: this.vault,
+      noteId: note.id,
+      version: note.version,
+      op,
+      ...(previousPath !== undefined && { previousPath }),
+    }
+  }
+
+  create(input: NewNote, actor: Actor, supersede: Note[]): Committed[] {
+    const id = this.newId()
+    const now = new Date().toISOString()
+    const topicKey = input.topic_key ?? supersede[0]?.topic_key ?? null
+    const row = this.db.insert(notes).values({
+      id,
+      path: this.freePath(input.path ?? `${input.type}/${slugify(input.title)}`, id),
+      title: input.title,
+      type: input.type,
+      status: 'active',
+      topicKey,
+      body: input.body,
+      tagsJson: JSON.stringify(input.tags),
+      version: 1,
+      supersedes: supersede[0]?.id ?? null,
+      sourceJson: JSON.stringify(input.source),
+      contentHash: input.contentHash,
+      pinned: input.pinned,
+      createdAt: now,
+      updatedAt: now,
+    }).returning().get()
+    const note = toNote(row)
+    const summary = supersede.length > 0
+      ? `create v1 type=${note.type}, supersedes ${supersede.map(old => old.id).join(',')}`
+      : `create v1 type=${note.type}`
+    this.record(note, actor, 'create', summary)
+    const committed: Committed[] = [
+      {
+        note,
+        job: this.job(note, 'upsert'),
+      },
+    ]
+    for (const old of supersede)
+      committed.push(this.update(old, { status: 'superseded', superseded_by: id }, actor, 'supersede', `superseded by ${id}`))
+    return committed
+  }
+
+  update(note: Note, change: NoteChange, actor: Actor, op: string, summary: string): Committed {
+    if (change.path !== undefined && change.path !== note.path) {
+      const holder = this.byPath(change.path)
+      if (holder)
+        throw new Error(`path ${change.path} is in use by note ${holder.id}`)
+    }
+    const now = new Date().toISOString()
+    const row = this.db.update(notes).set({
+      ...(change.title !== undefined && { title: change.title }),
+      ...(change.body !== undefined && { body: change.body }),
+      ...(change.type !== undefined && { type: change.type }),
+      ...(change.tags !== undefined && {
+        tagsJson: JSON.stringify(change.tags),
+      }),
+      ...(change.path !== undefined && { path: change.path }),
+      ...(change.topic_key !== undefined && { topicKey: change.topic_key }),
+      ...(change.pinned !== undefined && { pinned: change.pinned }),
+      ...(change.status !== undefined && { status: change.status }),
+      ...(change.superseded_by !== undefined && { supersededBy: change.superseded_by }),
+      ...(change.contentHash !== undefined && { contentHash: change.contentHash }),
+      version: note.version + 1,
+      updatedAt: now,
+    }).where(eq(notes.id, note.id)).returning().get()!
+    const updated = toNote(row)
+    this.record(updated, actor, op, `${op} v${updated.version}: ${summary}`)
+    return {
+      note: updated,
+      job: this.job(updated, 'upsert', updated.path !== note.path
+        ? note.path
+        : undefined),
+    }
+  }
+
+  hardDelete(note: Note, actor: Actor, reason: string): IndexJob {
+    const now = new Date().toISOString()
+    this.db.delete(notes).where(eq(notes.id, note.id)).run()
+    this.db.delete(noteVersions).where(eq(noteVersions.noteId, note.id)).run()
+    this.db.delete(observations).where(eq(observations.noteId, note.id)).run()
+    this.db.delete(links).where(eq(links.fromId, note.id)).run()
+    this.db.update(links).set({ toId: null }).where(eq(links.toId, note.id)).run()
+    this.db.delete(chunks).where(eq(chunks.noteId, note.id)).run()
+    this.db.insert(tombstones).values({ contentHash: note.content_hash, deletedAt: now, reason }).onConflictDoUpdate({
+      target: tombstones.contentHash,
+      set: { deletedAt: now, reason },
+    }).run()
+    this.audit(actor, 'delete', note.id, `delete v${note.version}: hard delete, tombstone written`, now)
+    return {
+      vault: this.vault,
+      noteId: note.id,
+      version: note.version + 1,
+      op: 'delete',
+    }
+  }
+
+  resolveTarget(target: string): string | null {
+    const byPath = this.db.select({ id: notes.id }).from(notes).where(eq(notes.path, target)).get()
+    if (byPath)
+      return byPath.id
+    const byTitle = this.db.select({ id: notes.id }).from(notes).where(sql`${notes.title} = ${target} COLLATE NOCASE`).orderBy(sql`${notes.status} = 'active' DESC`, sql`${notes.updatedAt} DESC`).get()
+    return byTitle?.id ?? null
+  }
+
+  replaceDerived(note: Note, derived: Derived): void {
+    this.db.delete(observations).where(eq(observations.noteId, note.id)).run()
+    this.db.delete(links).where(eq(links.fromId, note.id)).run()
+    for (const observation of derived.observations) {
+      this.db.insert(observations).values({
+        noteId: note.id,
+        category: observation.category,
+        text: observation.text,
+        tagsJson: JSON.stringify(observation.tags),
+      }).run()
+    }
+    for (const link of derived.links) {
+      this.db.insert(links).values({
+        fromId: note.id,
+        toId: this.resolveTarget(link.to_title),
+        toTitle: link.to_title,
+        rel: link.rel,
+        context: link.context,
+      }).run()
+    }
+    this.db.update(links).set({ toId: note.id }).where(and(
+      isNull(links.toId),
+      sql`(${links.toTitle} = ${note.title} COLLATE NOCASE OR ${links.toTitle} = ${note.path})`,
+    )).run()
+  }
+
+  notesByIds(ids: string[]): Note[] {
+    if (ids.length === 0)
+      return []
+    const byId = new Map(this.db.select().from(notes).where(inArray(notes.id, ids)).all().map(row => [
+      row.id,
+      toNote(row),
+    ]))
+    return ids.flatMap(id => byId.get(id) ?? [])
+  }
+}

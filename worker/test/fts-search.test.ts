@@ -1,19 +1,46 @@
+import type { SearchHit } from '../src/search/search'
 import type { VaultDurableObject } from '../src/vault'
+import type { FixtureNote } from './fixtures/notes'
 import { runInDurableObject } from 'cloudflare:test'
-import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { searchNotes } from '../src/search/search'
 import { notes } from './fixtures/notes'
+import { openVault } from './fixtures/vault'
 
 let vault: DurableObjectStub<VaultDurableObject>
 
+function putNote(note: FixtureNote): Promise<void> {
+  return runInDurableObject(vault, (_instance, state) => {
+    state.storage.sql.exec(
+      `INSERT INTO notes (id, path, title, type, status, body, tags_json, version, content_hash, created_at, updated_at)
+       VALUES (?1, ?1, ?2, 'note', 'active', ?3, ?4, 1, ?1, '2026-11-21T00:00:00.000Z', '2026-11-21T00:00:00.000Z')
+       ON CONFLICT (id) DO UPDATE SET title = excluded.title, body = excluded.body, tags_json = excluded.tags_json`,
+      note.id,
+      note.title,
+      note.body,
+      JSON.stringify(note.tags),
+    )
+  })
+}
+
+function deleteNote(id: string): Promise<void> {
+  return runInDurableObject(vault, (_instance, state) => {
+    state.storage.sql.exec('DELETE FROM notes WHERE id = ?', id)
+  })
+}
+
+function search(query: string): Promise<SearchHit[]> {
+  return runInDurableObject(vault, (_instance, state) => searchNotes(state.storage.sql, query))
+}
+
 async function ids(query: string): Promise<string[]> {
-  return (await vault.search(query)).map(hit => hit.id)
+  return (await search(query)).map(hit => hit.id)
 }
 
 beforeEach(async () => {
-  vault = env.VAULT.getByName(crypto.randomUUID())
+  vault = openVault()
   for (const note of notes)
-    await vault.putNote(note)
+    await putNote(note)
 })
 
 describe('english search through porter', () => {
@@ -26,7 +53,7 @@ describe('english search through porter', () => {
   })
 
   it('ranks an exact title match first even when BM25 prefers another note', async () => {
-    const hits = await vault.search('durable objects')
+    const hits = await search('durable objects')
     expect(hits.map(hit => [hit.id, hit.exactTitle])).toEqual([
       ['do', true],
       ['do-limits', false],
@@ -52,7 +79,7 @@ describe('japanese search through trigram', () => {
 
 describe('like fallback on titles for queries shorter than 3 code points', () => {
   it('orders 東京 by exact title, then title prefix, then shorter title', async () => {
-    const hits = await vault.search('東京')
+    const hits = await search('東京')
     expect(hits.map(hit => hit.id)).toEqual([
       'tokyo',
       'tocho',
@@ -76,7 +103,7 @@ describe('like fallback on titles for queries shorter than 3 code points', () =>
   })
 
   it('counts code points, so a 2-code-point query with a surrogate pair uses the fallback', async () => {
-    await vault.putNote({
+    await putNote({
       id: 'yoshinoya',
       title: '𠮷野家の牛丼',
       body: '並盛り。',
@@ -138,7 +165,7 @@ describe('hostile query strings', () => {
   ]
 
   it.each(hostile)('does not throw for %j', async (query) => {
-    await expect(vault.search(query)).resolves.toBeInstanceOf(Array)
+    await expect(search(query)).resolves.toBeInstanceOf(Array)
   })
 
   it('does not let a NUL character turn the like pattern into a match-all', async () => {
@@ -154,7 +181,7 @@ describe('hostile query strings', () => {
   })
 
   it('does not apply a prefix query, so run* matches the token run and not runner', async () => {
-    await vault.putNote({
+    await putNote({
       id: 'runner',
       title: 'Runner shoes',
       body: 'Light runner shoes.',
@@ -164,7 +191,7 @@ describe('hostile query strings', () => {
   })
 
   it('keeps the notes table after a SQL injection attempt', async () => {
-    await vault.search('\'; DROP TABLE notes; --')
+    await search('\'; DROP TABLE notes; --')
     expect(await ids('cafe')).toEqual(['cafe'])
   })
 })
@@ -178,7 +205,7 @@ describe('sync between notes and both fts tables', () => {
   }
 
   it('replaces old terms with new terms after an update', async () => {
-    await vault.putNote({
+    await putNote({
       id: 'sushi',
       title: 'ラーメンの好み',
       body: '味噌ラーメンが好き。',
@@ -192,7 +219,7 @@ describe('sync between notes and both fts tables', () => {
   })
 
   it('removes a deleted note from both tables', async () => {
-    await vault.deleteNote('cafe')
+    await deleteNote('cafe')
     expect(await ids('cafe')).toEqual([])
     expect(await ids('opening hours')).toEqual([])
     await integrityCheck()

@@ -1,9 +1,9 @@
 import { runInDurableObject } from 'cloudflare:test'
-import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
+import { openVault } from './fixtures/vault'
 
 function probe<R>(run: (sql: SqlStorage) => R): Promise<R> {
-  return runInDurableObject(env.VAULT.getByName(crypto.randomUUID()), (_instance, state) => run(state.storage.sql))
+  return runInDurableObject(openVault(), (_instance, state) => run(state.storage.sql))
 }
 
 function matches(sql: SqlStorage, table: string, query: string): string[] {

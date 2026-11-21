@@ -1,0 +1,81 @@
+import type { VaultDurableObject } from '../../src/vault'
+import type { WriteInput } from '../../src/vault/inputs'
+import type { Actor, IndexJob } from '../../src/vault/model'
+import { runInDurableObject } from 'cloudflare:test'
+import { env } from 'cloudflare:workers'
+import { vi } from 'vitest'
+import { vaultStub } from '../../src/vault/stub'
+
+export const actor: Actor = { clientId: 'https://claude.ai/oauth/client', tokenId: 'tok_1', githubId: 42 }
+
+export function testVaultName(): string {
+  return `t${crypto.randomUUID().replaceAll('-', '').slice(0, 24)}`
+}
+
+export function openVault(name = testVaultName()): DurableObjectStub<VaultDurableObject> {
+  return vaultStub(env, name)
+}
+
+export function note(title: string, body: string, extra: Partial<WriteInput> = {}): WriteInput {
+  return {
+    title,
+    body,
+    type: 'fact',
+    source: { client: 'test' },
+    ...extra,
+  }
+}
+
+export async function created(vault: DurableObjectStub<VaultDurableObject>, input: WriteInput): Promise<{ id: string, version: number, path: string }> {
+  const result = await vault.write(actor, input)
+  if (result.status !== 'created')
+    throw new Error(`expected a created note, got ${result.status}`)
+  return result
+}
+
+export interface SentJob {
+  job: IndexJob
+  committedVersion: number | null
+}
+
+export async function captureJobs<R>(
+  vault: DurableObjectStub<VaultDurableObject>,
+  run: (instance: VaultDurableObject) => Promise<R>,
+  failSend = false,
+): Promise<{ result: R, jobs: IndexJob[], sent: SentJob[] }> {
+  return runInDurableObject(vault, async (instance: VaultDurableObject) => {
+    const queue = (instance as unknown as { env: Env }).env.INDEX_QUEUE
+    const send = queue.sendBatch.bind(queue)
+    const sent: SentJob[] = []
+    const spy = vi.spyOn(queue, 'sendBatch').mockImplementation(async (messages, options) => {
+      if (failSend)
+        throw new Error('queue unavailable')
+      for (const message of messages) {
+        const job = message.body as IndexJob
+        sent.push({ job, committedVersion: instance.exportNote(job.noteId)?.version ?? null })
+      }
+      return send(messages, options)
+    })
+    try {
+      const result = await run(instance)
+      return {
+        result,
+        jobs: sent.map(entry => entry.job),
+        sent,
+      }
+    }
+    finally {
+      spy.mockRestore()
+    }
+  })
+}
+
+export async function rejection(call: Promise<unknown>): Promise<string> {
+  try {
+    await call
+  }
+  catch (error) {
+    return (error as Error).message
+  }
+  throw new Error('expected the call to reject')
+}
