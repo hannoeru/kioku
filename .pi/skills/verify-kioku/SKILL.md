@@ -34,6 +34,7 @@ Run `$V doctor $RUN` first, and again whenever a result looks wrong. It exits no
 - Every listener on the port descends from this run's process.
 - HEAD still matches the revision at launch.
 - `/api/health` answers 200.
+- wrangler runs the source, not a redirected config. `pnpm build` writes `worker/.wrangler/deploy/config.json`, which points wrangler at the stale bundle in `dist/`. The helper always passes `--config wrangler.jsonc`, and `doctor` fails if the log shows a redirect.
 
 Never drive a port or instance that `doctor` does not accept. Never drive the owner's `pnpm dev` on port 8788.
 

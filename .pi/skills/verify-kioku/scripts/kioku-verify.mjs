@@ -127,6 +127,8 @@ async function up() {
   const log = openSync(join(dir, 'dev.log'), 'a')
   const child = spawn(wrangler, [
     'dev',
+    '--config',
+    'wrangler.jsonc',
     '--local',
     '--ip',
     '127.0.0.1',
@@ -179,6 +181,8 @@ async function doctor(run) {
   const revision = headRevision()
   if (revision !== meta.revision)
     problems.push(`HEAD moved from ${meta.revision.slice(0, 7)} to ${revision.slice(0, 7)}; wrangler reloads source changes, but restart if you switched branches`)
+  if (readFileSync(join(runPaths(run).dir, 'dev.log'), 'utf8').includes('redirected Wrangler configuration'))
+    problems.push('wrangler runs the built bundle from dist/, not the source; restart with kioku-verify up')
   const { status, body } = await health(meta.origin)
   if (status !== 200)
     problems.push(`/api/health returned ${status}: ${body}`)
@@ -213,6 +217,8 @@ function token(run, scopes = 'memory:read,memory:write,memory:admin') {
     'kv',
     'key',
     'put',
+    '--config',
+    'wrangler.jsonc',
     '--local',
     '--persist-to',
     state,
@@ -286,6 +292,8 @@ function mirror(run, notePath) {
       'r2',
       'object',
       'get',
+      '--config',
+      'wrangler.jsonc',
       '--local',
       '--persist-to',
       state,
