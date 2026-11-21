@@ -46,11 +46,22 @@ The code is in `worker/src/mcp/`:
 
 ### `memory_search`
 
-Finds notes by keywords and returns snippets. Annotations: read-only, idempotent.
+Finds notes by keywords and by meaning, and returns snippets. Annotations: read-only, idempotent.
 
 - Arguments: `query`; `filters` with `type` (one or a list), `tags` (all must match), `path_prefix`, `status` (default `active`) and `since` (ISO time); `mode` (`auto`, `keyword` or `semantic`, default `auto`); `limit` (1 to 50, default 10).
-- Output: `{ vault, mode_used: "keyword", notice?, results: [{ id, url, title, type, status, path, updated_at, score, snippet[] }] }`.
-- M1 has keyword search only. Every mode runs keyword search and reports `mode_used: "keyword"`. With `mode: "semantic"`, `notice` says that semantic search is not available yet.
+- Output: `{ vault, mode_used, notice?, results: [{ id, url, title, type, status, path, updated_at, score, snippet[] }] }`. `mode_used` is `hybrid`, `keyword` or `semantic`.
+- Modes:
+  - `auto`: the Worker embeds the query with `@cf/baai/bge-m3` and asks Vectorize for the nearest chunks in the vault namespace. The vault Durable Object fuses these with the keyword lists. `mode_used` is `hybrid`.
+  - `keyword`: keyword search only. Kioku makes no Workers AI or Vectorize call.
+  - `semantic`: vector hits only. The vault Durable Object still applies every filter.
+- If the embedding or the Vectorize query fails or takes more than 2 seconds, Kioku uses keyword search. Then `mode_used` is `keyword` and `notice` gives the reason.
+- Vectorize gets the `type` and `status` filters and the folder part of `path_prefix` (at most 64 bytes, the part that Vectorize indexes). The vault Durable Object checks the full path, `tags` and `since` for each hit, and it also checks `status` again, because vector metadata can be a few seconds old.
+- Ranking uses Reciprocal Rank Fusion (k = 60) with one weight for each list. All weights are in the table `RANKING` in `worker/src/search/fuse.ts`:
+  - A note whose title or `topic_key` is the same as the query (case-insensitive) comes first.
+  - Each keyword list (English BM25, trigram BM25, and the title `LIKE` list for terms shorter than 3 characters) has weight 1. The vector list has weight 0.8.
+  - Pinned notes get a factor of 1.2. Notes of type `event` and `task` lose score with age: a half-life of 30 days, but never below half. Other types do not decay.
+- Snippets of a hit that only the vector list found come from its best chunk, not from the start of the body.
+- A note written a few seconds ago can be missing from vector hits, because the Queue indexes it after the write. Keyword search finds it at once.
 
 ### `memory_read`
 
@@ -65,6 +76,7 @@ Loads the context for a session in one call. Annotations: read-only, idempotent.
 
 - Arguments: `topic`; `depth` (1 or 2 link hops, default 1); `timeframe` (such as `24h`, `7d` or `2w`, default `7d`); `budget_tokens` (100 to 50,000, default 2,000).
 - Output: `{ vault, pinned[], recent[], related[], budget_tokens, used_tokens, omitted, token_estimate }`. Each item is `{ id, url, title, type, hop?, content }`. Pinned notes come in full. Recent and related notes come as excerpts of 600 characters.
+- The topic notes come from the same hybrid search as `memory_search` in `auto` mode, with status `active`. If the semantic part fails, keyword search finds them.
 - The vault estimates tokens as JSON characters / 4 of each item before the tool adds the provenance wrapper. The result can therefore be a little larger than `budget_tokens`.
 
 ### `memory_write`
@@ -75,7 +87,12 @@ Creates a note, or supersedes one. Annotations: not read-only, not destructive, 
 - Output: `{ status, message, vault, id?, version?, path?, url?, superseded?, duplicates[], deleted_at?, rules? }`.
 - `status` is one of:
   - `created`: the note is written. `duplicates` lists similar notes that `on_duplicate: "create"` let through.
-  - `duplicates`: nothing is written. `duplicates` lists the candidates with `score` and `reason` (`topic_key`, `title` or `similar_title`). Keyword dedup matches titles by trigram similarity of 0.6 or more, so it does not catch short Japanese title variants such as 東京の天気 and 東京の天気予報. Semantic dedup in M2 catches them.
+  - `duplicates`: nothing is written. `duplicates` lists the candidates with `score` and `reason` (`topic_key`, `title`, `similar_title` or `similar_meaning`).
+- Dedup has two parts:
+  - Keyword dedup finds the same `topic_key`, the same title (case-insensitive), or a title with trigram similarity of 0.6 or more. It does not catch short Japanese title variants such as 東京の天気 and 東京の天気予報.
+  - Semantic dedup catches them. Before the write, the Worker embeds the title and the first paragraph of the body and asks Vectorize for the nearest active notes. The vault Durable Object adds each active note with a cosine score of 0.8 or more (`SIMILAR_MEANING_MIN` in `worker/src/vault/store.ts`) with reason `similar_meaning`.
+- If the embedding or the Vectorize query fails, the write continues with keyword dedup only, and `message` says so.
+- Vectorize shows a note a few seconds after its write. If two writes of near-duplicate notes come in that time, only keyword dedup can catch the second one.
   - `tombstoned`: nothing is written, because the user deleted the same content before.
   - `rejected`: nothing is written, because the text looks like it contains a secret. `message` names each finding, and `rules` lists the IDs of the secret rules that matched, each one time. This result also has `isError: true`.
 - The tool sets `source.client` to the client ID of the connection, `source.client_name` to the client name and, for a CIMD client, `source.client_domain` to its verified domain. The agent cannot set or override these keys.
