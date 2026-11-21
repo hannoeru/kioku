@@ -153,6 +153,32 @@ After the first deploy, you can connect the repository so that each push to `mai
 
 The same setup works from the terminal with `cf user tokens create`, `cf builds tokens create` and `cf builds workers create --body '<json>'`. Run `cf schema builds workers create` for the request shape. In the request, each build variable is an object, `{"value": "...", "is_secret": false}`.
 
+## Dashboard
+
+The same Worker serves a dashboard on your origin. Open `https://<host>/` and sign in with GitHub. Without a session, the dashboard sends you to the sign-in page and back.
+
+Use the dashboard to review and correct memory:
+
+- Browse notes with filters, and search by keyword or by meaning. The search page shows which mode answered.
+- Read a note with its links. A link to a note that does not exist yet is marked.
+- Edit a note. If an agent changed it while you edited, the dashboard shows the current text and a diff, and you choose which text to keep.
+- See the history of a note, compare any two versions, and restore an old version.
+- Archive a note, or delete it for good. After a delete, the dashboard shows until when backup copies remain.
+- Create and revoke personal access tokens. The dashboard shows a new token only once.
+- Revoke a connected app, such as Claude or ChatGPT.
+- Read the audit log and the drift report, and download the vault as a zip.
+
+The dashboard treats note text as untrusted. It shows raw HTML as text, opens only web and mail links, and never loads images from notes. `dashboard/public/_headers` sets a Content-Security-Policy that allows scripts only from your origin.
+
+These paths always go to the Worker: `/api/*`, `/mcp`, `/oauth/*`, `/authorize`, `/login`, `/tokens` and `/.well-known/*` (`assets.runWorkerFirst` in `worker/cloudflare.config.ts`). Every other page address gets the dashboard.
+
+### Work on the dashboard
+
+- `pnpm dev` in `worker/` serves the Worker and the dashboard from one Vite server on http://localhost:8788, with hot reload for `dashboard/`. Sign in at http://localhost:8788/ as in [Run locally](#run-locally). The session cookie has the `__Host-` prefix, so it needs a secure context. Chrome and Firefox treat `http://localhost` as secure, so use one of them.
+- Vite builds the Worker and its assets from `worker/`. So `worker/vite.config.ts` adds the dashboard plugins from `dashboard/plugins.ts`, and `worker/index.html` loads `dashboard/src/main.ts`. `pnpm build` puts the dashboard in the assets of the Build Output, and Workers Builds needs no extra step.
+- The dashboard takes its API types from `worker/src/api/v1/contract.ts`. `pnpm --filter @kioku/dashboard typecheck` first writes declarations of the worker to `worker/.cloudflare/dashboard-types/`, then runs `vue-tsc`. Run it once so that your editor finds the types.
+- `pnpm --filter @kioku/dashboard test` runs the component tests in happy-dom against a fake API.
+
 ## Abuse limits
 
 Some OAuth endpoints write to KV before anyone signs in. The Workers Free plan allows 1,000 KV writes a day, so Kioku limits these endpoints:
