@@ -68,10 +68,12 @@ const OPEN = '---\n'
 const CLOSE = '\n---\n'
 
 export function renderNote(note: MirrorNote): string {
-  const { body, extra_frontmatter, ...fixed } = note
+  const { body, extra_frontmatter } = note
+  const values = new Map<string, unknown>(Object.entries(note))
   const fields: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(fixed)) {
-    if (value !== null)
+  for (const key of fixedKeys) {
+    const value = values.get(key)
+    if (value !== null && value !== undefined)
       fields[key] = value
   }
   for (const [key, value] of Object.entries(extra_frontmatter)) {

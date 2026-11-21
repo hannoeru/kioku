@@ -152,6 +152,29 @@ One SQLite Durable Object per vault holds notes, FTS and links.
     expect(text).toContain('\npermalink: memory-mcp\n')
     expect(text).not.toContain('shadow')
   })
+
+  it('writes the fixed fields in the documented order whatever the key order of the input', () => {
+    const shuffled = Object.fromEntries(Object.entries(designExample).reverse()) as unknown as MirrorNote
+    const text = renderNote(shuffled)
+    expect(text).toBe(renderNote(designExample))
+    const keys = text.split('\n---\n')[0]!.split('\n').slice(1).map(line => line.split(':')[0])
+    expect(keys).toEqual([
+      'id',
+      'title',
+      'type',
+      'tags',
+      'path',
+      'topic_key',
+      'status',
+      'version',
+      'supersedes',
+      'superseded_by',
+      'pinned',
+      'source',
+      'created_at',
+      'updated_at',
+    ].filter(key => keys.includes(key)))
+  })
 })
 
 describe('parseNoteFile', () => {
