@@ -4,11 +4,11 @@
   "private": true,
   "license": "MIT",
   "scripts": {
-    "dev": "vite dev",
-    "build": "vite build",
-    "deploy": "vite build && wrangler deploy",
-    "cf-typegen": "wrangler types",
-    "typecheck": "wrangler types --check && tsc --noEmit",
+    "dev": "cf dev",
+    "build": "cf build",
+    "deploy": "cf deploy",
+    "cf-typegen": "cf workers types",
+    "typecheck": "cf workers types && tsc --noEmit",
     "test": "vitest run",
     "db:generate": "sh -c 'drizzle-kit generate \"$@\" && eslint --fix drizzle' --"
   },
@@ -26,11 +26,11 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "1.70.1",
+    "@cloudflare/vite-plugin": "2.0.0-rc.3",
     "@cloudflare/vitest-plugin": "1.8.5",
+    "cf": "1.0.0-rc.2",
     "drizzle-kit": "0.31.11",
     "vite": "8.3.8",
-    "vitest": "5.1.1",
-    "wrangler": "4.165.0"
+    "vitest": "5.1.1"
   }
 }

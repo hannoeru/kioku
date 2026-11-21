@@ -19,7 +19,7 @@ pnpm check
 - Tests must not need a Cloudflare account or the network. Put Workers AI and Vectorize behind a small interface and use a fake in tests.
 - Never commit secrets. Local secrets go in `worker/.dev.vars`, which Git ignores.
 - Write commit messages and pull request titles in the [Conventional Commits](https://www.conventionalcommits.org/) format.
-- After you change `worker/wrangler.jsonc`, run `pnpm cf-typegen` in `worker/` and commit the result.
+- `worker/cloudflare.config.ts` is the only Worker configuration. `pnpm typecheck` generates the `Env` types from it into `worker/.cloudflare/types/`, which Git ignores.
 
 [AGENTS.md](AGENTS.md) has the full conventions for people and coding agents.
 

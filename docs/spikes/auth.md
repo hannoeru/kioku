@@ -15,7 +15,6 @@ Still open: the owner must connect claude.ai, ChatGPT and Grok to a deployed Wor
 | `@modelcontextprotocol/server` | 2.4.0 | The exact peer version of `agents` 0.33.0. |
 | `zod` | 4.6.7 | |
 | `hono` | 4.13.19 | Already in the project. |
-| `wrangler` | 4.165.0 | Already in the project. |
 | `@cloudflare/vitest-plugin` | 1.8.5 | Already in the project. |
 
 ## Routes
@@ -70,7 +69,7 @@ Outbound requests to GitHub and to CIMD documents are mocked with `vi.spyOn(glob
 
 ## Local origin
 
-`PUBLIC_ORIGIN` (a wrangler var) sets the resource (`${PUBLIC_ORIGIN}/mcp`), the authorization server in the resource metadata, the GitHub callback URL and the host that `createMcpHandler` accepts. zod checks it at startup. A bad value stops the Worker.
+`PUBLIC_ORIGIN` (a text binding in `cloudflare.config.ts`) sets the resource (`${PUBLIC_ORIGIN}/mcp`), the authorization server in the resource metadata, the GitHub callback URL and the host that `createMcpHandler` accepts. zod checks it at startup. A bad value stops the Worker.
 
 The library accepts `http` for the resource and issuer only on a loopback host (`localhost`, `127.0.0.0/8`, `::1`). So `http://localhost:8788` works for dev and tests, and every other host needs `https`. The tests also pass with `PUBLIC_ORIGIN=https://kioku.example.com`.
 
@@ -97,13 +96,13 @@ The issuer is the origin of the request (`OAuthProvider` derives it). Use only t
 
 ## Deploy and connect hosted clients
 
-The owner does these steps. The other M0 spikes cover the remaining bindings in `wrangler.jsonc`. The client menu names below can change; I did not check them against the live apps.
+The owner does these steps. The other M0 spikes cover the remaining bindings in `worker/cloudflare.config.ts`. [README.md](../../README.md), "Deploy", has the current commands. The client menu names below can change; I did not check them against the live apps.
 
-1. Choose the public origin, for example `https://kioku.<your-domain>`. Set `vars.PUBLIC_ORIGIN` in `worker/wrangler.jsonc` to it. Put `PUBLIC_ORIGIN=http://localhost:8788` in `worker/.dev.vars` so local dev keeps working. Run `pnpm cf-typegen`.
-2. Create the `OAUTH_KV` namespace (`wrangler kv namespace create OAUTH_KV`) and put its `id` in the binding, unless your wrangler version provisions it on deploy.
+1. Choose the public origin, for example `https://kioku.<your-domain>`. Export it as `KIOKU_PUBLIC_ORIGIN` before you build or deploy. Local dev keeps `http://localhost:8788`.
+2. Create the `OAUTH_KV` namespace (`pnpm exec cf kv namespaces create --title kioku-oauth`) and put its `id` in the binding: `bindings.kv({ id: '<id>' })`.
 3. Create a second GitHub App as in local development, with the callback URL `https://<your-host>/oauth/github/callback`.
-4. Set the secrets: `wrangler secret put GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `COOKIE_SECRET` and `ALLOWED_GITHUB_IDS`.
-5. Deploy: `pnpm deploy` in `worker/`. Then check `https://<your-host>/.well-known/oauth-authorization-server`.
+4. Put the secrets `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `COOKIE_SECRET` and `ALLOWED_GITHUB_IDS` in `worker/.env.secrets`.
+5. Deploy: `KIOKU_PUBLIC_ORIGIN=https://<your-host> pnpm run deploy --secrets-file .env.secrets` in `worker/`. Then check `https://<your-host>/.well-known/oauth-authorization-server`.
 6. claude.ai: Settings, Connectors, Add custom connector. URL `https://<your-host>/mcp`. Then ask Claude to call `whoami`.
 7. ChatGPT: Settings, Apps and Connectors, Advanced, turn on Developer mode. Create a connector with URL `https://<your-host>/mcp` and OAuth authentication. Then call `whoami`.
 8. Grok: add a custom connector with URL `https://<your-host>/mcp` (see https://docs.x.ai/grok/connectors). Then call `whoami`.

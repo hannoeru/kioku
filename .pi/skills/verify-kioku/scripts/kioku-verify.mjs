@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
 const worker = join(repo, 'worker')
-const wrangler = join(worker, 'node_modules/.bin/wrangler')
+const cf = join(worker, 'node_modules/.bin/cf')
 const runsDir = join(repo, '.verify-runs')
 const verifyGithubId = 1
 
@@ -112,35 +112,48 @@ function headRevision() {
   return execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
 }
 
+function viteConfig({ dir, port, origin }) {
+  return `import { cloudflare } from ${JSON.stringify(join(worker, 'node_modules/@cloudflare/vite-plugin'))}
+
+export default {
+  root: ${JSON.stringify(worker)},
+  envDir: ${JSON.stringify(dir)},
+  cacheDir: ${JSON.stringify(join(dir, 'vite-cache'))},
+  server: { host: '127.0.0.1', port: ${port}, strictPort: true },
+  plugins: [
+    cloudflare({
+      persistState: { path: ${JSON.stringify(join(dir, 'state'))} },
+      types: { generate: false },
+      config: loaded => ({
+        ...loaded,
+        worker: { ...loaded.worker, env: { ...loaded.worker.env, PUBLIC_ORIGIN: { type: 'text', value: ${JSON.stringify(origin)} } } },
+      }),
+    }),
+  ],
+}
+`
+}
+
 async function up() {
   const run = `${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}-${randomBytes(3).toString('hex')}`
   const dir = join(runsDir, run)
   mkdirSync(join(dir, 'evidence'), { recursive: true })
   const port = await freePort()
   const origin = `http://localhost:${port}`
-  writeFileSync(join(dir, 'vars.env'), [
+  writeFileSync(join(dir, '.dev.vars'), [
     'GITHUB_CLIENT_ID=verify-client',
     'GITHUB_CLIENT_SECRET=verify-secret',
     `COOKIE_SECRET=${randomBytes(32).toString('hex')}`,
     `ALLOWED_GITHUB_IDS=${verifyGithubId}`,
     '',
   ].join('\n'))
+  writeFileSync(join(dir, 'vite.config.mjs'), viteConfig({ dir, port, origin }))
   const log = openSync(join(dir, 'dev.log'), 'a')
-  const child = spawn(wrangler, [
+  const child = spawn(cf, [
     'dev',
+    '--',
     '--config',
-    'wrangler.jsonc',
-    '--local',
-    '--ip',
-    '127.0.0.1',
-    '--port',
-    String(port),
-    '--persist-to',
-    join(dir, 'state'),
-    '--env-file',
-    join(dir, 'vars.env'),
-    '--var',
-    `PUBLIC_ORIGIN:${origin}`,
+    join(dir, 'vite.config.mjs'),
   ], {
     cwd: worker,
     detached: true,
@@ -159,7 +172,7 @@ async function up() {
   const deadline = Date.now() + 120_000
   while (Date.now() < deadline) {
     if (!alive(child.pid))
-      fail(`wrangler exited during startup; see ${join(dir, 'dev.log')}`)
+      fail(`cf dev exited during startup; see ${join(dir, 'dev.log')}`)
     const { status, body } = await health(origin)
     if (status === 200 && JSON.parse(body).ok === true) {
       console.log(run)
@@ -181,9 +194,9 @@ async function doctor(run) {
     problems.push(`port ${meta.port} is not owned by this run (listeners: ${owners.join(', ') || 'none'})`)
   const revision = headRevision()
   if (revision !== meta.revision)
-    problems.push(`HEAD moved from ${meta.revision.slice(0, 7)} to ${revision.slice(0, 7)}; wrangler reloads source changes, but restart if you switched branches`)
-  if (readFileSync(join(runPaths(run).dir, 'dev.log'), 'utf8').includes('redirected Wrangler configuration'))
-    problems.push('wrangler runs the built bundle from dist/, not the source; restart with kioku-verify up')
+    problems.push(`HEAD moved from ${meta.revision.slice(0, 7)} to ${revision.slice(0, 7)}; Vite reloads source changes, but restart if you switched branches`)
+  if (!readFileSync(join(runPaths(run).dir, 'dev.log'), 'utf8').includes(`Delegating to '${join(worker, 'node_modules/vite/bin/vite.js')}' dev`))
+    problems.push('cf dev did not start the Vite dev server of this checkout; restart with kioku-verify up')
   const { status, body } = await health(meta.origin)
   if (status !== 200)
     problems.push(`/api/health returned ${status}: ${body}`)
@@ -199,8 +212,16 @@ async function doctor(run) {
     process.exit(1)
 }
 
-function token(run, scopes = 'memory:read,memory:write,memory:admin') {
-  const { dir, state } = runPaths(run)
+async function kvNamespaceId(origin, title) {
+  const response = await fetch(`${origin}/cdn-cgi/local/explorer/api/storage/kv/namespaces`)
+  const namespace = (await response.json()).result?.find(entry => entry.title === title)
+  if (!namespace)
+    fail(`the run has no local KV namespace ${title}`)
+  return namespace.id
+}
+
+async function token(run, scopes = 'memory:read,memory:write,memory:admin') {
+  const { dir, state, meta } = runPaths(run)
   const plaintext = `kioku_pat_${randomBytes(32).toString('base64url')}`
   const now = Math.floor(Date.now() / 1000)
   const record = JSON.stringify({
@@ -214,18 +235,17 @@ function token(run, scopes = 'memory:read,memory:write,memory:admin') {
     expiresAt: now + 86_400,
   })
   const key = `kioku-pat:${createHash('sha256').update(plaintext).digest('hex')}`
-  execFileSync(wrangler, [
+  execFileSync(cf, [
     'kv',
-    'key',
+    'keys',
     'put',
-    '--config',
-    'wrangler.jsonc',
+    key,
     '--local',
     '--persist-to',
     state,
-    '--binding',
-    'OAUTH_KV',
-    key,
+    '--namespace-id',
+    await kvNamespaceId(meta.origin, 'OAUTH_KV'),
+    '--body',
     record,
     '--metadata',
     record,
@@ -305,17 +325,17 @@ function mirror(run, notePath) {
   const { state } = runPaths(run)
   let out = ''
   try {
-    out = execFileSync(wrangler, [
+    out = execFileSync(cf, [
       'r2',
-      'object',
+      'objects',
       'get',
-      '--config',
-      'wrangler.jsonc',
+      `notes/personal/${notePath}.md`,
+      '--bucket-name',
+      'kioku-mirror',
       '--local',
       '--persist-to',
       state,
-      `kioku-mirror/notes/personal/${notePath}.md`,
-      '--pipe',
+      '--text',
     ], {
       cwd: worker,
       encoding: 'utf8',
@@ -341,7 +361,12 @@ async function down(run) {
     await new Promise(done => setTimeout(done, 250))
   if (listenerPids(meta.port).length > 0)
     fail(`port ${meta.port} still has a listener after 30 s; check it before you kill anything`)
-  for (const name of ['state', 'vars.env', 'tokens'])
+  for (const name of [
+    'state',
+    '.dev.vars',
+    'tokens',
+    'vite-cache',
+  ])
     rmSync(join(dir, name), { recursive: true, force: true })
   console.log(`stopped ${run}; evidence kept in ${join(dir, 'evidence')} and ${join(dir, 'dev.log')}`)
 }
@@ -352,7 +377,7 @@ switch (command) {
     break
   case 'doctor': await doctor(run)
     break
-  case 'token': token(run, rest[0])
+  case 'token': await token(run, rest[0])
     break
   case 'mcp': await rpc(run, 'tools/call', JSON.stringify({
     name: rest[0],

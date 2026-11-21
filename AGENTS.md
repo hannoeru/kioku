@@ -15,15 +15,18 @@ Run from the repository root:
 
 - `pnpm install`: install all workspace packages.
 - `pnpm lint`: ESLint with `@antfu/eslint-config`. `pnpm lint:fix` fixes what it can.
-- `pnpm typecheck`: `wrangler types --check` and `tsc --noEmit` in each package.
+- `pnpm typecheck`: in `worker/`, `cf workers types` (it writes `.cloudflare/types/index.d.ts` from `cloudflare.config.ts`) and then `tsc --noEmit` in each package.
 - `pnpm test`: Vitest in each package. Worker tests run in workerd through `@cloudflare/vitest-plugin`.
 - `pnpm check`: lint, typecheck and test. Run it before you report a task as done.
 - To prove a `worker/` change end to end on a real, isolated instance, use the `verify-kioku` skill (`.pi/skills/verify-kioku/SKILL.md`).
 
 In `worker/`:
 
-- `pnpm dev`: Vite dev server with `@cloudflare/vite-plugin` on http://localhost:8788.
-- `pnpm cf-typegen`: regenerate `worker-configuration.d.ts` after you change `wrangler.jsonc`. Commit the result.
+- `pnpm dev`: `cf dev`, which starts the Vite dev server with `@cloudflare/vite-plugin` on http://localhost:8788.
+- `pnpm build`: `cf build`, which writes the Build Output to `.cloudflare/output/v1/`. It is a production build, so it needs `KIOKU_PUBLIC_ORIGIN` (an `https` origin). Any valid origin works for a local check, for example `KIOKU_PUBLIC_ORIGIN=https://kioku.example.com pnpm build`.
+- `pnpm cf-typegen`: `cf workers types`. Run it after you change `cloudflare.config.ts` so that your editor sees the new `Env`. Git ignores the generated file.
+
+The Worker uses the `cf` CLI and `worker/cloudflare.config.ts`. Do not add a Wrangler configuration file. To find a `cf` command, use `cf cli search "<task>"` and `--help`.
 
 ## Layout
 
@@ -35,7 +38,7 @@ In `worker/`:
 
 - Pin every dependency to an exact version. Do not add a dependency outside the stack in the design without approval from the owner.
 - Check each API against its current documentation (Cloudflare `llms.txt` pages, package READMEs and type definitions) before you use it. Many of these APIs changed recently: `createMcpHandler` replaced `McpAgent`, the MCP SDK is v2 (`@modelcontextprotocol/server`), `@cloudflare/workers-oauth-provider` is 1.x, and `@cloudflare/vitest-pool-workers` is now `@cloudflare/vitest-plugin`.
-- `@types/node` goes only in packages that run in Node (`scripts/`, `cli/`). The worker gets its types from `wrangler types`.
+- `@types/node` goes only in packages that run in Node (`scripts/`, `cli/`). The worker gets its types from `cf workers types`.
 - Use zod for all schemas. The MCP SDK requires it, and the stack has no second schema library.
 - Tests run locally with `remoteBindings: false`. They must not need a Cloudflare account. Workers AI and Vectorize have no local simulation, so put them behind a small interface and give tests a fake.
 - Never commit secrets. Local secrets go in `worker/.dev.vars`, which Git ignores. `worker/.dev.vars.example` lists the names.
