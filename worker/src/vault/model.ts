@@ -11,19 +11,7 @@ export interface Actor {
   githubId: number
 }
 
-type JsonLeaf = string | number | boolean | null
-type Json1 = JsonLeaf | JsonLeaf[] | { [key: string]: JsonLeaf }
-type Json2 = JsonLeaf | Json1[] | { [key: string]: Json1 }
-type Json3 = JsonLeaf | Json2[] | { [key: string]: Json2 }
-// A recursive JSON type through the Durable Object RPC stub types fails with TS2589, so RPC results use JSON four levels deep. It stays assignable to MirrorNote.
-export type RpcJson = JsonLeaf | Json3[] | { [key: string]: Json3 }
-
-export type VaultMirrorNote = Omit<MirrorNote, 'source' | 'frontmatter'> & {
-  source: RpcJson | null
-  frontmatter: Record<string, RpcJson>
-}
-
-export type Note = VaultMirrorNote & { content_hash: string }
+export type Note = MirrorNote & { content_hash: string }
 
 export const NOTE_BODY_MAX_BYTES = 64 * 1024
 

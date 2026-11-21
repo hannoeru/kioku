@@ -3,6 +3,10 @@ import type { AuthProps } from '../auth/props'
 import { McpServer } from '@modelcontextprotocol/server'
 import { getMcpAuthContext } from 'agents/mcp/server'
 import { z } from 'zod'
+import { callerFrom } from './access'
+import { serverInstructions } from './instructions'
+import { registerNoteResources } from './resources'
+import { registerMemoryTools } from './tools'
 
 const whoamiOutput = z.object({
   githubId: z.number().int(),
@@ -13,8 +17,9 @@ const whoamiOutput = z.object({
 })
 
 export function createKiokuServer({ authInfo }: McpRequestContext): McpServer {
-  const server = new McpServer({ name: 'kioku', version: '0.0.0' })
+  const server = new McpServer({ name: 'kioku', version: '0.1.0' }, { instructions: serverInstructions })
   const props = getMcpAuthContext()?.props as AuthProps | undefined
+  const caller = callerFrom(authInfo, props)
 
   server.registerTool(
     'whoami',
@@ -47,6 +52,8 @@ export function createKiokuServer({ authInfo }: McpRequestContext): McpServer {
       }
     },
   )
+  registerMemoryTools(server, caller)
+  registerNoteResources(server, caller)
 
   return server
 }

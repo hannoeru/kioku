@@ -1,0 +1,47 @@
+import type { AuthInfo } from '@modelcontextprotocol/server'
+import type { AuthProps } from '../auth/props'
+import type { MemoryScope } from '../auth/scopes'
+import type { Actor } from '../vault/model'
+import { hasScopes } from '../auth/scopes'
+
+export interface Caller {
+  actor: Actor
+  scopes: string[]
+  vaults: string[]
+}
+
+export function callerFrom(authInfo: AuthInfo | undefined, props: AuthProps | undefined): Caller | undefined {
+  if (!authInfo || !props)
+    return undefined
+  return {
+    actor: {
+      clientId: authInfo.clientId,
+      githubId: props.githubId,
+      ...(props.tokenId !== undefined && { tokenId: props.tokenId }),
+    },
+    scopes: authInfo.scopes,
+    vaults: props.vaults,
+  }
+}
+
+export function signedIn(caller: Caller | undefined): Caller {
+  if (!caller)
+    throw new Error('This request has no signed-in user')
+  return caller
+}
+
+export function requireScope(caller: Caller, scope: MemoryScope, action: string): void {
+  if (!hasScopes(caller.scopes, [scope]))
+    throw new Error(`Refused: ${action} needs the ${scope} scope, and this connection has only ${caller.scopes.join(' ') || 'no scopes'}. Ask the user to reconnect Kioku with ${scope}, or to use a personal access token that has it.`)
+}
+
+export function vaultFor(caller: Caller, vault: string | undefined): string {
+  const name = vault ?? caller.vaults[0]
+  if (name === undefined || !caller.vaults.includes(name))
+    throw new Error(`Refused: vault ${JSON.stringify(name ?? '')} is not available to this connection. Available vaults: ${caller.vaults.join(', ') || 'none'}.`)
+  return name
+}
+
+export function memoryUrl(vault: string, path: string): string {
+  return `memory://${vault}/${path}`
+}

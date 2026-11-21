@@ -1,3 +1,4 @@
+import type { JsonValue } from '../markdown/note'
 import type { NoteFilter } from '../search/search'
 import type { ContextParams, ListParams, SearchParams } from './inputs'
 import type { NoteStatus, NoteType } from './model'
@@ -219,7 +220,9 @@ export interface ContextItem {
   title: string
   type: NoteType
   path: string
+  version: number
   updated_at: string
+  source: JsonValue | null
   text: string
   hop?: number
 }
@@ -239,7 +242,9 @@ const SECTION_LIMIT = 20
 const TOPIC_SEEDS = 5
 const UNIT_MS = { h: 3_600_000, d: 86_400_000, w: 604_800_000 } as const
 
-interface ContextRow extends Record<string, SqlStorageValue> { id: string, title: string, type: NoteType, path: string, updated_at: string, body: string }
+interface ContextRow extends Record<string, SqlStorageValue> { id: string, title: string, type: NoteType, path: string, version: number, updated_at: string, source_json: string, body: string }
+
+const CONTEXT_COLUMNS = 'id, title, type, path, version, updated_at, source_json, body'
 
 function excerpt(body: string): string {
   const chars = [...body]
@@ -264,19 +269,19 @@ export function buildContext(sql: SqlStorage, input: ContextParams, now = Date.n
   const since = new Date(now - Number(input.timeframe.slice(0, -1)) * UNIT_MS[unit]).toISOString()
   const rowsFor = (ids: string[]): ContextRow[] => {
     const byId = new Map(sql.exec<ContextRow>(
-      `SELECT id, title, type, path, updated_at, body FROM notes WHERE id IN (SELECT value FROM json_each(?))`,
+      `SELECT ${CONTEXT_COLUMNS} FROM notes WHERE id IN (SELECT value FROM json_each(?))`,
       JSON.stringify(ids),
     ).toArray().map(row => [row.id, row]))
     return ids.flatMap(id => byId.get(id) ?? [])
   }
 
   const pinned = sql.exec<ContextRow>(
-    `SELECT id, title, type, path, updated_at, body FROM notes WHERE status = 'active' AND pinned = 1
+    `SELECT ${CONTEXT_COLUMNS} FROM notes WHERE status = 'active' AND pinned = 1
      ORDER BY updated_at DESC, id DESC LIMIT ?`,
     SECTION_LIMIT,
   ).toArray()
   const recent = sql.exec<ContextRow>(
-    `SELECT id, title, type, path, updated_at, body FROM notes WHERE status = 'active' AND pinned = 0 AND updated_at >= ?
+    `SELECT ${CONTEXT_COLUMNS} FROM notes WHERE status = 'active' AND pinned = 0 AND updated_at >= ?
      ORDER BY updated_at DESC, id DESC LIMIT ?`,
     since,
     SECTION_LIMIT,
@@ -316,7 +321,9 @@ export function buildContext(sql: SqlStorage, input: ContextParams, now = Date.n
       title: row.title,
       type: row.type,
       path: row.path,
+      version: row.version,
       updated_at: row.updated_at,
+      source: JSON.parse(row.source_json) as JsonValue | null,
       text,
       ...(hop !== undefined && { hop }),
     }
