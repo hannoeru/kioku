@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { Buffer } from 'node:buffer'
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -20,6 +21,7 @@ const usage = `usage:
   kioku-verify mcp <run> <tool> [json]    call an MCP tool with the run's PAT
   kioku-verify rpc <run> <method> [json]  send any MCP JSON-RPC method with the run's PAT
   kioku-verify context <run> [query]      GET /api/context?<query> with the run's PAT
+  kioku-verify export <run> [query]       GET /api/export?<query> with the run's PAT, save the zip, print its path
   kioku-verify http <run> <method> <path> [curl args...]   raw request, response saved as evidence
   kioku-verify mirror <run> <note path>   print the R2 mirror file of a note
   kioku-verify down <run>                 stop the instance and delete its state; evidence stays`
@@ -45,7 +47,7 @@ function runPaths(run) {
 
 function saveEvidence(run, label, content) {
   const { evidence } = runPaths(run)
-  const index = String(readdirSync(evidence).length + 1).padStart(3, '0')
+  const index = String(readdirSync(evidence).filter(name => name.endsWith('.txt')).length + 1).padStart(3, '0')
   const file = join(evidence, `${index}-${label.replace(/\W+/g, '_').slice(0, 60)}.txt`)
   writeFileSync(file, content)
   return file
@@ -306,6 +308,32 @@ async function context(run, query = '') {
     process.exit(1)
 }
 
+async function exportZip(run, query = '') {
+  const { dir, meta } = runPaths(run)
+  const path = `/api/export${query
+    ? `?${query}`
+    : ''}`
+  const response = await fetch(`${meta.origin}${path}`, {
+    headers: { authorization: `Bearer ${process.env.KIOKU_VERIFY_TOKEN ?? tokenFor(run, dir)}` },
+  })
+  const headers = [...response.headers].map(([name, value]) => `< ${name}: ${value}`).join('\n')
+  const body = Buffer.from(await response.arrayBuffer())
+  const file = saveEvidence(run, `export-${query}`, '')
+  const zip = response.ok
+    ? file.replace(/\.txt$/, '.zip')
+    : undefined
+  const summary = zip
+    ? `zip saved to ${zip} (${body.length} bytes)`
+    : body.toString('utf8')
+  writeFileSync(file, `> GET ${path} (Authorization: Bearer <run PAT>)\n< HTTP ${response.status}\n${headers}\n${summary}\n`)
+  if (zip)
+    writeFileSync(zip, body)
+  console.log(zip ?? summary)
+  console.error(`HTTP ${response.status}; evidence ${file}`)
+  if (!response.ok)
+    process.exit(1)
+}
+
 function http(run, method, path, extra) {
   const { meta } = runPaths(run)
   const out = execFileSync('curl', [
@@ -387,6 +415,8 @@ switch (command) {
   case 'rpc': await rpc(run, rest[0], rest[1])
     break
   case 'context': await context(run, rest[0])
+    break
+  case 'export': await exportZip(run, rest[0])
     break
   case 'http': http(run, rest[0], rest[1], rest.slice(2))
     break

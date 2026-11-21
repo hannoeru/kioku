@@ -5,7 +5,7 @@ description: Drive a real, isolated Kioku Worker the way an MCP client does (HTT
 
 # Verify Kioku
 
-Kioku's user surface is HTTP: MCP JSON-RPC on `/mcp`, OAuth endpoints, the consent page, `/api/context` and `/api/health`. One helper starts an isolated `cf dev` instance and drives it.
+Kioku's user surface is HTTP: MCP JSON-RPC on `/mcp`, OAuth endpoints, the consent page, `/api/context`, `/api/export` and `/api/health`. One helper starts an isolated `cf dev` instance and drives it.
 
 ```sh
 V=.pi/skills/verify-kioku/scripts/kioku-verify.mjs   # run from the repository root, under `mise exec --` if node is not 26
@@ -45,6 +45,7 @@ Never drive a port or instance that `doctor` does not accept. Never drive the ow
 - **Tools:** `$V mcp $RUN <tool> '<json arguments>'` sends `tools/call`. Read the JSON-RPC `result.structuredContent`, and `result.isError` for refusals.
 - **Other MCP methods:** `$V rpc $RUN <method> '<json params>'` (for example `tools/list` or `resources/read`).
 - **Context endpoint:** `$V context $RUN '[query]'` sends `GET /api/context?<query>` with the run's PAT, or with `KIOKU_VERIFY_TOKEN`. The evidence file does not hold the token.
+- **Export:** `$V export $RUN '[query]'` sends `GET /api/export?<query>` with the run's PAT, or with `KIOKU_VERIFY_TOKEN`. On 200 it saves the zip as `evidence/NNN-export_<query>.zip` and prints its path, so `Z=$($V export $RUN)` works. The `.txt` with the same number holds the status and the headers.
 - **Raw HTTP:** `$V http $RUN <METHOD> <path> [curl args...]` returns headers and body. Use it for unauthenticated paths.
 - **Mirror:** `$V mirror $RUN <note path>` prints the R2 object `notes/personal/<path>.md` with `cf r2 objects get --local --persist-to <state>`, or exits 1 when it does not exist.
 
@@ -52,7 +53,7 @@ Use the feature map in [features/README.md](features/README.md) for each journey
 
 ## Evidence
 
-Every `mcp`, `rpc`, `context`, `http` and `mirror` call writes the request and the response to `.verify-runs/<run>/evidence/NNN-<label>.txt`, numbered in order. The server log is `.verify-runs/<run>/dev.log`.
+Every `mcp`, `rpc`, `context`, `export`, `http` and `mirror` call writes the request and the response to `.verify-runs/<run>/evidence/NNN-<label>.txt`, numbered in order. The server log is `.verify-runs/<run>/dev.log`.
 
 - Prove each claim with the real call a client makes, not with test-only paths. A PAT minted by `token` is a real token on the real `resolveExternalToken` path. Only the GitHub sign-in that would create it is skipped.
 - Show the action and the state after it. After a write, also `memory_read` or `memory_search` it. After a change that the Queue processes, also run `mirror`.

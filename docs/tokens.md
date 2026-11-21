@@ -127,6 +127,38 @@ With no matcher, the hook runs on every `SessionStart` source: `startup`, `resum
 
 The endpoint calls the `memory_context` tool inside the Worker, so the text and the JSON are the same as the tool result.
 
+## Export a vault
+
+`GET /api/export` downloads all the notes of one vault as one zip file. Use it for a backup, or to move your notes out of Kioku.
+
+1. Create a token with only `memory:read` and the vault that you want to export.
+2. Download the zip. `-O -J` saves it with the file name that Kioku sends:
+
+   ```sh
+   curl --fail -O -J -H "Authorization: Bearer $KIOKU_TOKEN" https://<your-host>/api/export
+   ```
+
+3. Unzip it: `unzip kioku-personal-2026-11-21.zip`.
+
+The zip holds:
+
+- `notes/<vault>/<path>.md` for each note, with status `active`, `superseded` or `archived`. Each file has the same format and the same bytes as the note's Markdown mirror in R2 ([mirror format](./mirror-format.md)). A hard-deleted note is not in the zip.
+- `manifest.json`: `{ "format": 1, "vault", "exported_at", "notes": [{ "id", "path", "version", "status" }] }`.
+
+Kioku reads the notes from the vault Durable Object, not from R2, so a note written a second ago is in the zip. Kioku reads the vault in pages while it sends the zip. A note that an agent writes or edits during the download can be missing from the zip or be at its earlier version. The files are stored without compression. Version history, audit and tombstones are not in the zip.
+
+| Query parameter | Meaning |
+| --- | --- |
+| `vault` | Optional. One of the token's vaults. The default is the first vault of the token. |
+
+| Response | Cause |
+| --- | --- |
+| `200 application/zip` | The zip, with `Content-Disposition: attachment; filename="kioku-<vault>-<YYYY-MM-DD>.zip"`. The date is the export date in UTC. |
+| `401` with `error="invalid_token"` | No token, an unknown, expired or revoked token, an OAuth access token, or an owner who is not on the allowlist. |
+| `403` | The token does not have `memory:read`, or the vault is not one of the token's vaults. |
+
+If Kioku fails after it starts to send the zip, the download stops before the end and `curl --fail` cannot detect it. Check the file with `unzip -t` before you rely on it.
+
 ## Rotate a token
 
 1. Create a new token with the same name, scopes and vaults.
