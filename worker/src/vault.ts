@@ -1,5 +1,7 @@
 import type { DerivedInput } from './indexer/consumer'
+import type { ChunksInput, IndexedNote } from './indexer/vectors'
 import type { MirrorNote, NoteStatus } from './markdown/note'
+import type { ChunksResult } from './vault/chunks'
 import type { ContextInput, EditInput, ForgetInput, ListInput, ReadInput, SearchInput, WriteInput } from './vault/inputs'
 import type { Actor, IndexJob, Note } from './vault/model'
 import type { ContextResult, IncomingLink, NoteSummary, OutgoingLink, SearchResult } from './vault/recall'
@@ -11,6 +13,7 @@ import { z } from 'zod'
 import migrations from '../drizzle/migrations.js'
 import { renderNote } from './markdown/note'
 import { describeSecretFindings, scanForSecrets } from './secrets/scan'
+import { applyChunksInputSchema, chunkRows, replaceChunkRows } from './vault/chunks'
 import { applyEditOps } from './vault/edit-ops'
 import { applyDerivedInputSchema, contextInputSchema, editInputSchema, forgetInputSchema, listInputSchema, readInputSchema, searchInputSchema, writeInputSchema } from './vault/inputs'
 import { actorSchema, NOTE_BODY_MAX_BYTES } from './vault/model'
@@ -62,6 +65,7 @@ export interface ExportPage {
 
 const EXPORT_PAGE_BYTES = 4 * 1024 * 1024
 const EXPORT_BATCH = 50
+const REINDEX_BATCH = 100
 const RESIDUAL_COPY_DAYS = 30
 const encoder = new TextEncoder()
 const MEMORY_URL = 'memory://'
@@ -306,7 +310,11 @@ export class VaultDurableObject extends DurableObject<Env> {
       if (!note)
         return { id, result: 'not_found' as const }
       if (mode === 'delete') {
-        jobs.push(this.store.hardDelete(note, who, reason))
+        const vectorIds = chunkRows(this.ctx.storage.sql, note.id).flatMap(row => row.vector_id ?? [])
+        jobs.push({
+          ...this.store.hardDelete(note, who, reason),
+          vectorIds,
+        })
         return { id, result: 'deleted' as const }
       }
       if (note.status === 'archived')
@@ -378,5 +386,49 @@ export class VaultDurableObject extends DurableObject<Env> {
       return { status: 'stale' }
     this.ctx.storage.transactionSync(() => this.store.replaceDerived(note, derived))
     return { status: 'applied' }
+  }
+
+  indexNote(id: string): IndexedNote | null {
+    const note = this.store.byId(id)
+    return note
+      ? {
+          note: toMirror(note),
+          chunks: chunkRows(this.ctx.storage.sql, id),
+        }
+      : null
+  }
+
+  applyChunks(input: ChunksInput): ChunksResult {
+    const { noteId, version, chunks } = parse(applyChunksInputSchema, input)
+    const note = this.store.byId(noteId)
+    if (!note)
+      return { status: 'not_found' }
+    if (version !== note.version)
+      return { status: 'stale' }
+    this.ctx.storage.transactionSync(() => replaceChunkRows(this.ctx.storage.sql, noteId, chunks))
+    return { status: 'applied' }
+  }
+
+  async reindex(): Promise<{ enqueued: number }> {
+    let enqueued = 0
+    let after: string | null = null
+    for (;;) {
+      const notes = this.store.after(after, REINDEX_BATCH)
+      if (notes.length > 0) {
+        await this.env.INDEX_QUEUE.sendBatch(notes.map(note => ({
+          body: {
+            vault: this.store.vault,
+            noteId: note.id,
+            version: note.version,
+            op: 'upsert',
+          } satisfies IndexJob,
+          contentType: 'json',
+        })))
+        enqueued += notes.length
+      }
+      if (notes.length < REINDEX_BATCH)
+        return { enqueued }
+      after = notes.at(-1)!.id
+    }
   }
 }

@@ -222,6 +222,7 @@ describe('index jobs', () => {
           noteId: nextId,
           version: 3,
           op: 'delete',
+          vectorIds: [],
         },
         committedVersion: null,
       },

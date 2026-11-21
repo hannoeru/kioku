@@ -40,7 +40,15 @@ function fakeVault(notes: MirrorNote[], options: { failApplyFor?: string } = {})
   const applied: { vault: string, input: DerivedInput }[] = []
   const deps: IndexerDeps = {
     bucket: env.MIRROR,
-    loadNote: async (_vault, id) => current.get(id) ?? null,
+    ai: env.AI,
+    vectorize: env.VECTORIZE,
+    loadNote: async (_vault, id) => {
+      const found = current.get(id)
+      return found
+        ? { note: found, chunks: [] }
+        : null
+    },
+    applyChunks: async () => ({ status: 'applied' }),
     applyDerived: async (vault, input) => {
       if (input.noteId === options.failApplyFor)
         throw new Error('vault unavailable')
