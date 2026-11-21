@@ -1,4 +1,4 @@
-import { splitTerms } from './query'
+import { keywordTerms } from './query'
 
 const LINE_MAX = 200
 const LINES = 2
@@ -17,7 +17,7 @@ function clip(line: string, at: number): string {
 }
 
 export function snippetLines(body: string, query: string): string[] {
-  const terms = splitTerms(query.toLowerCase())
+  const terms = keywordTerms(query.toLowerCase())
   const lines = body.split('\n').map(line => line.trim()).filter(line => line.length > 0)
   const matching: string[] = []
   for (const line of lines) {

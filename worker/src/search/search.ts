@@ -1,7 +1,7 @@
 import type { NoteType } from '../markdown/note'
 import type { RankedList } from './fuse'
 import { boost, RANKING, reciprocalRankFusion } from './fuse'
-import { codePointLength, escapeLike, LIKE_ESCAPE, MIN_TRIGRAM_LENGTH, splitTerms, toMatchExpression } from './query'
+import { codePointLength, escapeLike, keywordTerms, LIKE_ESCAPE, MIN_TRIGRAM_LENGTH, toMatchExpression } from './query'
 
 export interface SearchHit {
   id: string
@@ -76,7 +76,7 @@ function rankedLists(sql: SqlStorage, query: string, filter: NoteFilter, titleOn
       titleLikeIds(sql, [query], filter),
     ]
   }
-  const terms = splitTerms(query)
+  const terms = keywordTerms(query)
   const isShort = (term: string) => codePointLength(term) < MIN_TRIGRAM_LENGTH
   return [
     bm25Ids(sql, 'notes_fts', terms, filter, titleOnly),
@@ -104,19 +104,20 @@ export function searchNotes(sql: SqlStorage, rawQuery: string, options: SearchOp
   if (query.length === 0)
     return []
 
+  const vectorHits = vector.filter(hit => hit.score >= RANKING.vectorMinScore)
   const keywordLists = keyword
     ? rankedLists(sql, query, filter, titleOnly)
     : []
   const lists: RankedList[] = [
     ...keywordLists.map(ids => ({ ids, weight: RANKING.keyword })),
     {
-      ids: vector.map(hit => hit.id),
+      ids: vectorHits.map(hit => hit.id),
       weight: RANKING.vector,
     },
   ]
   const scores = reciprocalRankFusion(lists)
   const keywordIds = new Set(keywordLists.flat())
-  const chunks = new Map(vector.map(hit => [hit.id, hit.chunk]))
+  const chunks = new Map(vectorHits.map(hit => [hit.id, hit.chunk]))
   const rows = sql.exec<CandidateRow>(
     `SELECT id, title, type, pinned, updated_at,
        (?1 AND (title = ?2 COLLATE NOCASE OR topic_key = ?2 COLLATE NOCASE)) AS exact
