@@ -8,7 +8,7 @@ description: Drive a real, isolated Kioku Worker the way an MCP client and the o
 Kioku's user surface is HTTP: MCP JSON-RPC on `/mcp`, OAuth endpoints, the consent page, `/api/context`, `/api/export`, `/api/health`, the `/api/v1` REST API and the dashboard that the same Worker serves on every other path. One helper starts an isolated `cf dev` instance and drives it. A browser drives the dashboard.
 
 ```sh
-V=.pi/skills/verify-kioku/scripts/kioku-verify.mjs   # run from the repository root, under `mise exec --` if node is not 26
+V=.agents/skills/verify-kioku/scripts/kioku-verify.mjs   # run from the repository root, under `mise exec --` if node is not 26
 ```
 
 Run `$V` with no arguments for the full command list.

@@ -18,7 +18,7 @@ Run from the repository root:
 - `pnpm typecheck`: in `packages/worker/`, `cf workers types` (it writes `.cloudflare/types/index.d.ts` from `cloudflare.config.ts`) and then `tsc --noEmit` in each package.
 - `pnpm test`: Vitest in each package. Worker tests run in workerd through `@cloudflare/vitest-plugin`. Dashboard tests run in happy-dom.
 - `pnpm check`: lint, typecheck and test. Run it before you report a task as done.
-- To prove a `packages/worker/` change end to end on a real, isolated instance, use the `verify-kioku` skill (`.pi/skills/verify-kioku/SKILL.md`).
+- To prove a `packages/worker/` change end to end on a real, isolated instance, use the `verify-kioku` skill (`.agents/skills/verify-kioku/SKILL.md`).
 
 In `packages/worker/`:
 

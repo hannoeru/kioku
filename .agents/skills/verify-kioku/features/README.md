@@ -4,7 +4,7 @@ This directory is the maintained source for verifying Kioku as its users see it:
 
 ## Baseline preconditions
 
-- A run started with `RUN=$($V up)`, where `V=.pi/skills/verify-kioku/scripts/kioku-verify.mjs`, and `$V doctor $RUN` exits 0.
+- A run started with `RUN=$($V up)`, where `V=.agents/skills/verify-kioku/scripts/kioku-verify.mjs`, and `$V doctor $RUN` exits 0.
 - The vault `personal` starts empty. The allowlist holds only GitHub ID `1`, and minted PATs belong to that ID.
 - `$V token $RUN` has run once, so `mcp` calls have a default full-scope token.
 
