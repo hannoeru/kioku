@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { noteIdSchema } from './inputs'
 
 export interface ChunkRow {
   idx: number
@@ -33,7 +34,7 @@ export function replaceChunkRows(sql: SqlStorage, noteId: string, rows: ChunkRow
 export interface ChunksResult { status: 'applied' | 'stale' | 'not_found' }
 
 export const applyChunksInputSchema = z.strictObject({
-  noteId: z.string().min(1).max(64),
+  noteId: noteIdSchema,
   version: z.int().positive(),
   chunks: z.array(z.strictObject({
     idx: z.int().nonnegative(),

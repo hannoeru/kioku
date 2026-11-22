@@ -147,6 +147,6 @@ export function searchNotes(sql: SqlStorage, rawQuery: string, options: SearchOp
         chunk: chunks.get(row.id) ?? null,
       }
     })
-    .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
+    .sort((a, b) => Number(b.exact) - Number(a.exact) || b.score - a.score || a.id.localeCompare(b.id))
     .slice(0, limit)
 }

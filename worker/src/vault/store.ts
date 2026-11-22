@@ -58,12 +58,13 @@ export interface NoteChange {
   topic_key?: string | null
   pinned?: boolean
   status?: NoteStatus
-  superseded_by?: string
+  supersedes?: null
+  superseded_by?: string | null
   extra_frontmatter?: Record<string, JsonValue>
   contentHash?: string
 }
 
-export type RejectedOp = 'write' | 'edit' | 'restore' | 'import' | 'sync'
+export type RejectedOp = 'write' | 'edit' | 'restore' | 'import' | 'sync' | 'archive' | 'delete' | 'unarchive'
 
 export interface Committed {
   note: Note
@@ -146,6 +147,13 @@ export class VaultStore {
       version: row.version,
       updated_at: row.createdAt,
     }
+  }
+
+  versionTexts(id: string): { title: string, body: string }[] {
+    return this.db.select({
+      title: sql<string>`json_extract(${noteVersions.frontmatterJson}, '$.title')`,
+      body: noteVersions.body,
+    }).from(noteVersions).where(eq(noteVersions.noteId, id)).all()
   }
 
   // The latest archive of a note: who made it, and the version it made (the audit summary starts with "archive v<N>:").
@@ -363,6 +371,7 @@ export class VaultStore {
       ...(change.topic_key !== undefined && { topicKey: change.topic_key }),
       ...(change.pinned !== undefined && { pinned: change.pinned }),
       ...(change.status !== undefined && { status: change.status }),
+      ...(change.supersedes !== undefined && { supersedes: change.supersedes }),
       ...(change.superseded_by !== undefined && { supersededBy: change.superseded_by }),
       ...(change.extra_frontmatter !== undefined && {
         frontmatterJson: JSON.stringify(change.extra_frontmatter),
@@ -381,7 +390,9 @@ export class VaultStore {
     }
   }
 
-  hardDelete(note: Note, actor: Actor, reason: string): IndexJob {
+  // A tombstone for each version's content, so no old version can come back. A note that the deleted note superseded is
+  // active again (or stays archived) as a new version; a note that superseded the deleted note loses the dangling link.
+  hardDelete(note: Note, actor: Actor, reason: string, versionHashes: string[]): { job: IndexJob, undone: Committed[] } {
     const now = new Date().toISOString()
     this.db.delete(notes).where(eq(notes.id, note.id)).run()
     this.db.delete(noteVersions).where(eq(noteVersions.noteId, note.id)).run()
@@ -389,16 +400,29 @@ export class VaultStore {
     this.db.delete(links).where(eq(links.fromId, note.id)).run()
     this.db.update(links).set({ toId: null }).where(eq(links.toId, note.id)).run()
     this.db.delete(chunks).where(eq(chunks.noteId, note.id)).run()
-    this.db.insert(tombstones).values({ contentHash: note.content_hash, deletedAt: now, reason }).onConflictDoUpdate({
-      target: tombstones.contentHash,
-      set: { deletedAt: now, reason },
-    }).run()
+    for (const contentHash of new Set([note.content_hash, ...versionHashes])) {
+      this.db.insert(tombstones).values({ contentHash, deletedAt: now, reason }).onConflictDoUpdate({
+        target: tombstones.contentHash,
+        set: { deletedAt: now, reason },
+      }).run()
+    }
     this.audit(actor, 'delete', note.id, `delete v${note.version}: hard delete, tombstone written`, now)
+    const undo = (other: Note, change: NoteChange) =>
+      this.update(other, change, actor, 'supersede_undone', `note ${note.id} was deleted; changed ${changeSummary(change)}`)
+    const undone = [
+      ...this.db.select().from(notes).where(eq(notes.supersededBy, note.id)).all().map(toNote).map(older => undo(older, older.status === 'superseded'
+        ? { superseded_by: null, status: 'active' }
+        : { superseded_by: null })),
+      ...this.db.select().from(notes).where(eq(notes.supersedes, note.id)).all().map(toNote).map(newer => undo(newer, { supersedes: null })),
+    ]
     return {
-      vault: this.vault,
-      noteId: note.id,
-      version: note.version + 1,
-      op: 'delete',
+      job: {
+        vault: this.vault,
+        noteId: note.id,
+        version: note.version + 1,
+        op: 'delete',
+      },
+      undone,
     }
   }
 

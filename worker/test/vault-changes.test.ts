@@ -3,7 +3,7 @@ import type { VaultDurableObject } from '../src/vault'
 import { runInDurableObject } from 'cloudflare:test'
 import { describe, expect, it, vi } from 'vitest'
 import { extractDerived } from '../src/markdown/derived'
-import { actor, captureJobs, created, note, openVault, testVaultName } from './fixtures/vault'
+import { actor, captureJobs, created, note, openVault, rejection, testVaultName } from './fixtures/vault'
 
 const SECRET_BODY = 'The launch code is pineapple-42.'
 
@@ -88,7 +88,8 @@ describe('forget', () => {
         status: ['active', 'superseded', 'archived'],
       },
     })).toEqual([])
-    expect(await table(vault, 'SELECT reason FROM tombstones')).toEqual([
+    expect(await table(vault, 'SELECT reason FROM tombstones'), 'one tombstone for each of the two versions').toEqual([
+      { reason: 'contains a plan' },
       { reason: 'contains a plan' },
     ])
     expect((await vault.read(actor, {
@@ -133,6 +134,7 @@ describe('audit', () => {
       ['edit', next.id],
       ['archive', old.id],
       ['delete', next.id],
+      ['supersede_undone', old.id],
     ])
     for (const row of rows) {
       expect(row).toMatchObject({ actor_client: actor.clientId, token_id: actor.tokenId })
@@ -151,6 +153,7 @@ describe('audit', () => {
       { note_id: old.id, version: 1 },
       { note_id: old.id, version: 2 },
       { note_id: old.id, version: 3 },
+      { note_id: old.id, version: 4 },
     ])
   })
 })
@@ -226,6 +229,15 @@ describe('index jobs', () => {
         },
         committedVersion: null,
       },
+      {
+        job: {
+          vault: name,
+          noteId: id,
+          version: 3,
+          op: 'upsert',
+        },
+        committedVersion: 3,
+      },
     ])
   })
 
@@ -282,6 +294,22 @@ describe('exportNote and applyDerived', () => {
     })
     expect(new Date(exported.created_at).toISOString()).toBe(exported.created_at)
     expect(await vault.exportNote('01JDZ8K4M2QX7V3T9N6B5R1C0A')).toBeNull()
+  })
+
+  it('refuses chunks for a note ID that is not a ULID, as applyDerived does', async () => {
+    const vault = openVault()
+    for (const noteId of [
+      'fact/some-path',
+      'x'.repeat(26),
+    ]) {
+      expect(await rejection(vault.applyChunks({ noteId, version: 1, chunks: [] })), noteId).toMatch(/^invalid input/)
+      expect(await rejection(vault.applyDerived({
+        noteId,
+        version: 1,
+        observations: [],
+        links: [],
+      })), noteId).toMatch(/^invalid input/)
+    }
   })
 
   it('ignores derived data for an older version', async () => {

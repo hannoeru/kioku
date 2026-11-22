@@ -10,7 +10,7 @@
 - **Link** (relation): a body line `- relation [[Target]]`. A link with no matching note is an unresolved wikilink.
 - **Chunk**: a part of a note body that gets one embedding (M2).
 - **Audit**: the log of every write and forget, without deleted content.
-- **Tombstone**: the content hash of a deleted note. It stops a re-import of that note.
+- **Tombstone**: the content hash of one version of a deleted note. A hard delete writes one for each version. It stops a re-import of that content.
 - **Forget**: archive (status `archived`) or hard delete of a note.
 - **Un-archive**: makes an archived note active again as a new version. A superseded note and a deleted note cannot come back.
 - **Mirror**: the Markdown copy of each note in R2. The Queue writes it after each commit.
