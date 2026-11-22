@@ -96,7 +96,6 @@ const DRIFT_KEY = 'ops:drift'
 const RESIDUAL_COPY_DAYS = 30
 const encoder = new TextEncoder()
 const MEMORY_URL = 'memory://'
-const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/u
 const restoredFields = [
   'title',
   'type',
@@ -126,6 +125,27 @@ function sameNote(a: MirrorNote, b: MirrorNote): boolean {
 
 function revivable(note: Note): boolean {
   return note.status === 'archived' && note.superseded_by === null
+}
+
+// Every user-supplied note field, because each one reaches the R2 mirror and the Git history.
+interface ScannedFields {
+  title: string
+  body: string
+  path?: string
+  topic_key?: string | null
+  tags?: readonly string[]
+  source?: JsonValue
+  extra_frontmatter?: Record<string, JsonValue>
+}
+
+function entryLines(value: JsonValue | Record<string, JsonValue> | undefined): string {
+  if (value === undefined)
+    return ''
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    return JSON.stringify(value)
+  return Object.entries(value).map(([key, entry]) => `${key}: ${typeof entry === 'string'
+    ? entry
+    : JSON.stringify(entry)}`).join('\n')
 }
 
 function toMirror(note: Note): MirrorNote {
@@ -173,7 +193,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     const who = parse(actorSchema, actor)
     const note = parse(writeInputSchema, input)
     checkBodySize(note.body)
-    const rejected = this.rejectSecrets(who, 'write', null, note.title, note.body)
+    const rejected = this.rejectSecrets(who, 'write', null, note)
     if (rejected)
       return rejected
     const hash = await contentHash(note.title, note.body)
@@ -207,14 +227,29 @@ export class VaultDurableObject extends DurableObject<Env> {
     }
   }
 
-  private rejectSecrets(actor: Actor, op: RejectedOp, noteId: string | null, title: string, body: string, fields: Record<string, JsonValue> = {}): SecretRejection | undefined {
-    const findings = [
-      ...scanForSecrets(title),
-      ...scanForSecrets(body),
-      ...scanForSecrets(Object.entries(fields).map(([key, value]) => `${key}: ${typeof value === 'string'
-        ? value
-        : JSON.stringify(value)}`).join('\n')),
-    ]
+  private rejectSecrets(actor: Actor, op: RejectedOp, noteId: string | null, fields: ScannedFields): SecretRejection | undefined {
+    return this.rejectTexts(actor, op, noteId, [
+      fields.title,
+      fields.body,
+      fields.path ?? '',
+      fields.topic_key ?? '',
+      fields.tags?.join('\n') ?? '',
+      entryLines(fields.source),
+      entryLines(fields.extra_frontmatter),
+    ])
+  }
+
+  // A forget or un-archive reason goes into the audit summary and the tombstone, so a secret in it fails the call.
+  private rejectReason(actor: Actor, op: RejectedOp, noteId: string | null, reason: string | undefined): void {
+    const rejected = reason === undefined
+      ? undefined
+      : this.rejectTexts(actor, op, noteId, [reason])
+    if (rejected)
+      throw new Error(`invalid input: reason: ${rejected.message}`)
+  }
+
+  private rejectTexts(actor: Actor, op: RejectedOp, noteId: string | null, texts: string[]): SecretRejection | undefined {
+    const findings = texts.flatMap(text => scanForSecrets(text))
     if (findings.length === 0)
       return undefined
     const rules = [
@@ -235,9 +270,6 @@ export class VaultDurableObject extends DurableObject<Env> {
     if (parsed.format === 'kioku')
       return this.importKiokuNote(who, parsed.note)
     const { note, on_duplicate, similar } = parsed
-    const rejected = this.rejectSecrets(who, 'import', null, '', '', note.extra_frontmatter)
-    if (rejected)
-      return { status: 'skipped', reason: 'rejected', message: rejected.message }
     const written = await this.write(who, { ...note, on_duplicate, similar })
     switch (written.status) {
       case 'created':
@@ -262,10 +294,7 @@ export class VaultDurableObject extends DurableObject<Env> {
         ? { status: 'unchanged', id: note.id }
         : { status: 'skipped', reason: 'duplicate', message: `note ${note.id} exists with other content (version ${existing.version}); import never rewrites a note` }
     }
-    const rejected = this.rejectSecrets(actor, 'import', note.id, note.title, note.body, {
-      ...note.extra_frontmatter,
-      source: note.source,
-    })
+    const rejected = this.rejectSecrets(actor, 'import', note.id, note)
     if (rejected)
       return { status: 'skipped', reason: 'rejected', message: rejected.message }
     const hash = await contentHash(note.title, note.body)
@@ -300,7 +329,13 @@ export class VaultDurableObject extends DurableObject<Env> {
 
     const draft = applyEditOps(note.body, ops)
     checkBodySize(draft.body)
-    const rejected = this.rejectSecrets(who, 'edit', id, draft.frontmatter.title ?? note.title, draft.body)
+    const rejected = this.rejectSecrets(who, 'edit', id, {
+      title: draft.frontmatter.title ?? note.title,
+      body: draft.body,
+      path: draft.frontmatter.path,
+      topic_key: draft.frontmatter.topic_key,
+      tags: draft.frontmatter.tags,
+    })
     if (rejected)
       return rejected
     const change: NoteChange = {}
@@ -368,7 +403,12 @@ export class VaultDurableObject extends DurableObject<Env> {
     if (target && target.version !== (revival ? revival.base_version : file.base_version))
       return { status: 'conflict', id: target.id, current_version: target.version }
 
-    const rejected = this.rejectSecrets(who, 'sync', target?.id ?? null, title, file.body, file.extra_frontmatter)
+    const rejected = this.rejectSecrets(who, 'sync', target?.id ?? null, {
+      ...file.fields,
+      body: file.body,
+      path: file.path,
+      extra_frontmatter: file.extra_frontmatter,
+    })
     if (rejected)
       return rejected
     const tombstone = hash === target?.content_hash
@@ -473,7 +513,13 @@ export class VaultDurableObject extends DurableObject<Env> {
     if (!old)
       throw new Error(`note ${id} does not exist at version ${version}`)
     checkBodySize(old.body)
-    const rejected = this.rejectSecrets(who, 'restore', id, old.title, old.body)
+    const rejected = this.rejectSecrets(who, 'restore', id, {
+      title: old.title,
+      body: old.body,
+      path: old.path,
+      topic_key: old.topic_key,
+      tags: old.tags,
+    })
     if (rejected)
       return rejected
     const change: NoteChange = {}
@@ -561,7 +607,7 @@ export class VaultDurableObject extends DurableObject<Env> {
       catch {}
       return this.store.byPath(path)
     }
-    return (ULID.test(ref)
+    return (noteIdSchema.safeParse(ref).success
       ? this.store.byId(ref)
       : undefined) ?? this.store.byPath(ref)
   }
@@ -584,6 +630,14 @@ export class VaultDurableObject extends DurableObject<Env> {
   async forget(actor: Actor, input: ForgetInput): Promise<ForgetResult> {
     const who = parse(actorSchema, actor)
     const { ids, mode, reason } = parse(forgetInputSchema, input)
+    this.rejectReason(who, mode, ids.length === 1
+      ? ids[0]!
+      : null, reason)
+    const versionHashes = new Map<string, string[]>()
+    if (mode === 'delete') {
+      for (const id of ids)
+        versionHashes.set(id, await Promise.all(this.store.versionTexts(id).map(({ title, body }) => contentHash(title, body))))
+    }
     const jobs: IndexJob[] = []
     const results = this.ctx.storage.transactionSync(() => ids.map((id) => {
       const note = this.store.byId(id)
@@ -591,10 +645,8 @@ export class VaultDurableObject extends DurableObject<Env> {
         return { id, result: 'not_found' as const }
       if (mode === 'delete') {
         const vectorIds = chunkRows(this.ctx.storage.sql, note.id).flatMap(row => row.vector_id ?? [])
-        jobs.push({
-          ...this.store.hardDelete(note, who, reason),
-          vectorIds,
-        })
+        const deleted = this.store.hardDelete(note, who, reason, versionHashes.get(id) ?? [])
+        jobs.push({ ...deleted.job, vectorIds }, ...deleted.undone.map(change => change.job))
         return { id, result: 'deleted' as const }
       }
       if (note.status === 'archived')
@@ -622,6 +674,7 @@ export class VaultDurableObject extends DurableObject<Env> {
   async unarchive(actor: Actor, input: UnarchiveInput): Promise<UnarchiveResult> {
     const who = parse(actorSchema, actor)
     const { id, if_version, reason } = parse(unarchiveInputSchema, input)
+    this.rejectReason(who, 'unarchive', id, reason)
     const note = this.store.byId(id)
     if (!note)
       throw new Error(`note ${id} does not exist. A hard-deleted note cannot be un-archived, because its versions were deleted with it.`)

@@ -60,6 +60,31 @@ describe('english search through porter', () => {
       ['do-limits', false],
     ])
   })
+
+  it('ranks a year-old task with the exact title first, above a fresh note that tops the vector hits', async () => {
+    await putNote({
+      id: 'passport',
+      title: 'Renew passport',
+      body: 'Book an appointment.',
+      tags: [],
+    })
+    await putNote({
+      id: 'travel',
+      title: 'Travel checklist',
+      body: 'Passport renewal and visas.',
+      tags: [],
+    })
+    await runInDurableObject(vault, (_instance, state) => {
+      state.storage.sql.exec(`UPDATE notes SET type = 'task', updated_at = ? WHERE id = 'passport'`, new Date(Date.now() - 365 * 86_400_000).toISOString())
+    })
+    const hits = await search('Renew passport', [
+      { id: 'travel', score: 0.9, chunk: 0 },
+    ])
+    expect(hits.map(hit => [hit.id, hit.exact]).slice(0, 2)).toEqual([
+      ['passport', true],
+      ['travel', false],
+    ])
+  })
 })
 
 describe('japanese search through trigram', () => {

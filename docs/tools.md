@@ -120,8 +120,9 @@ Lists notes one page at a time. Annotations: read-only, idempotent.
 
 Archives, deletes or un-archives notes. Annotations: destructive, idempotent.
 
-- Arguments: `ids` (1 to 50, at most 20 for `unarchive`); `mode` (`archive`, `delete` or `unarchive`, default `archive`); `reason` (required; Kioku keeps it in the audit summary of an archive or un-archive, and in the tombstone of a deleted note); `confirm`.
+- Arguments: `ids` (1 to 50, at most 20 for `unarchive`); `mode` (`archive`, `delete` or `unarchive`, default `archive`); `reason` (required; Kioku keeps it in the audit summary of an archive or un-archive, and in the tombstone of a deleted note, so a reason that contains a secret fails the call with an `invalid input` error); `confirm`.
 - For `archive` and `delete`, without `confirm: true`, nothing happens. The result has `status: "not_confirmed"` and a message that tells the agent to ask the user. `unarchive` needs no `confirm`, because it removes nothing.
+- `delete` writes a tombstone for the content of each version of the note, so no earlier version can come back either. If the deleted note superseded an older note, the older note becomes active again as a new version (audit op `supersede_undone`). If the older note was archived, it stays archived, and you can un-archive it. A note that superseded the deleted note loses its `supersedes` link the same way.
 - `unarchive` makes each archived note active again as a new version at its own path. The index job brings back its vectors and its mirror file, and with Git sync on, the next commit writes its file back. Kioku refuses a note that is not archived, a note that a newer note superseded (restore the newer note instead), and a deleted note (its versions are gone).
 - Output: `{ status, message, vault, mode, results: [{ id, result, path?, message? }], residual_copies? }`. `result` is `archived`, `deleted`, `unchanged`, `not_found`, `unarchived` (with `path`) or `refused` (with `message`).
 
