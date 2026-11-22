@@ -1,7 +1,8 @@
+import type { MirrorNote } from '../src/markdown/note'
 import type { ChangedFile, SyncAction, SyncFile } from '../src/sync/model'
 import { describe, expect, it } from 'vitest'
 import { renderNote } from '../src/markdown/note'
-import { isNoteFile, parseSyncedFile, planInbound } from '../src/sync/engine'
+import { conflictCopyPath, isNoteFile, parseSyncedFile, planInbound, planOutbound } from '../src/sync/engine'
 
 const noteId = '01JC0000000000000000000001'
 const row: SyncFile = {
@@ -81,19 +82,28 @@ describe('inbound rules', () => {
     ])
   })
 
-  it('makes a rename action for a tracked file that moved, and an apply for an untracked one', () => {
+  it('applies a tracked file that moved at its new path, with the old row as the base and the old path named', () => {
     expect(planInbound([row], [
-      change('decision/store.md', 'renamed', 'b'.repeat(40), row.path),
+      change('decision/store.md', 'renamed', row.blob_sha, row.path),
       change('inbox/new name.md', 'renamed', 'b'.repeat(40), 'inbox/old name.md'),
     ])).toEqual([
       {
-        kind: 'rename',
-        from: row.path,
-        to: 'decision/store.md',
+        kind: 'apply',
+        path: 'decision/store.md',
+        blob_sha: row.blob_sha,
         note_id: noteId,
+        base_version: 3,
+        previous_path: row.path,
       },
       apply('inbox/new name.md'),
     ])
+  })
+
+  it('puts archives after every apply, so an added file with the same id can move the note first', () => {
+    expect(planInbound([row], [
+      change(row.path, 'removed'),
+      change('moved/store.md', 'added'),
+    ]).map(action => action.kind)).toEqual(['apply', 'archive'])
   })
 
   it('makes an archive action for a removed tracked file, also when it moved out of the note files, and nothing for an untracked one', () => {
@@ -237,5 +247,88 @@ describe('parsing a synced file', () => {
         issue: { path: 'bad.md', reason: 'invalid' },
       })
     }
+  })
+})
+
+describe('outbound rules', () => {
+  function mirror(overrides: Partial<MirrorNote> = {}): MirrorNote {
+    return {
+      id: noteId,
+      title: 'Primary store',
+      type: 'decision',
+      tags: [],
+      path: 'decision/primary-store',
+      topic_key: null,
+      status: 'active',
+      version: 4,
+      supersedes: null,
+      superseded_by: null,
+      pinned: false,
+      source: {},
+      created_at: '2026-11-01T00:00:00.000Z',
+      updated_at: '2026-11-02T00:00:00.000Z',
+      extra_frontmatter: {},
+      body: 'Body.\n',
+      ...overrides,
+    }
+  }
+
+  function plan(note: MirrorNote | null, force = false, files: SyncFile[] = [row]) {
+    return planOutbound([
+      { note_id: noteId, force },
+    ], new Map(note
+      ? [
+          [noteId, note],
+        ]
+      : []), files)
+  }
+
+  it('writes an active note that changed in Kioku at <path>.md with renderNote', () => {
+    const note = mirror()
+    expect(plan(note)).toEqual({
+      writes: [
+        {
+          note_id: noteId,
+          path: 'decision/primary-store.md',
+          version: 4,
+          content: renderNote(note),
+        },
+      ],
+      deletes: [],
+    })
+  })
+
+  it('writes a renamed note at its new path and deletes the old file', () => {
+    expect(plan(mirror({ path: 'archive/store 2026' }))).toMatchObject({
+      writes: [
+        { path: 'archive/store 2026.md' },
+      ],
+      deletes: [row.path],
+    })
+  })
+
+  it('deletes the file of a superseded, archived or deleted note, and does nothing for one that has no file', () => {
+    for (const status of ['superseded', 'archived'] as const) {
+      expect(plan(mirror({ status }))).toEqual({
+        writes: [],
+        deletes: [row.path],
+      })
+    }
+    expect(plan(null)).toEqual({
+      writes: [],
+      deletes: [row.path],
+    })
+    expect(plan(null, false, [])).toEqual({ writes: [], deletes: [] })
+  })
+
+  it('does not write a note whose sync state already holds its version at its path (the inbound edit that made it), unless forced', () => {
+    const note = mirror({ version: 3 })
+    expect(plan(note)).toEqual({ writes: [], deletes: [] })
+    expect(plan(note, true).writes).toHaveLength(1)
+  })
+
+  it('names a conflict copy <path>.conflict-<UTC yyyymmddThhmm>.md', () => {
+    expect(conflictCopyPath('日記/会議 メモ.md', new Date('2026-11-22T09:05:59.000Z'))).toBe('日記/会議 メモ.conflict-20261122T0905.md')
+    expect(isNoteFile(conflictCopyPath('a.md', new Date()))).toBe(false)
   })
 })

@@ -34,6 +34,11 @@ export interface TreeBlob {
 
 export type CompareStatus = 'ahead' | 'behind' | 'identical' | 'diverged'
 
+// A file to set from text, or to point at a blob that is already in the repository (`sha`), or to delete (`sha: null`).
+export type CommitFile
+  = | { path: string, content: string }
+    | { path: string, sha: string | null }
+
 function base64url(bytes: Uint8Array): string {
   let binary = ''
   for (const byte of bytes)
@@ -228,20 +233,21 @@ export async function readBlob(token: string, remote: SyncRemote, sha: string): 
   return new Uint8Array(await response.arrayBuffer())
 }
 
-// One commit that sets each file on top of `parent`'s tree. It does not move the branch, except for an empty
+// One commit that sets or deletes each file on top of `parent`'s tree. With no author, GitHub writes the App's bot as
+// author and committer. It does not move the branch, except for an empty
 // repository (`parent: null`): the Git Data API answers 409 there, so the first file goes in through the Contents API,
 // which makes the first commit and the branch, and the other files are committed on top of it.
 // https://docs.github.com/en/rest/guides/using-the-rest-api-to-interact-with-your-git-database
 // https://docs.github.com/en/rest/repos/contents#create-or-update-file-contents
 // https://docs.github.com/en/rest/git/trees#create-a-tree
 // https://docs.github.com/en/rest/git/commits#create-a-commit
-export async function createCommit(token: string, remote: SyncRemote, input: { parent: string | null, message: string, files: { path: string, content: string }[] }): Promise<string> {
+export async function createCommit(token: string, remote: SyncRemote, input: { parent: string | null, message: string, files: CommitFile[] }): Promise<string> {
   let parent = input.parent
   let files = input.files
   if (parent === null) {
     const [first, ...rest] = files
-    if (!first)
-      throw new Error('the first commit in an empty repository needs at least one file')
+    if (!first || !('content' in first))
+      throw new Error('the first commit in an empty repository needs a file with content first')
     const created = await json<{ commit: { sha: string } }>(`${repoRoute(remote)}/contents/${first.path.split('/').map(encodeURIComponent).join('/')}`, token, {
       method: 'PUT',
       body: {
@@ -264,7 +270,9 @@ export async function createCommit(token: string, remote: SyncRemote, input: { p
         path: file.path,
         mode: '100644',
         type: 'blob',
-        content: file.content,
+        ...('content' in file
+          ? { content: file.content }
+          : { sha: file.sha }),
       })),
     },
   })

@@ -28,8 +28,7 @@ export interface SyncFile {
   blob_sha: string
 }
 
-// unsupported: a rename or a removal, which slice 1 does not sync yet.
-export type SyncIssueReason = 'invalid' | 'too_large' | 'rejected' | 'conflict' | 'tombstoned' | 'unsupported'
+export type SyncIssueReason = 'invalid' | 'too_large' | 'rejected' | 'conflict' | 'tombstoned'
 
 export interface SyncIssue {
   path: string
@@ -48,8 +47,7 @@ export interface ChangedFile {
 
 export type SyncAction
   = | { kind: 'echo', path: string }
-    | { kind: 'apply', path: string, blob_sha: string, note_id: string | null, base_version: number | null }
-    | { kind: 'rename', from: string, to: string, note_id: string }
+    | { kind: 'apply', path: string, blob_sha: string, note_id: string | null, base_version: number | null, previous_path?: string }
     | { kind: 'archive', path: string, note_id: string }
     | { kind: 'skip', issue: Omit<SyncIssue, 'commit' | 'at'> }
 
@@ -75,3 +73,16 @@ export type SyncedFileResult
     | { status: 'rejected', message: string, rules: string[] }
     | { status: 'tombstoned', deleted_at: string }
     | { status: 'invalid', message: string }
+
+// A note that changed in Kioku and waits for the next outbound commit. `force` writes the file even when the sync state
+// already has this version: after a conflict, and after a new file without `id` became a note.
+export interface PendingNote {
+  note_id: string
+  force: boolean
+}
+
+// One outbound commit: file contents to write, and paths to delete from the synced commit's tree.
+export interface OutboundPlan {
+  writes: { note_id: string, path: string, version: number, content: string }[]
+  deletes: string[]
+}

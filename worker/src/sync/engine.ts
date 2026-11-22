@@ -1,6 +1,7 @@
 import type { MirrorNote } from '../markdown/note'
-import type { ChangedFile, SyncAction, SyncedFileInput, SyncFile, SyncIssue } from './model'
+import type { ChangedFile, OutboundPlan, PendingNote, SyncAction, SyncedFileInput, SyncFile, SyncIssue } from './model'
 import { z } from 'zod'
+import { renderNote } from '../markdown/note'
 import { parseImportFile } from '../vault/import'
 import { NOTE_BODY_MAX_BYTES, notePathSchema } from '../vault/model'
 import { syncedFileInputSchema } from '../vault/synced'
@@ -24,6 +25,12 @@ function notePathOf(file: string): string {
   return file.replace(NOTE_FILE, '')
 }
 
+// `<path>.conflict-<UTC yyyymmddThhmm>.md` next to the file. Inbound sync ignores it.
+export function conflictCopyPath(file: string, at: Date): string {
+  const stamp = at.toISOString().replace(/[-:]/gu, '').slice(0, 13)
+  return `${notePathOf(file)}.conflict-${stamp}.md`
+}
+
 function skip(path: string, reason: Issue['reason'], message: string): SyncAction {
   return {
     kind: 'skip',
@@ -31,24 +38,28 @@ function skip(path: string, reason: Issue['reason'], message: string): SyncActio
   }
 }
 
-function upsert(change: { path: string, blob_sha: string }, row: SyncFile | undefined): SyncAction {
+function upsert(change: { path: string, blob_sha: string }, row: SyncFile | undefined, moved?: SyncFile): SyncAction {
   if (row?.blob_sha === change.blob_sha)
     return { kind: 'echo', path: change.path }
   if (!notePathSchema.safeParse(notePathOf(change.path)).success)
     return skip(change.path, 'invalid', 'the file name is not a valid note path: a folder or file name must not start or end with a space or hold \\ : * ? " < > |')
+  const base = moved ?? row
   return {
     kind: 'apply',
     path: change.path,
     blob_sha: change.blob_sha,
-    note_id: row?.note_id ?? null,
-    base_version: row?.version ?? null,
+    note_id: base?.note_id ?? null,
+    base_version: base?.version ?? null,
+    ...(moved && { previous_path: moved.path }),
   }
 }
 
 // The inbound rules, before any blob is read. `files` is the sync state; `changes` is the diff from the synced commit to the new head.
+// A tracked file that moved is applied at its new path with the old row as the base, so a rename that also changed the content
+// goes through the same version check. Archives come last: an added file with the same `id` moves the note first.
 export function planInbound(files: readonly SyncFile[], changes: readonly ChangedFile[]): SyncAction[] {
   const rows = new Map(files.map(row => [row.path, row]))
-  return changes.flatMap((change): SyncAction[] => {
+  const actions = changes.flatMap((change): SyncAction[] => {
     const from = change.status === 'renamed'
       ? change.previous_path!
       : change.path
@@ -64,20 +75,47 @@ export function planInbound(files: readonly SyncFile[], changes: readonly Change
     }
     if (!isNoteFile(change.path))
       return []
-    if (change.status === 'renamed' && tracked && isNoteFile(from)) {
-      return [
-        {
-          kind: 'rename',
-          from,
-          to: change.path,
-          note_id: tracked.note_id,
-        },
-      ]
-    }
     return [
-      upsert(change, rows.get(change.path)),
+      upsert(change, rows.get(change.path), tracked && isNoteFile(from)
+        ? tracked
+        : undefined),
     ]
   })
+  return [
+    ...actions.filter(action => action.kind !== 'archive'),
+    ...actions.filter(action => action.kind === 'archive'),
+  ]
+}
+
+// The outbound rules. An active note is written at `<path>.md` and its other files are deleted (a rename); a superseded,
+// archived or deleted note loses its files. A note whose sync state already holds its version at its path is not written:
+// that is the inbound edit that made the version, so writing it back would loop.
+export function planOutbound(pending: readonly PendingNote[], notes: ReadonlyMap<string, MirrorNote>, files: readonly SyncFile[]): OutboundPlan {
+  const plan: OutboundPlan = { writes: [], deletes: [] }
+  for (const { note_id, force } of pending) {
+    const rows = files.filter(row => row.note_id === note_id)
+    const note = notes.get(note_id)
+    if (!note || note.status !== 'active') {
+      plan.deletes.push(...rows.map(row => row.path))
+      continue
+    }
+    const path = noteFilePath(note.path)
+    const current = rows.length === 1 && rows[0]!.path === path && rows[0]!.version === note.version
+    if (current && !force)
+      continue
+    plan.writes.push({
+      note_id,
+      path,
+      version: note.version,
+      content: renderNote(note),
+    })
+    plan.deletes.push(...rows.filter(row => row.path !== path).map(row => row.path))
+  }
+  const written = new Set(plan.writes.map(write => write.path))
+  plan.deletes = [
+    ...new Set(plan.deletes),
+  ].filter(path => !written.has(path))
+  return plan
 }
 
 export type ParsedFile

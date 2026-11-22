@@ -21,6 +21,8 @@ import { driftReportSchema, neverChecked, repairInputSchema, snapshotTableSchema
 import { rowPage } from './ops/rows'
 import { describeSecretFindings, scanForSecrets } from './secrets/scan'
 import { remoteName, syncRemote } from './sync/config'
+import { SYNC_ACTOR_CLIENT } from './sync/model'
+import { gitSyncStub } from './sync/stub'
 import { applyChunksInputSchema, chunkRows, replaceChunkRows } from './vault/chunks'
 import { applyEditOps } from './vault/edit-ops'
 import { auditPage, versionSummaries } from './vault/history'
@@ -137,7 +139,9 @@ export class VaultDurableObject extends DurableObject<Env> {
     })
   }
 
-  private async send(jobs: IndexJob[]): Promise<void> {
+  // After each commit: the index jobs, and the Git sync outbound list unless Git sync made the change itself (no echo loop).
+  // Neither failure fails the write, because the change is already committed.
+  private async send(jobs: IndexJob[], who: Actor): Promise<void> {
     if (jobs.length === 0)
       return
     try {
@@ -145,6 +149,14 @@ export class VaultDurableObject extends DurableObject<Env> {
     }
     catch (error) {
       console.error('index job send failed after commit; the reconcile cron repairs the drift', { jobs, error })
+    }
+    if (who.clientId === SYNC_ACTOR_CLIENT || !syncRemote(this.env, this.store.vault))
+      return
+    try {
+      await gitSyncStub(this.env, this.store.vault).enqueue(jobs.map(job => job.noteId))
+    }
+    catch (error) {
+      console.error('git sync notify failed after commit; the next change of the note or POST /sync/run writes it', { jobs, error })
     }
   }
 
@@ -174,7 +186,7 @@ export class VaultDurableObject extends DurableObject<Env> {
 
     const { similar: _similar, ...fields } = note
     const committed = this.ctx.storage.transactionSync(() => this.store.create({ ...fields, contentHash: hash }, who, supersede))
-    await this.send(committed.map(change => change.job))
+    await this.send(committed.map(change => change.job), who)
     const created = committed[0]!.note
     return {
       status: 'created',
@@ -255,7 +267,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     if (holder)
       return { status: 'skipped', reason: 'duplicate', message: `path ${note.path} is in use by note ${holder.id}` }
     const committed = this.ctx.storage.transactionSync(() => this.store.insertImported({ ...note, content_hash: hash }, actor))
-    await this.send([committed.job])
+    await this.send([committed.job], actor)
     return { status: 'created', id: note.id }
   }
 
@@ -315,7 +327,7 @@ export class VaultDurableObject extends DurableObject<Env> {
       return { status: 'conflict', current }
     const summary = `${ops.map(op => op.op).join(',')}; changed ${changeSummary(change)}`
     const committed = this.ctx.storage.transactionSync(() => this.store.update(current, change, who, 'edit', summary))
-    await this.send([committed.job])
+    await this.send([committed.job], who)
     return {
       status: 'updated',
       id,
@@ -364,7 +376,7 @@ export class VaultDurableObject extends DurableObject<Env> {
         extra_frontmatter: file.extra_frontmatter,
         contentHash: hash,
       }, who, [], 'sync'))
-      await this.send(committed.map(change => change.job))
+      await this.send(committed.map(change => change.job), who)
       return { status: 'created', id: committed[0]!.note.id, version: 1 }
     }
 
@@ -388,7 +400,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     if (hash !== target.content_hash)
       change.contentHash = hash
     const committed = this.ctx.storage.transactionSync(() => this.store.update(target, change, who, 'sync', `changed ${changeSummary(change)}`))
-    await this.send([committed.job])
+    await this.send([committed.job], who)
     return { status: 'updated', id: target.id, version: committed.note.version }
   }
 
@@ -454,7 +466,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     if (current.version !== if_version)
       return { status: 'conflict', current }
     const committed = this.ctx.storage.transactionSync(() => this.store.update(current, change, who, 'restore', `from v${version}; changed ${changeSummary(change)}`))
-    await this.send([committed.job])
+    await this.send([committed.job], who)
     return {
       status: 'updated',
       id,
@@ -555,10 +567,10 @@ export class VaultDurableObject extends DurableObject<Env> {
       }
       if (note.status === 'archived')
         return { id, result: 'unchanged' as const }
-      jobs.push(this.store.update(note, { status: 'archived' }, who, 'archive', 'status archived').job)
+      jobs.push(this.store.update(note, { status: 'archived' }, who, 'archive', `status archived: ${reason}`).job)
       return { id, result: 'archived' as const }
     }))
-    await this.send(jobs)
+    await this.send(jobs, who)
     const until = new Date(Date.now() + RESIDUAL_COPY_DAYS * 86_400_000).toISOString()
     const remote = syncRemote(this.env, this.store.vault)
     return {
@@ -663,6 +675,11 @@ export class VaultDurableObject extends DurableObject<Env> {
     return note
       ? toMirror(note)
       : null
+  }
+
+  // The current notes for an outbound Git sync commit; a deleted note is missing from the result.
+  exportNotes(ids: string[]): MirrorNote[] {
+    return parse(z.array(noteIdSchema).max(EXPORT_BATCH * 2), ids).flatMap(id => this.exportNote(id) ?? [])
   }
 
   exportPage(after: string | null): ExportPage {
