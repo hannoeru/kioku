@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import process from 'node:process'
 import { connectBuilds } from './builds.ts'
 import { createCf, isApiError } from './cf.ts'
-import { GITHUB_NEW_APP_URL, githubAppManifest, LOCAL_CALLBACK, runManifestFlow } from './github-app.ts'
+import { GITHUB_NEW_APP_URL, githubAppManifest, LOCAL_CALLBACK, readSignInApp, runManifestFlow } from './github-app.ts'
 import { parsePublicOrigin } from './origin.ts'
 import { withSecretFile } from './secret-file.ts'
 import { CommandError } from './session.ts'
@@ -230,7 +230,7 @@ export async function githubUser(session: Session, cwd: string): Promise<{ id?: 
   }
 }
 
-async function openBrowser(session: Session, url: string): Promise<void> {
+export async function openBrowser(session: Session, url: string): Promise<void> {
   const [command, args] = process.platform === 'darwin'
     ? [
         'open',
@@ -257,8 +257,8 @@ export async function createGitHubApp(session: Session, options: { origin: strin
     return { clientId: '<GitHub App client ID>', clientSecret: '<GitHub App client secret>' }
   }
   const app = await runManifestFlow(session, {
-    appName,
-    origin: options.origin,
+    manifest: redirectUrl => githubAppManifest(appName, options.origin, redirectUrl),
+    read: readSignInApp,
     timeoutMs: options.timeoutMs,
     onReady: async (url) => {
       session.io.info(`Open ${url} to create the GitHub App ${appName}. GitHub asks you to confirm once.`)

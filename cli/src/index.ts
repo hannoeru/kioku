@@ -6,6 +6,7 @@ import { exportVault } from './export.ts'
 import { importNotes } from './import.ts'
 import { init } from './init.ts'
 import { createSession } from './session.ts'
+import { syncInit } from './sync.ts'
 import { closeTerminal, terminalDeps } from './terminal.ts'
 
 async function guarded(session: Session, task: () => Promise<unknown>): Promise<void> {
@@ -93,7 +94,43 @@ const importCommand = defineCommand({
   },
 })
 
+const syncInitCommand = defineCommand({
+  meta: { name: 'init', description: 'Connect a vault to a private GitHub repository for Git sync (Obsidian). Reads the token from KIOKU_TOKEN.' },
+  args: {
+    'vault': { type: 'string', required: true, description: 'Vault to sync, for example personal.' },
+    'repo': { type: 'string', required: true, description: 'Private GitHub repository, as <owner>/<name>. kioku sync init creates it when it does not exist (it asks first).' },
+    'branch': { type: 'string', default: 'main', description: 'Branch to sync.' },
+    'origin': { type: 'string', description: 'Public origin of Kioku (default: ask, with the workers.dev URL as the default answer).' },
+    'account': { type: 'string', description: 'Cloudflare account ID (default: ask when cf can reach several).' },
+    'dry-run': { type: 'boolean', description: 'Print every command and request, with secrets masked, and change nothing.' },
+    'yes': { type: 'boolean', description: 'Use the defaults and do not ask questions.' },
+  },
+  async run({ args }) {
+    const session = createSession(terminalDeps(args.yes === true), args['dry-run'] === true)
+    await guarded(session, () => syncInit(session, {
+      cwd: process.cwd(),
+      vault: args.vault,
+      repo: args.repo,
+      branch: args.branch,
+      yes: args.yes === true,
+      token: process.env.KIOKU_TOKEN,
+      origin: args.origin,
+      account: args.account,
+    }))
+  },
+})
+
+const syncCommand = defineCommand({
+  meta: { name: 'sync', description: 'Set up Git sync between a vault and a GitHub repository.' },
+  subCommands: { init: syncInitCommand },
+})
+
 await runMain(defineCommand({
-  meta: { name: 'kioku', description: 'Set up, deploy, export and import a self-hosted Kioku memory server.' },
-  subCommands: { init: initCommand, export: exportCommand, import: importCommand },
+  meta: { name: 'kioku', description: 'Set up, deploy, export, import and sync a self-hosted Kioku memory server.' },
+  subCommands: {
+    init: initCommand,
+    export: exportCommand,
+    import: importCommand,
+    sync: syncCommand,
+  },
 }))

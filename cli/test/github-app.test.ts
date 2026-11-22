@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { runManifestFlow } from '../src/github-app.ts'
+import { githubAppManifest, readSignInApp, runManifestFlow } from '../src/github-app.ts'
 import { fake } from './fakes.ts'
 
 function start(f: ReturnType<typeof fake>, timeoutMs = 5000) {
   let ready!: (url: string) => void
   const url = new Promise<string>(resolve => ready = resolve)
   const flow = runManifestFlow(f.session, {
-    appName: 'kioku-octocat',
-    origin: 'https://kioku.example.com',
+    manifest: redirectUrl => githubAppManifest('kioku-octocat', 'https://kioku.example.com', redirectUrl),
+    read: readSignInApp,
     timeoutMs,
     onReady: async u => ready(u),
   })
