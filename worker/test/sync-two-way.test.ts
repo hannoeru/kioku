@@ -204,7 +204,7 @@ describe('inbound sync, slice 2 rules', () => {
     })
     expect(await refUpdates()).toBe(updates + 1)
     const files = await repoFiles(synced)
-    const copies = Object.keys(files).filter(file => /^fact\/shared\.conflict-\d{8}T\d{4}\.md$/u.test(file))
+    const copies = Object.keys(files).filter(file => /^fact\/shared\.conflict-\d{8}T\d{6}\.md$/u.test(file))
     expect(copies).toHaveLength(1)
     expect(files[copies[0]!]).toBe(mine)
     expect(files[path]).toBe(await rendered(synced, id))
@@ -307,20 +307,24 @@ describe('catch-up runs', () => {
     expect(await head(synced)).toBe(lost)
   })
 
-  it('records the error of a failed run and clears it after the next run that succeeds', async () => {
+  it('records the error of a failed run, retries with a growing backoff instead of throwing, and clears the error after the next run that succeeds', async () => {
     const synced = await seededVault()
     await push(synced, { 'inbox/a.md': 'A.' })
-    setEnv({
-      GITHUB_SYNC_REPOS: JSON.stringify({ [synced.vault]: `${repoOwner}/missing@main` }),
-    })
-    await runInDurableObject(synced.sync, (_instance, state) => state.storage.kv.delete('installation_token'))
+    await fakeGitHub().setInstalled(repoOwner, synced.repo, false)
     await synced.sync.run()
-    await expect(runDurableObjectAlarm(synced.sync)).rejects.toThrow()
-    expect((await synced.sync.status()).last_error).toContain('404')
+    const delays: number[] = []
+    for (let run = 0; run < 3; run++) {
+      const start = Date.now()
+      expect(await runDurableObjectAlarm(synced.sync)).toBe(true)
+      expect((await synced.sync.status()).last_error).toContain('404')
+      delays.push(await runInDurableObject(synced.sync, (_instance, state) => state.storage.getAlarm()) as number - start)
+    }
+    expect(delays[0]).toBeGreaterThanOrEqual(10_000)
+    expect(delays[1]).toBeGreaterThanOrEqual(20_000)
+    expect(delays[2]).toBeGreaterThanOrEqual(40_000)
+    expect(delays[2]).toBeLessThan(45_000)
 
-    setEnv({
-      GITHUB_SYNC_REPOS: JSON.stringify({ [synced.vault]: `${repoOwner}/${synced.repo}@main` }),
-    })
+    await fakeGitHub().setInstalled(repoOwner, synced.repo, true)
     await synced.sync.run()
     await runAlarms(synced)
     expect(await synced.sync.status()).toMatchObject({

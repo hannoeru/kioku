@@ -91,10 +91,12 @@ export function repoFiles(synced: SyncedVault): Promise<Record<string, string>> 
   return fakeGitHub().files(repoOwner, synced.repo)
 }
 
-// Wakes the object as the webhook does and runs every alarm it sets.
+// Runs every alarm the object sets, and stops after a failed run, which schedules its own retry.
 export async function runAlarms(synced: SyncedVault): Promise<void> {
-  while (await runDurableObjectAlarm(synced.sync))
-    continue
+  while (await runDurableObjectAlarm(synced.sync)) {
+    if ((await synced.sync.status()).last_error !== null)
+      return
+  }
 }
 
 export async function deliver(synced: SyncedVault, after: string): Promise<void> {

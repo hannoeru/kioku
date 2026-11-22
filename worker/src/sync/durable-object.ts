@@ -2,11 +2,11 @@ import type { MirrorNote } from '../markdown/note'
 import type { Actor } from '../vault/model'
 import type { SyncConfig } from './config'
 import type { CommitFile, InstallationToken } from './github'
-import type { PendingNote, SyncAction, SyncedFileInput, SyncedFileResult, SyncFile, SyncIssue, SyncRemote } from './model'
+import type { OutboundPlan, PendingNote, SyncAction, SyncedFileInput, SyncedFileResult, SyncFile, SyncIssue, SyncRemote } from './model'
 import { DurableObject } from 'cloudflare:workers'
 import { parseSignInConfig } from '../auth/config'
 import { VAULT_NAME, vaultStub } from '../vault/stub'
-import { syncConfig } from './config'
+import { remoteName, syncConfig } from './config'
 import { conflictCopyPath, isNoteFile, noteFilePath, notesBehind, parseSyncedFile, planInbound, planOutbound } from './engine'
 import { branchHead, compareCommits, createCommit, diffTrees, gitBlobSha, GitHubError, installationToken, readBlob, readTree, tokenExpiresSoon, updateRef } from './github'
 import { SYNC_ACTOR_CLIENT, SYNC_ACTOR_NAME } from './model'
@@ -32,8 +32,24 @@ const LAST_RUN_KEY = 'last_run_at'
 const LAST_ERROR_KEY = 'last_error'
 const GENERATION_KEY = 'pending_generation'
 const CATCH_UP_KEY = 'catch_up'
-// The Workers Free plan allows 50 subrequests for each invocation. Each read file costs a blob fetch and a vault call.
-const BLOB_READS_PER_RUN = 20
+const REMOTE_KEY = 'remote'
+const INFLIGHT_KEY = 'outbound_inflight'
+const FAILURES_KEY = 'failed_runs'
+// The Workers Free plan allows 50 subrequests for each invocation. One alarm shares them over all its inbound runs and
+// outbound commits; GitHub calls and vault calls both count.
+const SUBREQUESTS_PER_INVOCATION = 50
+// The token (2 calls when it is renewed), the branch head (2 when it is missing), the check of an outbound commit
+// whose ref update had no answer, and the comparison.
+const PULL_COST = 6
+// Each read file costs a blob fetch and a vault call. A removed file costs a vault call.
+const FILE_COST = 2
+const REMOVE_COST = 1
+// The notes, the token (2), the parent commit, the tree, the commit and the ref update.
+const PUSH_COST = 8
+const CATCH_UP_COST = 1
+// A failed alarm schedules the next one itself, because Cloudflare stops retrying a throwing alarm after 6 attempts.
+const RETRY_FIRST_MS = 10_000
+const RETRY_MAX_MS = 30 * 60_000
 // One vault call reads the notes of one outbound commit (vault exportNotes accepts up to 100 IDs).
 const NOTES_PER_COMMIT = 100
 const OUTBOUND_DELAY_MS = 2_000
@@ -71,15 +87,40 @@ interface CatchUp {
   enqueued: number
 }
 
+// A skipped file (invalid, too large or tombstoned) at a path that an outbound commit writes: the commit keeps the user's
+// blob as a conflict copy, and the issue then names the copy.
+interface KeptFile {
+  path: string
+  copy: string
+  message: string
+}
+
+// An outbound commit and the sync state it makes. It is stored before the ref update, so when the answer to the update
+// is lost, the next inbound run knows the commit as Kioku's own and does not import it as a user push.
+interface Outbound {
+  commit: string
+  writes: SyncFile[]
+  deletes: string[]
+  pending: { note_id: string, generation: number }[]
+  extras: string[]
+  kept: KeptFile[]
+}
+
 function errorMessage(error: unknown): string {
   return error instanceof Error
     ? error.message
     : String(error)
 }
 
+// A 401 or 404 can mean that the cached token lost the repository (the App was removed from it), so the next call makes a new one.
+function refusesToken(error: unknown): boolean {
+  return error instanceof GitHubError && (error.status === 401 || error.status === 404)
+}
+
 export class GitSync extends DurableObject<Env> {
   private readonly vault: string
   private queue: Promise<unknown> = Promise.resolve()
+  private subrequests = SUBREQUESTS_PER_INVOCATION
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
@@ -131,22 +172,44 @@ export class GitSync extends DurableObject<Env> {
     this.ctx.storage.sql.exec('DELETE FROM issues')
   }
 
-  // A failed run keeps its inbound head and its outbound notes, records the error, and throws, so the alarm retries.
+  // A failed run keeps its inbound head and its outbound notes, records the error, and schedules the next alarm with a
+  // backoff that doubles up to RETRY_MAX_MS. A push (notify) or a catch-up run (run) wakes the object at once.
   async alarm(): Promise<void> {
     const { kv } = this.ctx.storage
     await this.serial(async () => {
+      this.subrequests = SUBREQUESTS_PER_INVOCATION
       try {
         const run = await this.cycle()
         kv.put(LAST_RUN_KEY, new Date().toISOString())
         kv.delete(LAST_ERROR_KEY)
+        kv.delete(FAILURES_KEY)
         if (run === 'more')
           await this.ctx.storage.setAlarm(Date.now())
       }
       catch (error) {
+        const failures = (kv.get<number>(FAILURES_KEY) ?? 0) + 1
+        kv.put(FAILURES_KEY, failures)
         kv.put(LAST_ERROR_KEY, errorMessage(error))
-        throw error
+        if (refusesToken(error))
+          kv.delete(TOKEN_KEY)
+        const delay = Math.min(RETRY_FIRST_MS * 2 ** (failures - 1), RETRY_MAX_MS)
+        console.error('git sync run failed; the next alarm tries again', {
+          vault: this.vault,
+          failures,
+          delay,
+          error: errorMessage(error),
+        })
+        await this.ctx.storage.setAlarm(Date.now() + delay)
       }
     })
+  }
+
+  // Takes `cost` from the subrequests left in this invocation, and keeps `reserve` for the work after it.
+  private spend(cost: number, reserve = 0): boolean {
+    if (this.subrequests < cost + reserve)
+      return false
+    this.subrequests -= cost
+    return true
   }
 
   // A push that arrives during a run sets the pending head again, so the inbound loop runs once more.
@@ -183,6 +246,8 @@ export class GitSync extends DurableObject<Env> {
       kv.delete(CATCH_UP_KEY)
       return 'done'
     }
+    if (!this.spend(CATCH_UP_COST, PUSH_COST))
+      return 'more'
     const page = await vaultStub(this.env, this.vault).noteStates(state.after)
     const files = sql.exec<FileRow>(
       'SELECT note_id, path, version, blob_sha FROM files WHERE note_id > ? AND (? IS NULL OR note_id <= ?)',
@@ -208,6 +273,7 @@ export class GitSync extends DurableObject<Env> {
 
   status(): SyncStatus {
     const { kv, sql } = this.ctx.storage
+    this.connection()
     return {
       synced_commit: kv.get<string>(SYNCED_KEY) ?? null,
       last_run_at: kv.get<string>(LAST_RUN_KEY) ?? null,
@@ -228,15 +294,53 @@ export class GitSync extends DurableObject<Env> {
   }
 
   seed(): Promise<SeedResult> {
-    return this.serial(() => this.seedNow())
+    return this.serial(async () => {
+      try {
+        return await this.seedNow()
+      }
+      catch (error) {
+        if (refusesToken(error))
+          this.ctx.storage.kv.delete(TOKEN_KEY)
+        throw error
+      }
+    })
   }
 
+  // The sync state belongs to one remote. When the vault now syncs with another repository or branch, the state of the old
+  // one is cleared, so the seed runs again. State from before the remote was recorded belongs to the current remote.
   private connection(): { config: SyncConfig, remote: SyncRemote } | null {
     const config = syncConfig(this.env)
     const remote = config?.remotes.find(entry => entry.vault === this.vault)
-    return config && remote
-      ? { config, remote }
-      : null
+    if (!config || !remote)
+      return null
+    const { kv, sql } = this.ctx.storage
+    const name = remoteName(remote)
+    const recorded = kv.get<string>(REMOTE_KEY)
+    if (recorded !== name) {
+      this.ctx.storage.transactionSync(() => {
+        if (recorded !== undefined) {
+          for (const table of [
+            'files',
+            'pending',
+            'extra_files',
+            'issues',
+          ])
+            sql.exec(`DELETE FROM ${table}`)
+          for (const key of [
+            SYNCED_KEY,
+            PENDING_KEY,
+            TOKEN_KEY,
+            CATCH_UP_KEY,
+            INFLIGHT_KEY,
+            FAILURES_KEY,
+            LAST_ERROR_KEY,
+          ])
+            kv.delete(key)
+        }
+        kv.put(REMOTE_KEY, name)
+      })
+    }
+    return { config, remote }
   }
 
   private async token(config: SyncConfig, remote: SyncRemote): Promise<string> {
@@ -282,6 +386,7 @@ export class GitSync extends DurableObject<Env> {
 
     const vault = vaultStub(this.env, this.vault)
     const files: { path: string, content: string, row: SyncFile }[] = []
+    const skipped: OutboundPlan['skipped'] = []
     let after: string | null = null
     do {
       const page = await vault.exportPage(after)
@@ -289,6 +394,10 @@ export class GitSync extends DurableObject<Env> {
         if (file.status !== 'active')
           continue
         const path = noteFilePath(file.path)
+        if (!isNoteFile(path)) {
+          skipped.push({ note_id: file.id, path })
+          continue
+        }
         files.push({
           path,
           content: decoder.decode(file.data),
@@ -321,37 +430,51 @@ export class GitSync extends DurableObject<Env> {
         sql.exec('INSERT OR REPLACE INTO files (path, note_id, version, blob_sha) VALUES (?, ?, ?, ?)', row.path, row.note_id, row.version, row.blob_sha)
       sql.exec('DELETE FROM pending')
       sql.exec('DELETE FROM extra_files')
+      for (const note of skipped)
+        this.unreadPath(note, commit)
       kv.put(SYNCED_KEY, commit)
       kv.put(LAST_RUN_KEY, new Date().toISOString())
     })
     return { status: 'seeded', commit, files: files.length }
   }
 
-  // One inbound run from the synced commit to the branch head. 'more' means that the run stopped at the read limit and the next alarm continues.
+  // One inbound run from the synced commit to the branch head. 'more' means that the run stopped at the subrequest limit and the next alarm continues.
   private async pull(): Promise<Run> {
+    const { kv, sql } = this.ctx.storage
     const connection = this.connection()
-    const synced = this.ctx.storage.kv.get<string>(SYNCED_KEY)
-    if (!connection || synced === undefined) {
+    if (!connection || kv.get(SYNCED_KEY) === undefined) {
       console.warn('git sync push ignored', {
         vault: this.vault,
         reason: connection ? 'not seeded' : 'sync is off',
       })
       return 'done'
     }
+    if (!this.spend(PULL_COST, PUSH_COST))
+      return 'more'
     const { config, remote } = connection
     const token = await this.token(config, remote)
     const head = await branchHead(token, remote)
-    if (head === null || head === synced)
+    if (head === null)
+      return 'done'
+    await this.settleOutbound(token, remote, head)
+    const synced = kv.get<string>(SYNCED_KEY)!
+    if (head === synced)
       return 'done'
     const comparison = await compareCommits(token, remote, synced, head)
     // After a force push the head is not ahead of the synced commit, so the head tree is compared with the sync state.
     const changes = comparison.status === 'ahead' || comparison.status === 'identical'
       ? comparison.files
       : diffTrees(this.files().map(row => ({ path: row.path, sha: row.blob_sha })), await readTree(token, remote, head))
-    const failed = new Map(this.ctx.storage.sql.exec<{ path: string, blob_sha: string | null }>('SELECT path, blob_sha FROM issues').toArray().map(row => [row.path, row.blob_sha]))
+    const gone = new Set(changes.flatMap(change => change.status === 'removed'
+      ? [change.path]
+      : change.status === 'renamed'
+        ? [change.previous_path!]
+        : []))
+    for (const path of gone)
+      sql.exec('DELETE FROM issues WHERE path = ? AND blob_sha IS NOT NULL', path)
+    const failed = new Map(sql.exec<{ path: string, blob_sha: string | null }>('SELECT path, blob_sha FROM issues').toArray().map(row => [row.path, row.blob_sha]))
     const actor = this.actor()
     const vault = vaultStub(this.env, this.vault)
-    let calls = 0
     for (const action of planInbound(this.files(), changes)) {
       if (action.kind === 'echo')
         continue
@@ -361,9 +484,11 @@ export class GitSync extends DurableObject<Env> {
       }
       if (action.kind === 'apply' && failed.get(action.path) === action.blob_sha)
         continue
-      if (calls === BLOB_READS_PER_RUN)
+      if (!this.spend(action.kind === 'archive'
+        ? REMOVE_COST
+        : FILE_COST, PUSH_COST)) {
         return 'more'
-      calls++
+      }
       if (action.kind === 'archive') {
         await this.archive(action, head, actor)
         continue
@@ -373,37 +498,57 @@ export class GitSync extends DurableObject<Env> {
         this.issue(parsed.issue, head, action.blob_sha)
         continue
       }
-      const result = await vault.applySyncedFile(actor, this.withTrackedBase(action, parsed.input))
+      const result = await vault.applySyncedFile(actor, this.withTrackedBase(action, parsed.input, gone))
       this.applied(action, result, head)
     }
-    this.ctx.storage.kv.put(SYNCED_KEY, head)
+    kv.put(SYNCED_KEY, head)
     return 'done'
   }
 
-  // An added file with an `id` that the sync state tracks at another path is that note moved: its row is the version check,
-  // because the frontmatter `version` stays behind after inbound edits.
-  private withTrackedBase(action: Extract<SyncAction, { kind: 'apply' }>, input: SyncedFileInput): SyncedFileInput {
-    if (action.note_id !== null || input.id === null)
-      return input
-    const row = this.ctx.storage.sql.exec<FileRow>('SELECT note_id, path, version, blob_sha FROM files WHERE note_id = ?', input.id).toArray()[0]
-    return row
-      ? { ...input, base_version: row.version }
-      : input
+  // The stored outbound commit landed when the branch head is that commit or descends from it; otherwise GitHub refused
+  // the ref update or never got it.
+  private async settleOutbound(token: string, remote: SyncRemote, head: string): Promise<void> {
+    const outbound = this.ctx.storage.kv.get<Outbound>(INFLIGHT_KEY)
+    if (outbound === undefined)
+      return
+    if (head === outbound.commit || (await compareCommits(token, remote, outbound.commit, head)).status === 'ahead')
+      this.landed(outbound)
+    else
+      this.ctx.storage.kv.delete(INFLIGHT_KEY)
   }
 
-  // A removed file archives its note. An added file with the same `id` already moved the note (its row is gone), so nothing is archived.
+  // An added file with an `id` that the sync state tracks at another path is that note moved when the other path is `gone`
+  // in the same change set: its row is the version check, because the frontmatter `version` stays behind after inbound edits.
+  // While the other file stays, the added file is a copy of it, so it becomes a new note.
+  private withTrackedBase(action: Extract<SyncAction, { kind: 'apply' }>, input: SyncedFileInput, gone: ReadonlySet<string>): SyncedFileInput {
+    if (action.note_id !== null || input.id === null)
+      return input
+    const rows = this.ctx.storage.sql.exec<FileRow>('SELECT note_id, path, version, blob_sha FROM files WHERE note_id = ?', input.id).toArray()
+    if (rows.length === 0)
+      return input
+    const moved = rows.find(row => gone.has(row.path))
+    return moved
+      ? { ...input, base_version: moved.version, tracked: true }
+      : { ...input, id: null, base_version: null }
+  }
+
+  // A removed file archives its active note. An added file with the same `id` already moved the note (its row is gone), so
+  // nothing is archived. A note that changed in Kioku after the file's last sync is still archived, with a conflict issue.
   private async archive(action: Extract<SyncAction, { kind: 'archive' }>, commit: string, actor: Actor): Promise<void> {
     const { sql } = this.ctx.storage
-    if (sql.exec('SELECT 1 FROM files WHERE path = ? AND note_id = ?', action.path, action.note_id).toArray().length === 0)
+    const row = sql.exec<FileRow>('SELECT note_id, path, version, blob_sha FROM files WHERE path = ? AND note_id = ?', action.path, action.note_id).toArray()[0]
+    if (!row)
       return
-    await vaultStub(this.env, this.vault).forget(actor, {
-      ids: [action.note_id],
-      mode: 'archive',
+    const result = await vaultStub(this.env, this.vault).archiveSyncedNote(actor, {
+      id: action.note_id,
+      base_version: row.version,
       reason: `Git sync: ${action.path} was removed in commit ${commit.slice(0, 7)}`,
     })
     this.ctx.storage.transactionSync(() => {
       sql.exec('DELETE FROM files WHERE path = ?', action.path)
       sql.exec('DELETE FROM issues WHERE path = ?', action.path)
+      if (result.status === 'archived' && result.changed)
+        this.issue({ path: action.path, reason: 'conflict', message: `you removed this file, but note ${action.note_id} changed in Kioku after the last sync of the file. Kioku archived the note in version ${result.version}; un-archive it to keep the Kioku change.` }, commit, null)
     })
   }
 
@@ -434,10 +579,11 @@ export class GitSync extends DurableObject<Env> {
   // The note stays as Kioku has it. The next outbound commit keeps the user's blob as a conflict copy, deletes the user's file
   // (the note's own file is written over it when the paths are the same), and writes the current note.
   private conflict(action: Extract<SyncAction, { kind: 'apply' }>, result: Extract<SyncedFileResult, { status: 'conflict' }>, commit: string): void {
-    const copy = conflictCopyPath(action.path, new Date())
+    const { sql } = this.ctx.storage
+    const pendingCopies = new Set(sql.exec<{ path: string }>('SELECT path FROM extra_files').toArray().map(row => row.path))
+    const copy = conflictCopyPath(action.path, new Date(), pendingCopies)
     this.ctx.storage.transactionSync(() => {
-      const { sql } = this.ctx.storage
-      sql.exec('INSERT OR REPLACE INTO extra_files (path, blob_sha) VALUES (?, ?)', copy, action.blob_sha)
+      sql.exec('INSERT INTO extra_files (path, blob_sha) VALUES (?, ?)', copy, action.blob_sha)
       sql.exec('INSERT OR REPLACE INTO extra_files (path, blob_sha) VALUES (?, NULL)', action.path)
       this.addPending([result.id], true)
       this.issue({ path: action.path, reason: 'conflict', message: `note ${result.id} changed in Kioku (now version ${result.current_version}) after the last sync of this file. Kioku kept its version and saved your file as ${copy}; copy your change into the note.` }, commit, action.blob_sha)
@@ -470,53 +616,67 @@ export class GitSync extends DurableObject<Env> {
     }
     const { config, remote } = connection
     for (let attempt = 0; attempt < PUSH_ATTEMPTS; attempt++) {
+      if (kv.get(INFLIGHT_KEY) !== undefined && await this.pull() === 'more')
+        return 'more'
       const rows = sql.exec<PendingRow>('SELECT note_id, generation, force FROM pending ORDER BY generation LIMIT ?', NOTES_PER_COMMIT).toArray()
       const extras = sql.exec<ExtraRow>('SELECT path, blob_sha FROM extra_files ORDER BY path').toArray()
       if (rows.length === 0 && extras.length === 0)
         return 'done'
+      if (!this.spend(PUSH_COST))
+        return 'more'
       const pending: PendingNote[] = rows.map(row => ({ note_id: row.note_id, force: row.force === 1 }))
       const notes = new Map<string, MirrorNote>(rows.length === 0
         ? []
         : (await vaultStub(this.env, this.vault).exportNotes(rows.map(row => row.note_id))).map(note => [note.id, note]))
       const plan = planOutbound(pending, notes, this.files())
-      const written = await Promise.all(plan.writes.map(async write => ({ ...write, blob_sha: await gitBlobSha(encoder.encode(write.content)) })))
+      const parent = kv.get<string>(SYNCED_KEY)!
+      for (const note of plan.skipped)
+        this.unreadPath(note, parent)
+      const kept = this.keptFiles(plan.writes.map(write => write.path), extras)
       const paths = new Set([
         ...plan.writes.map(write => write.path),
         ...plan.deletes,
       ])
       const files: CommitFile[] = [
         ...extras.filter(extra => !paths.has(extra.path)).map(extra => ({ path: extra.path, sha: extra.blob_sha })),
+        ...kept.map(file => ({ path: file.copy, sha: file.blob_sha })),
         ...plan.writes.map(({ path, content }) => ({ path, content })),
         ...plan.deletes.map(path => ({ path, sha: null })),
       ]
-      const parent = kv.get<string>(SYNCED_KEY)!
-      let commit = parent
+      const outbound: Outbound = {
+        commit: parent,
+        writes: await Promise.all(plan.writes.map(async write => ({
+          note_id: write.note_id,
+          path: write.path,
+          version: write.version,
+          blob_sha: await gitBlobSha(encoder.encode(write.content)),
+        }))),
+        deletes: plan.deletes,
+        pending: rows.map(({ note_id, generation }) => ({ note_id, generation })),
+        extras: extras.map(extra => extra.path),
+        kept,
+      }
       if (files.length > 0) {
         const token = await this.token(config, remote)
-        commit = await createCommit(token, remote, {
+        outbound.commit = await createCommit(token, remote, {
           parent,
-          message: this.commitMessage(plan.writes.length, plan.deletes.length, extras),
+          message: this.commitMessage(plan.writes.length, plan.deletes.length, [
+            ...extras.flatMap(extra => extra.blob_sha === null
+              ? []
+              : [extra.path]),
+            ...kept.map(file => file.copy),
+          ]),
           files,
         })
-        if (await updateRef(token, remote, { sha: commit, create: false }) === 'not_fast_forward') {
+        kv.put(INFLIGHT_KEY, outbound)
+        if (await updateRef(token, remote, { sha: outbound.commit, create: false }) === 'not_fast_forward') {
+          kv.delete(INFLIGHT_KEY)
           if (await this.pull() === 'more')
             return 'more'
           continue
         }
       }
-      this.ctx.storage.transactionSync(() => {
-        for (const write of written) {
-          sql.exec('DELETE FROM files WHERE note_id = ?', write.note_id)
-          sql.exec('INSERT OR REPLACE INTO files (path, note_id, version, blob_sha) VALUES (?, ?, ?, ?)', write.path, write.note_id, write.version, write.blob_sha)
-        }
-        for (const path of plan.deletes)
-          sql.exec('DELETE FROM files WHERE path = ?', path)
-        for (const row of rows)
-          sql.exec('DELETE FROM pending WHERE note_id = ? AND generation = ?', row.note_id, row.generation)
-        for (const extra of extras)
-          sql.exec('DELETE FROM extra_files WHERE path = ?', extra.path)
-        kv.put(SYNCED_KEY, commit)
-      })
+      this.landed(outbound)
       return sql.exec<{ count: number }>('SELECT count(*) AS count FROM pending').one().count > 0
         ? 'more'
         : 'done'
@@ -524,8 +684,54 @@ export class GitSync extends DurableObject<Env> {
     throw new Error(`branch ${remote.branch} of ${remote.owner}/${remote.repo} moved during each of ${PUSH_ATTEMPTS} outbound commits; the next run tries again`)
   }
 
-  private commitMessage(writes: number, deletes: number, extras: readonly ExtraRow[]): string {
-    const copies = extras.filter(extra => extra.blob_sha !== null).map(extra => extra.path)
+  // The skipped files (see KeptFile) at the paths that the outbound commit writes.
+  private keptFiles(paths: readonly string[], extras: readonly ExtraRow[]): (KeptFile & { blob_sha: string })[] {
+    const skipped = new Map(this.ctx.storage.sql.exec<{ path: string, message: string, blob_sha: string }>(
+      `SELECT path, message, blob_sha FROM issues WHERE reason IN ('invalid', 'too_large', 'tombstoned') AND blob_sha IS NOT NULL`,
+    ).toArray().map(row => [row.path, row]))
+    const taken = new Set(extras.map(extra => extra.path))
+    return paths.flatMap((path) => {
+      const issue = skipped.get(path)
+      if (!issue)
+        return []
+      const copy = conflictCopyPath(path, new Date(), taken)
+      taken.add(copy)
+      return [
+        {
+          path,
+          copy,
+          blob_sha: issue.blob_sha,
+          message: `Kioku skipped your file (${issue.message}) and then wrote its note over it; your file is saved as ${copy}.`,
+        },
+      ]
+    })
+  }
+
+  private landed(outbound: Outbound): void {
+    const { sql, kv } = this.ctx.storage
+    this.ctx.storage.transactionSync(() => {
+      for (const write of outbound.writes) {
+        sql.exec('DELETE FROM files WHERE note_id = ?', write.note_id)
+        sql.exec('INSERT OR REPLACE INTO files (path, note_id, version, blob_sha) VALUES (?, ?, ?, ?)', write.path, write.note_id, write.version, write.blob_sha)
+      }
+      for (const path of outbound.deletes)
+        sql.exec('DELETE FROM files WHERE path = ?', path)
+      for (const row of outbound.pending)
+        sql.exec('DELETE FROM pending WHERE note_id = ? AND generation = ?', row.note_id, row.generation)
+      for (const path of outbound.extras)
+        sql.exec('DELETE FROM extra_files WHERE path = ?', path)
+      for (const file of outbound.kept)
+        sql.exec(`UPDATE issues SET reason = 'conflict', message = ?, blob_sha = NULL WHERE path = ?`, file.message, file.path)
+      kv.put(SYNCED_KEY, outbound.commit)
+      kv.delete(INFLIGHT_KEY)
+    })
+  }
+
+  private unreadPath(note: OutboundPlan['skipped'][number], commit: string): void {
+    this.issue({ path: note.path, reason: 'invalid', message: `note ${note.note_id} has a path that Git sync does not read back (README.md, a name that starts with a dot, or a conflict copy), so Kioku does not write it to Git. Move the note to another path.` }, commit, null)
+  }
+
+  private commitMessage(writes: number, deletes: number, copies: readonly string[]): string {
     const counts = [
       writes > 0 && `write ${writes}`,
       deletes > 0 && `remove ${deletes}`,

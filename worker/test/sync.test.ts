@@ -264,14 +264,14 @@ describe('inbound sync', () => {
     expect((await synced.sync.status()).issues.map(issue => issue.path)).toEqual(['inbox/leak.md'])
   })
 
-  it('reads at most 20 blobs in one alarm and finishes a large push in the next alarm', async () => {
+  it('reads 18 blobs in one alarm, which keeps the subrequests of an outbound commit inside the 50 of one invocation, and finishes a large push in the next alarm', async () => {
     const synced = await syncedVault()
     await seeded(synced)
     const files = Object.fromEntries(Array.from({ length: 25 }, (_, index) => [`bulk/note ${String(index).padStart(2, '0')}.md`, `Body ${index}.`]))
     const after = await push(synced, files)
     await synced.sync.notify(after)
     expect(await runDurableObjectAlarm(synced.sync)).toBe(true)
-    expect(await synced.sync.files()).toHaveLength(20)
+    expect(await synced.sync.files()).toHaveLength(18)
     expect((await synced.sync.status()).synced_commit).not.toBe(after)
     await runDurableObjectAlarm(synced.sync)
     expect(await synced.sync.files()).toHaveLength(25)
@@ -311,7 +311,7 @@ describe('pOST /api/sync/github', () => {
       after,
       deleted: false,
       repository: { full_name: `${repoOwner}/${synced.repo}` },
-      sender: { type: 'User' },
+      sender: { login: 'owner', type: 'User' },
       ...extra,
     }
   }
@@ -335,7 +335,19 @@ describe('pOST /api/sync/github', () => {
     expect(await runDurableObjectAlarm(synced.sync)).toBe(false)
   })
 
-  it('answers ping with 204, and ignores other branches, deleted branches, bot pushes, unknown repositories and unregistered vaults with 202', async () => {
+  it('wakes the object for a push by another bot, such as GitHub Actions, and imports it', async () => {
+    const synced = await syncedVault()
+    await seeded(synced)
+    const after = await push(synced, { 'inbox/From a workflow.md': 'Generated.' })
+    const response = await deliverWebhook(pushEvent(synced, after, {
+      sender: { login: 'github-actions[bot]', type: 'Bot' },
+    }))
+    expect(await response.json()).toEqual({ accepted: true })
+    await runAlarms(synced)
+    expect(await readNote(synced, 'inbox/From a workflow')).toMatchObject({ body: 'Generated.' })
+  })
+
+  it('answers ping with 204, and ignores other branches, deleted branches, pushes by the sync App, unknown repositories and unregistered vaults with 202', async () => {
     const synced = await syncedVault()
     const after = await push(synced, { 'a.md': 'x' })
     expect((await deliverWebhook({ zen: 'Keep it simple.' }, { event: 'ping' })).status).toBe(204)
@@ -343,7 +355,7 @@ describe('pOST /api/sync/github', () => {
       pushEvent(synced, after, { ref: 'refs/heads/draft' }),
       pushEvent(synced, after, { deleted: true }),
       pushEvent(synced, after, {
-        sender: { type: 'Bot' },
+        sender: { login: 'kioku-sync-test[bot]', type: 'Bot' },
       }),
       pushEvent(synced, after, {
         repository: { full_name: 'someone/else' },

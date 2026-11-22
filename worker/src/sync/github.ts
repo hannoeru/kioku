@@ -131,12 +131,18 @@ export function tokenExpiresSoon(expiresAt: string, now = Date.now()): boolean {
 
 // null when the branch does not exist or the repository is empty (the Git Data API answers 409 for an empty repository:
 // https://docs.github.com/en/rest/guides/using-the-rest-api-to-interact-with-your-git-database).
+// GitHub also answers 404 when the token cannot reach the repository, so a 404 means "no branch" only when the repository answers.
 // https://docs.github.com/en/rest/git/refs#get-a-reference
+// https://docs.github.com/en/rest/repos/repos#get-a-repository
 export async function branchHead(token: string, remote: SyncRemote): Promise<string | null> {
   const route = `${repoRoute(remote)}/git/ref/heads/${remote.branch}`
   const response = await request(route, token)
-  if (response.status === 404 || response.status === 409)
+  if (response.status === 409)
     return null
+  if (response.status === 404) {
+    await json(repoRoute(remote), token)
+    return null
+  }
   if (!response.ok)
     throw new GitHubError(response.status, route, await response.text())
   return (await response.json<{ object: { sha: string } }>()).object.sha

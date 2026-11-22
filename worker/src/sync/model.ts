@@ -51,10 +51,12 @@ export type SyncAction
     | { kind: 'archive', path: string, note_id: string }
     | { kind: 'skip', issue: Omit<SyncIssue, 'commit' | 'at'> }
 
-// Vault RPC input: one whole file from Git, applied with a version check.
+// Vault RPC input: one whole file from Git, applied with a version check. `tracked` is true when the sync state has a row
+// for the file, so `base_version` is that row's version and not the frontmatter fallback.
 export interface SyncedFileInput {
   id: string | null
   base_version: number | null
+  tracked: boolean
   path: string
   fields: {
     title: string
@@ -74,17 +76,31 @@ export type SyncedFileResult
     | { status: 'tombstoned', deleted_at: string }
     | { status: 'invalid', message: string }
 
+// Vault RPC input for a file removed in Git: archive the note. `base_version` is the version of the file's sync state row.
+export interface SyncedRemoveInput {
+  id: string
+  base_version: number
+  reason: string
+}
+
+// `changed` is true when the note had a Kioku change after `base_version`, so the removal and that change met.
+export type SyncedRemoveResult
+  = | { status: 'archived', version: number, changed: boolean }
+    | { status: 'not_active' | 'not_found' }
+
 // A note that changed in Kioku and waits for the next outbound commit. `force` writes the file even when the sync state
-// already has this version: after a conflict, and after a new file without `id` became a note.
+// already has this version: after a conflict.
 export interface PendingNote {
   note_id: string
   force: boolean
 }
 
-// One outbound commit: file contents to write, and paths to delete from the synced commit's tree.
+// One outbound commit: file contents to write, and paths to delete from the synced commit's tree. `skipped` holds the
+// active notes whose file inbound sync would never read back (see isNoteFile), so Kioku does not write them.
 export interface OutboundPlan {
   writes: { note_id: string, path: string, version: number, content: string }[]
   deletes: string[]
+  skipped: { note_id: string, path: string }[]
 }
 
 // One note as the outbound catch-up compares it with the sync state. `path` is the note path, without ".md".

@@ -3,7 +3,7 @@ import type { DerivedInput } from './indexer/consumer'
 import type { ChunksInput, IndexedNote } from './indexer/vectors'
 import type { JsonValue, MirrorNote, NoteStatus } from './markdown/note'
 import type { ReconcilePage, RepairInput, RowPage, SnapshotTable } from './ops/model'
-import type { NoteState, NoteStatePage, SyncedFileInput, SyncedFileResult } from './sync/model'
+import type { NoteState, NoteStatePage, SyncedFileInput, SyncedFileResult, SyncedRemoveInput, SyncedRemoveResult } from './sync/model'
 import type { ChunksResult } from './vault/chunks'
 import type { ImportNoteInput, ImportNoteResult } from './vault/import'
 import type { AuditInput, ContextInput, EditInput, ForgetInput, ListInput, ReadInput, RestoreInput, SearchInput, UnarchiveInput, WriteInput } from './vault/inputs'
@@ -33,7 +33,7 @@ import { buildContext, listNotes, noteLinks, searchVault } from './vault/recall'
 import * as schema from './vault/schema'
 import { changeSummary, VaultStore } from './vault/store'
 import { VAULT_NAME } from './vault/stub'
-import { syncedFileInputSchema } from './vault/synced'
+import { syncedFileInputSchema, syncedRemoveInputSchema } from './vault/synced'
 import { byteLength, contentHash } from './vault/text'
 
 export interface SecretRejection { status: 'rejected', message: string, rules: string[] }
@@ -363,7 +363,7 @@ export class VaultDurableObject extends DurableObject<Env> {
         : { status: 'conflict', id: holder.id, current_version: holder.version }
     }
     const revival = target && revivable(target)
-      ? this.revival(target)
+      ? this.revival(target, file)
       : undefined
     if (target && target.version !== (revival ? revival.base_version : file.base_version))
       return { status: 'conflict', id: target.id, current_version: target.version }
@@ -423,10 +423,13 @@ export class VaultDurableObject extends DurableObject<Env> {
     return { status: 'updated', id: target.id, version: committed.note.version }
   }
 
-  // A file that comes back in Git un-archives its note. After a Git sync archive (the file was removed), the version that
-  // archive made is the base, so a plain revert applies and a later Kioku change still makes a conflict copy. After an
-  // archive in Kioku, the file is the user's explicit intent: no version check.
-  private revival(note: Note): { base_version: number, reason: string } {
+  // A file in Git un-archives its note. A file that the sync state tracks is checked against its row version, as for an
+  // active note, so a stale edit of a note archived in Kioku is a conflict. A file that comes back after a Git sync archive
+  // (the file was removed) has the version that archive made as its base, so a plain revert applies and a later Kioku change
+  // still makes a conflict copy. A file that comes back after an archive in Kioku is the user's explicit intent: no version check.
+  private revival(note: Note, file: SyncedFileInput): { base_version: number | null, reason: string } {
+    if (file.tracked)
+      return { base_version: file.base_version, reason: 'un-archived: the file changed in Git' }
     const archive = this.store.latestArchive(note.id)
     if (archive?.actorClient === SYNC_ACTOR_CLIENT)
       return { base_version: archive.version, reason: `un-archived: the file came back in Git after Git sync archived the note in v${archive.version}` }
@@ -434,6 +437,20 @@ export class VaultDurableObject extends DurableObject<Env> {
       ? `${archive.actorName ?? archive.actorClient} archived the note in Kioku in v${archive.version}`
       : 'the note was archived in Kioku'
     return { base_version: note.version, reason: `un-archived: the file came back in Git after ${by}; applied as the user's intent, with no version check` }
+  }
+
+  // A file removed in Git archives its active note. A superseded or archived note keeps its status.
+  async archiveSyncedNote(actor: Actor, input: SyncedRemoveInput): Promise<SyncedRemoveResult> {
+    const who = parse(actorSchema, actor)
+    const { id, base_version, reason } = parse(syncedRemoveInputSchema, input)
+    const note = this.store.byId(id)
+    if (!note)
+      return { status: 'not_found' }
+    if (note.status !== 'active')
+      return { status: 'not_active' }
+    const committed = this.ctx.storage.transactionSync(() => this.store.update(note, { status: 'archived' }, who, 'archive', `status archived: ${reason}`))
+    await this.send([committed.job], who)
+    return { status: 'archived', version: committed.note.version, changed: note.version !== base_version }
   }
 
   versions(id: string): VersionSummary[] | null {
