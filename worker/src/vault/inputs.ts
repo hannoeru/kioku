@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { DERIVED_LIMITS } from '../markdown/derived'
 import { extraSchema } from '../markdown/note'
 import { editOpSchema } from './edit-ops'
 import { notePathSchema, noteStatusSchema, noteTypeSchema, sourceSchema, tagsSchema, titleSchema, topicKeySchema } from './model'
@@ -147,15 +148,15 @@ export const applyDerivedInputSchema = z.strictObject({
   noteId: noteIdSchema,
   version: z.int().positive(),
   observations: z.array(z.strictObject({
-    category: z.string().min(1).max(1000),
-    text: z.string().max(64 * 1024),
-    tags: z.array(z.string().min(1).max(1000)).max(10_000),
-  })).max(10_000),
+    category: z.string().min(1).max(DERIVED_LIMITS.label),
+    text: z.string().max(DERIVED_LIMITS.text),
+    tags: z.array(z.string().min(1).max(DERIVED_LIMITS.label)).max(DERIVED_LIMITS.items),
+  })).max(DERIVED_LIMITS.items),
   links: z.array(z.strictObject({
-    rel: z.string().min(1).max(1000),
-    to_title: z.string().min(1).max(1000),
-    context: z.string().max(64 * 1024).nullable(),
-  })).max(10_000),
+    rel: z.string().min(1).max(DERIVED_LIMITS.label),
+    to_title: z.string().min(1).max(DERIVED_LIMITS.label),
+    context: z.string().max(DERIVED_LIMITS.text).nullable(),
+  })).max(DERIVED_LIMITS.items),
 })
 
 export type WriteInput = z.input<typeof writeInputSchema>

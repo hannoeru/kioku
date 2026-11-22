@@ -14,19 +14,19 @@ describe('semantic test services', () => {
     const [a, b] = await embedTexts(env.AI, ['Durable Object per vault', 'Durable Object per vault, serialized writes'])
     await env.VECTORIZE.upsert([
       {
-        id: vectorId('A', 0),
+        id: vectorId('personal', 'A', 0),
         values: a!,
         namespace: 'personal',
         metadata: { status: 'active', path_prefix: 'projects/kioku/' },
       },
       {
-        id: vectorId('B', 0),
+        id: vectorId('work', 'B', 0),
         values: b!,
         namespace: 'work',
         metadata: { status: 'active', path_prefix: 'projects/kioku/' },
       },
       {
-        id: vectorId('C', 0),
+        id: vectorId('personal', 'C', 0),
         values: b!,
         namespace: 'personal',
         metadata: { status: 'archived', path_prefix: 'notes/' },
@@ -40,7 +40,7 @@ describe('semantic test services', () => {
         path_prefix: prefixRange('projects/'),
       },
     })
-    expect(result.matches.map(match => match.id)).toEqual(['A:0'])
+    expect(result.matches.map(match => match.id)).toEqual(['personal:A:0'])
   })
 
   it('derives the metadata path prefix from the folder of a note path', () => {

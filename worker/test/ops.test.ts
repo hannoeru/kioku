@@ -151,7 +151,7 @@ describe('reconcile', () => {
     const deleted = await created(stub, note('Old address', 'The owner moved.'))
     await runQueue(held.splice(0))
     await env.VECTORIZE.deleteByIds([
-      vectorId(unvectored.id, 0),
+      vectorId(vault, unvectored.id, 0),
     ])
     await env.MIRROR.delete(mirrorKey(vault, unmirrored.path))
     await stub.forget(actor, {
@@ -161,7 +161,7 @@ describe('reconcile', () => {
     })
     held.splice(0)
     expect(await env.VECTORIZE.getByIds([
-      vectorId(deleted.id, 0),
+      vectorId(vault, deleted.id, 0),
     ]), 'the lost delete job left the vector').toHaveLength(1)
 
     const report = await reconcileVault(env, vault)
@@ -171,7 +171,7 @@ describe('reconcile', () => {
       notes: 2,
       missing_vectors: [unvectored.id],
       orphan_vectors: [
-        vectorId(deleted.id, 0),
+        vectorId(vault, deleted.id, 0),
       ],
       stale_mirrors: [unmirrored.id],
       orphan_mirrors: [
@@ -181,7 +181,7 @@ describe('reconcile', () => {
     } satisfies DriftReport)
     expect(await stub.drift()).toEqual(report)
     expect(await env.VECTORIZE.getByIds([
-      vectorId(deleted.id, 0),
+      vectorId(vault, deleted.id, 0),
     ])).toEqual([])
     expect(await env.MIRROR.head(mirrorKey(vault, deleted.path))).toBeNull()
     expect(held.map(job => job.noteId).sort()).toEqual([unvectored.id, unmirrored.id].sort())
@@ -189,7 +189,7 @@ describe('reconcile', () => {
     await runQueue(held.splice(0))
 
     const [vector] = await env.VECTORIZE.getByIds([
-      vectorId(unvectored.id, 0),
+      vectorId(vault, unvectored.id, 0),
     ])
     expect(vector?.metadata).toMatchObject({ note_id: unvectored.id, version: 1 })
     const mirror = await env.MIRROR.get(mirrorKey(vault, unmirrored.path))
@@ -201,6 +201,45 @@ describe('reconcile', () => {
       notes: 2,
     })
     expect(held, 'a clean vault enqueues nothing').toEqual([])
+  })
+
+  it('keeps an orphan mirror key that a new object took after the listing', async () => {
+    const vault = testVaultName()
+    const stub = openVault(vault)
+    const held = await holdJobs(stub)
+    const deleted = await created(stub, note('Old address', 'The owner moved.'))
+    await runQueue(held.splice(0))
+    await stub.forget(actor, {
+      ids: [deleted.id],
+      mode: 'delete',
+      reason: 'moved',
+    })
+    held.splice(0)
+    const key = mirrorKey(vault, deleted.path)
+    const replacement = renderNote({
+      ...parseNoteFile(await (await env.MIRROR.get(key))!.text()),
+      title: 'New address',
+    })
+    const bucket = new Proxy(env.MIRROR, {
+      get(target, property) {
+        if (property === 'list') {
+          return async (options: R2ListOptions) => {
+            const listed = await target.list(options)
+            await target.put(key, replacement)
+            return listed
+          }
+        }
+        const value = Reflect.get(target, property)
+        return typeof value === 'function'
+          ? value.bind(target)
+          : value
+      },
+    })
+
+    const report = await reconcileVault({ ...env, MIRROR: bucket }, vault)
+
+    expect(report.orphan_mirrors).toEqual([])
+    expect(await (await env.MIRROR.get(key))?.text()).toBe(replacement)
   })
 
   it('finds the leftover vectors of an archived note and does not count a vector that a newer version wrote', async () => {
@@ -219,11 +258,11 @@ describe('reconcile', () => {
     const report = await reconcileVault(env, vault)
 
     expect(report.orphan_vectors).toEqual([
-      vectorId(archived.id, 0),
+      vectorId(vault, archived.id, 0),
     ])
     expect(report.missing_vectors).toEqual([])
     expect(await env.VECTORIZE.getByIds([
-      vectorId(archived.id, 0),
+      vectorId(vault, archived.id, 0),
     ])).toEqual([])
   })
 })

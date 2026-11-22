@@ -2,14 +2,13 @@ import type { NoteStatus, NoteType } from '../markdown/note'
 import type { VectorHit } from './search'
 import { embeddingText } from '../semantic/chunk'
 import { embedTexts } from '../semantic/embed'
-import { pathPrefix, prefixRange } from '../semantic/vectors'
+import { parseVectorId, pathPrefix, prefixRange } from '../semantic/vectors'
 
 export const SEMANTIC_TIMEOUT_MS = 2000
 export const SEARCH_TOP_K = 100
 export const DEDUP_TOP_K = 10
 const INDEXED_BYTES = 64
 const DEDUP_PARAGRAPH_CHARS = 2000
-const VECTOR_ID = /^([0-9A-HJKMNP-TV-Z]{26}):(\d+)$/u
 
 export interface SemanticBindings {
   AI: Ai
@@ -71,16 +70,15 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
 function collapse(matches: VectorizeMatch[]): VectorHit[] {
   const best = new Map<string, VectorHit>()
   for (const match of matches) {
-    const parsed = VECTOR_ID.exec(match.id)
-    if (!parsed)
+    const ref = parseVectorId(match.id)
+    if (!ref)
       continue
-    const [, id, chunk] = parsed as unknown as [string, string, string]
-    const known = best.get(id)
+    const known = best.get(ref.noteId)
     if (!known || match.score > known.score) {
-      best.set(id, {
-        id,
+      best.set(ref.noteId, {
+        id: ref.noteId,
         score: match.score,
-        chunk: Number(chunk),
+        chunk: ref.chunk,
       })
     }
   }

@@ -78,6 +78,8 @@ The parser ignores:
 
 Each pair of relation type and target is kept once. The first one wins.
 
+The parser keeps at most 10,000 observations, 10,000 links and 10,000 tags for each observation. It skips a category, tag, relation type or link target longer than 1,000 characters. These are the limits that the vault accepts in `applyDerived` (`DERIVED_LIMITS` in `worker/src/markdown/derived.ts`), so each valid body gives derived data that the vault accepts.
+
 Differences from basic-memory:
 
 - A list item with `#tags` but no `[category]` is not an observation here. In basic-memory it becomes an observation with the category `Note`.
@@ -106,8 +108,8 @@ There is no JSON manifest. Every concurrent consumer invocation would have to up
 - **Upsert job.** The consumer loads the current note from the vault, so it writes the newest state and not the state that the job described. It reads the object's metadata with `head`. When the object already holds this note at the same or a newer version, it writes nothing. Otherwise it puts the file with a condition. The condition is `etagMatches` with the etag it saw, or `If-None-Match: *` when no object existed. If another writer changed the object between the check and the put, the put fails, and the consumer checks again (at most 5 times). Thus an older job never overwrites a newer mirror, and the same version written twice leaves the object unchanged.
 - **Rename.** When the job has `previousPath` and the path changed, the old key is deleted if its `id` metadata is this note.
 - **Delete job.** The consumer lists `notes/<vault>/` and deletes every object whose `id` metadata is the note. This also removes copies that a lost rename job left behind. The delete job does not need a path.
-- After the mirror write, the consumer sends the observations and links to the vault with `applyDerived`, together with the note version. It does this also when the mirror was already current, so a retry after an `applyDerived` failure completes the job.
-- Each message is acked or retried alone. A failed message is retried after 10, 20, 40, 80 and 160 seconds (capped at 300). A message whose body is not an index job is logged and acked, because a retry cannot fix it.
+- After the mirror write, the consumer sends the observations and links to the vault with `applyDerived`, together with the note version. It does this also when the mirror was already current, so a retry after an `applyDerived` failure completes the job. If `applyDerived` answers `not_found`, the note was hard-deleted while the job ran, after the delete job removed the mirror. So the consumer deletes the mirror that it wrote, if its `id` metadata is still this note.
+- Each message is acked or retried alone. A failed message is retried after 10, 20, 40, 80 and 160 seconds (capped at 300). A message whose body is not an index job is logged and acked, because a retry cannot fix it. An error `invalid input: …` from the vault is logged and acked for the same reason.
 
 ## Rebuild a vault from R2
 

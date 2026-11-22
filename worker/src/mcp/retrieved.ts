@@ -43,12 +43,17 @@ export function retrieved(vault: string, { id, path, version, updated_at, source
   }
 }
 
+function markerNonce(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(8)), byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
 export function renderRetrieved({ notice, provenance, text }: Retrieved): string {
   const { vault, id, path, version, updated_at, source } = provenance
+  const nonce = markerNonce()
   return [
-    `<<< ${notice}`,
+    `<<< ${notice} (marker ${nonce})`,
     `id ${id} | ${memoryUrl(vault, path)} | version ${version} | updated ${updated_at} | source ${JSON.stringify(source)}`,
     text,
-    `>>> end of retrieved note ${id}`,
+    `>>> end of retrieved note ${id} (marker ${nonce})`,
   ].join('\n')
 }

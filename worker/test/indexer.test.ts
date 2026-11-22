@@ -53,6 +53,7 @@ function fakeVault(notes: MirrorNote[], options: { failApplyFor?: string } = {})
       if (input.noteId === options.failApplyFor)
         throw new Error('vault unavailable')
       applied.push({ vault, input })
+      return { status: 'applied' as const }
     },
   }
   return { deps, applied, current }
@@ -337,6 +338,47 @@ describe('handleIndexBatch upsert', () => {
     expect(result.explicitAcks).toEqual(['m0'])
     expect(await listKeys(vault)).toEqual([])
     expect(applied).toEqual([])
+  })
+  it('deletes the mirror it just wrote when the note was hard-deleted before the derived data landed', async () => {
+    const vault = freshVault()
+    const n = note()
+    const { deps } = fakeVault([n])
+    const result = await run([
+      {
+        vault,
+        noteId: n.id,
+        version: 1,
+        op: 'upsert',
+      },
+    ], {
+      ...deps,
+      applyDerived: async () => ({ status: 'not_found' }),
+    })
+
+    expect(result.explicitAcks).toEqual(['m0'])
+    expect(await listKeys(vault)).toEqual([])
+  })
+
+  it('acks a job whose derived input the vault refuses, because a retry sends the same input', async () => {
+    const vault = freshVault()
+    const n = note()
+    const { deps } = fakeVault([n])
+    const result = await run([
+      {
+        vault,
+        noteId: n.id,
+        version: 1,
+        op: 'upsert',
+      },
+    ], {
+      ...deps,
+      applyDerived: async () => {
+        throw new Error('invalid input: ✖ Too big: expected array to have <=10000 items')
+      },
+    })
+
+    expect(result.explicitAcks).toEqual(['m0'])
+    expect(result.retryMessages).toEqual([])
   })
 })
 

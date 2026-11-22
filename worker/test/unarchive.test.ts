@@ -54,7 +54,7 @@ describe('vault unarchive', () => {
     })
     await drain(jobs)
     expect(await env.VECTORIZE.getByIds([
-      vectorId(made.id, 0),
+      vectorId(name, made.id, 0),
     ])).toEqual([])
 
     const result = await vault.unarchive(actor, { id: made.id, if_version: 2 })
@@ -80,7 +80,7 @@ describe('vault unarchive', () => {
 
     await drain(jobs)
     expect((await env.VECTORIZE.getByIds([
-      vectorId(made.id, 0),
+      vectorId(name, made.id, 0),
     ])).map(vector => vector.metadata)).toEqual([
       expect.objectContaining({ note_id: made.id, status: 'active', version: 3 }),
     ])

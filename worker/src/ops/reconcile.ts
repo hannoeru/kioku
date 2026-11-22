@@ -10,6 +10,7 @@ const VECTOR_ID_BATCH = 20
 interface MirrorObject {
   id: string | undefined
   version: number
+  etag: string
 }
 
 interface ExpectedVector {
@@ -31,6 +32,7 @@ async function listMirrors(bucket: R2Bucket, vault: string): Promise<Map<string,
       found.set(object.key, {
         id: object.customMetadata?.id,
         version: Number(object.customMetadata?.version),
+        etag: object.etag,
       })
     }
     cursor = page.truncated
@@ -49,6 +51,12 @@ async function getVectors(vectorize: VectorizeIndex, ids: string[]): Promise<Map
   return found
 }
 
+// A new note can take an orphan's path after the listing; its mirror then has another etag and stays.
+async function unchangedKeys(bucket: R2Bucket, listed: Map<string, MirrorObject>, keys: string[]): Promise<string[]> {
+  const heads = await Promise.all(keys.map(key => bucket.head(key)))
+  return keys.filter((key, at) => heads[at]?.etag === listed.get(key)!.etag)
+}
+
 interface Probe {
   noteId: string
   idx: number
@@ -58,16 +66,16 @@ interface Probe {
 
 // The Vectorize binding cannot list vectors, so orphans are found only at IDs that the vault can name:
 // chunk positions after the last expected chunk, and every chunk of archived, task and deleted notes.
-async function probeOrphans(vectorize: VectorizeIndex, starts: Probe[]): Promise<string[]> {
+async function probeOrphans(vectorize: VectorizeIndex, vault: string, starts: Probe[]): Promise<string[]> {
   const orphans: string[] = []
   let frontier = starts
   while (frontier.length > 0) {
-    const found = await getVectors(vectorize, frontier.map(probe => vectorId(probe.noteId, probe.idx)))
+    const found = await getVectors(vectorize, frontier.map(probe => vectorId(vault, probe.noteId, probe.idx)))
     const hits = frontier.filter((probe) => {
-      const version = found.get(vectorId(probe.noteId, probe.idx))?.metadata?.version
+      const version = found.get(vectorId(vault, probe.noteId, probe.idx))?.metadata?.version
       return version !== undefined && Number(version) <= probe.upToVersion
     })
-    orphans.push(...hits.map(probe => vectorId(probe.noteId, probe.idx)))
+    orphans.push(...hits.map(probe => vectorId(vault, probe.noteId, probe.idx)))
     frontier = hits.map(probe => ({ ...probe, idx: probe.idx + 1 }))
   }
   return orphans
@@ -99,7 +107,7 @@ export async function reconcileVault(env: Env, vault: string): Promise<DriftRepo
         probes.push({ noteId: note.id, idx: 0, upToVersion: note.version })
         continue
       }
-      if (note.chunks.length === 0 || note.chunks.some(chunk => chunk.vector_id === null || chunk.embedded_version !== note.version)) {
+      if (note.chunks.length === 0 || note.chunks.some((chunk, idx) => chunk.vector_id !== vectorId(vault, note.id, idx) || chunk.embedded_version !== note.version)) {
         missingVectors.add(note.id)
         continue
       }
@@ -114,16 +122,16 @@ export async function reconcileVault(env: Env, vault: string): Promise<DriftRepo
     ...expectedVectors.keys(),
   ])
   for (const [id, expected] of expectedVectors) {
-    const metadata = stored.get(id)?.metadata
-    if (metadata?.note_id !== expected.noteId || metadata.version !== expected.version)
+    const vector = stored.get(id)
+    if (vector?.namespace !== vault || vector.metadata?.note_id !== expected.noteId || vector.metadata.version !== expected.version)
       missingVectors.add(expected.noteId)
   }
   for (const id of await stub.deletedNoteIds())
     probes.push({ noteId: id, idx: 0, upToVersion: Infinity })
-  const orphanVectors = await probeOrphans(env.VECTORIZE, probes)
-  const orphanMirrors = [
+  const orphanVectors = await probeOrphans(env.VECTORIZE, vault, probes)
+  const orphanMirrors = await unchangedKeys(env.MIRROR, mirrors, [
     ...mirrors.keys(),
-  ].filter(key => !expectedKeys.has(key))
+  ].filter(key => !expectedKeys.has(key)))
 
   const { enqueued } = await stub.repair({
     vectors: [...missingVectors],

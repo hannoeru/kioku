@@ -41,8 +41,8 @@ async function drain(jobs: IndexJob[], deps: IndexerDeps, attempts = 1) {
   return getQueueResult(batch, createExecutionContext())
 }
 
-async function vectorsOf(noteId: string, upTo = 10) {
-  const ids = Array.from({ length: upTo }, (_, i) => vectorId(noteId, i))
+async function vectorsOf(vault: string, noteId: string, upTo = 10) {
+  const ids = Array.from({ length: upTo }, (_, i) => vectorId(vault, noteId, i))
   return env.VECTORIZE.getByIds(ids)
 }
 
@@ -67,8 +67,11 @@ describe('indexer vectors', () => {
     expect(texts).toEqual([
       [`Kioku design\n\n${storage}`, `Kioku design\n\n${search}`],
     ])
-    const vectors = await vectorsOf(n.id)
-    expect(vectors.map(v => v.id)).toEqual([`${n.id}:0`, `${n.id}:1`])
+    const vectors = await vectorsOf(name, n.id)
+    expect(vectors.map(v => v.id)).toEqual([
+      vectorId(name, n.id, 0),
+      vectorId(name, n.id, 1),
+    ])
     for (const vector of vectors) {
       expect(vector.namespace).toBe(name)
       expect(vector.metadata).toMatchObject({
@@ -86,29 +89,39 @@ describe('indexer vectors', () => {
       row.vector_id,
       row.embedded_version,
     ])).toEqual([
-      [0, storage, `${n.id}:0`, 1],
-      [1, search, `${n.id}:1`, 1],
+      [
+        0,
+        storage,
+        vectorId(name, n.id, 0),
+        1,
+      ],
+      [
+        1,
+        search,
+        vectorId(name, n.id, 1),
+        1,
+      ],
     ])
     expect(state!.chunks.map(row => row.hash)).toEqual(vectors.map(v => v.metadata!.chunk_hash))
   })
 
   it('does nothing on a repeated job for the same version: no AI call and the same vectors', async () => {
-    const { stub, jobs, texts, deps } = await vault()
+    const { name, stub, jobs, texts, deps } = await vault()
     const n = await created(stub, note('Kioku design', storage))
     const job = jobs[0]!
     await drain(jobs, deps)
-    const before = await vectorsOf(n.id)
+    const before = await vectorsOf(name, n.id)
 
     jobs.push(job)
     const again = await drain(jobs, deps)
 
     expect(again.explicitAcks).toEqual(['m0'])
     expect(texts).toHaveLength(1)
-    expect(await vectorsOf(n.id)).toEqual(before)
+    expect(await vectorsOf(name, n.id)).toEqual(before)
   })
 
   it('re-embeds only the chunk whose section changed', async () => {
-    const { stub, jobs, texts, deps } = await vault()
+    const { name, stub, jobs, texts, deps } = await vault()
     const n = await created(stub, note('Kioku design', `${storage}\n\n${search}`))
     await drain(jobs, deps)
     const changed = search.replaceAll('two tokenizers', 'the porter and trigram tokenizers')
@@ -129,15 +142,15 @@ describe('indexer vectors', () => {
 
     expect(texts).toHaveLength(2)
     expect(texts[1]).toEqual([`Kioku design\n\n${changed}`])
-    const vectors = await vectorsOf(n.id)
+    const vectors = await vectorsOf(name, n.id)
     expect(vectors.map(v => v.metadata!.version)).toEqual([2, 2])
   })
 
   it('updates metadata on a type or path change without an AI call, reusing the stored values', async () => {
-    const { stub, jobs, texts, deps } = await vault()
+    const { name, stub, jobs, texts, deps } = await vault()
     const n = await created(stub, note('Kioku design', storage, { path: 'projects/kioku/design' }))
     await drain(jobs, deps)
-    const [before] = await vectorsOf(n.id)
+    const [before] = await vectorsOf(name, n.id)
 
     await stub.edit(actor, {
       id: n.id,
@@ -149,13 +162,13 @@ describe('indexer vectors', () => {
     await drain(jobs, deps)
 
     expect(texts).toHaveLength(1)
-    const [after] = await vectorsOf(n.id)
+    const [after] = await vectorsOf(name, n.id)
     expect(after!.values).toEqual(before!.values)
     expect(after!.metadata).toMatchObject({ type: 'project', path_prefix: 'archive/kioku/', version: 2 })
   })
 
   it('keeps vectors of a superseded note with status superseded, without an AI call', async () => {
-    const { stub, jobs, texts, deps } = await vault()
+    const { name, stub, jobs, texts, deps } = await vault()
     const old = await created(stub, note('Primary store', 'Notes live in D1.', { topic_key: 'kioku/store' }))
     await drain(jobs, deps)
 
@@ -166,16 +179,16 @@ describe('indexer vectors', () => {
       ['Primary store\n\nNotes live in D1.'],
       ['Primary store v2\n\nNotes live in a Durable Object.'],
     ])
-    expect((await vectorsOf(old.id)).map(v => v.metadata)).toEqual([
+    expect((await vectorsOf(name, old.id)).map(v => v.metadata)).toEqual([
       expect.objectContaining({ status: 'superseded', version: 2 }),
     ])
-    expect((await vectorsOf(next.id)).map(v => v.metadata)).toEqual([
+    expect((await vectorsOf(name, next.id)).map(v => v.metadata)).toEqual([
       expect.objectContaining({ status: 'active', version: 1 }),
     ])
   })
 
   it('reuses vectors when a chunk moves to another position', async () => {
-    const { stub, jobs, texts, deps } = await vault()
+    const { name, stub, jobs, texts, deps } = await vault()
     const n = await created(stub, note('Kioku design', `${storage}\n\n${search}`))
     await drain(jobs, deps)
 
@@ -194,16 +207,18 @@ describe('indexer vectors', () => {
     await drain(jobs, deps)
 
     expect(texts).toHaveLength(1)
-    const vectors = await vectorsOf(n.id)
-    expect(vectors.map(v => v.id)).toEqual([`${n.id}:0`])
+    const vectors = await vectorsOf(name, n.id)
+    expect(vectors.map(v => v.id)).toEqual([
+      vectorId(name, n.id, 0),
+    ])
     expect((await stub.indexNote(n.id))!.chunks.map(row => row.text)).toEqual([search])
   })
 
   it('removes the vectors and chunk rows of an archived note', async () => {
-    const { stub, jobs, deps } = await vault()
+    const { name, stub, jobs, deps } = await vault()
     const n = await created(stub, note('Kioku design', `${storage}\n\n${search}`))
     await drain(jobs, deps)
-    expect(await vectorsOf(n.id)).toHaveLength(2)
+    expect(await vectorsOf(name, n.id)).toHaveLength(2)
 
     await stub.forget(actor, {
       ids: [n.id],
@@ -212,12 +227,12 @@ describe('indexer vectors', () => {
     })
     await drain(jobs, deps)
 
-    expect(await vectorsOf(n.id)).toEqual([])
+    expect(await vectorsOf(name, n.id)).toEqual([])
     expect((await stub.indexNote(n.id))!.chunks).toEqual([])
   })
 
   it('removes all vectors of a hard-deleted note, with the vector IDs carried in the delete job', async () => {
-    const { stub, jobs, deps } = await vault()
+    const { name, stub, jobs, deps } = await vault()
     const n = await created(stub, note('Kioku design', `${storage}\n\n${search}`))
     await drain(jobs, deps)
 
@@ -230,27 +245,30 @@ describe('indexer vectors', () => {
       expect.objectContaining({
         op: 'delete',
         noteId: n.id,
-        vectorIds: [`${n.id}:0`, `${n.id}:1`],
+        vectorIds: [
+          vectorId(name, n.id, 0),
+          vectorId(name, n.id, 1),
+        ],
       }),
     ])
     await drain(jobs, deps)
 
-    expect(await vectorsOf(n.id)).toEqual([])
+    expect(await vectorsOf(name, n.id)).toEqual([])
   })
 
   it('gives task notes no vectors', async () => {
-    const { stub, jobs, texts, deps } = await vault()
+    const { name, stub, jobs, texts, deps } = await vault()
     const n = await created(stub, note('Renew the domain', 'Before December.', { type: 'task' }))
 
     await drain(jobs, deps)
 
     expect(texts).toEqual([])
-    expect(await vectorsOf(n.id)).toEqual([])
+    expect(await vectorsOf(name, n.id)).toEqual([])
     expect((await stub.indexNote(n.id))!.chunks).toEqual([])
   })
 
   it('removes the vectors when a note becomes a task', async () => {
-    const { stub, jobs, deps } = await vault()
+    const { name, stub, jobs, deps } = await vault()
     const n = await created(stub, note('Renew the domain', 'Before December.'))
     await drain(jobs, deps)
 
@@ -263,11 +281,11 @@ describe('indexer vectors', () => {
     })
     await drain(jobs, deps)
 
-    expect(await vectorsOf(n.id)).toEqual([])
+    expect(await vectorsOf(name, n.id)).toEqual([])
   })
 
   it('lets an old job run after a newer one without going back to the old state', async () => {
-    const { stub, jobs, texts, deps } = await vault()
+    const { name, stub, jobs, texts, deps } = await vault()
     const n = await created(stub, note('Kioku design', 'Version one body.'))
     const v1 = jobs.splice(0)
     await stub.edit(actor, {
@@ -290,7 +308,7 @@ describe('indexer vectors', () => {
     expect(texts).toEqual([
       ['Kioku design\n\nVersion two body.'],
     ])
-    expect((await vectorsOf(n.id)).map(v => v.metadata!.version)).toEqual([2])
+    expect((await vectorsOf(name, n.id)).map(v => v.metadata!.version)).toEqual([2])
   })
 
   it('repairs the vectors when a newer version commits while a job is writing an older one', async () => {
@@ -334,13 +352,13 @@ describe('indexer vectors', () => {
     const result = await drain(jobs, racing)
 
     expect(result.explicitAcks).toEqual(['m0'])
-    const vectors = await vectorsOf(n.id)
+    const vectors = await vectorsOf(name, n.id)
     expect(vectors.map(v => v.metadata!.version)).toEqual([2])
     expect((await stub.indexNote(n.id))!.chunks.map(row => row.embedded_version)).toEqual([2])
   })
 
   it('retries only the message whose vector write failed', async () => {
-    const { stub, jobs, deps } = await vault()
+    const { name, stub, jobs, deps } = await vault()
     const ok = await created(stub, note('Healthy note', 'Indexed fine.'))
     const bad = await created(stub, note('Broken note', 'Vectorize refuses this one.'))
     const failing: IndexerDeps = {
@@ -364,7 +382,7 @@ describe('indexer vectors', () => {
     expect(result.retryMessages).toEqual([
       { msgId: 'm1' },
     ])
-    expect(await vectorsOf(ok.id)).toHaveLength(1)
-    expect(await vectorsOf(bad.id)).toEqual([])
+    expect(await vectorsOf(name, ok.id)).toHaveLength(1)
+    expect(await vectorsOf(name, bad.id)).toEqual([])
   })
 })
