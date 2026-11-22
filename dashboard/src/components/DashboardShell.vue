@@ -4,6 +4,7 @@ import { computed, shallowRef } from 'vue'
 import { useVault } from '../composables/useVault'
 import { dashboardLinks } from '../navigation'
 import NoteSearchPalette from './notes/NoteSearchPalette.vue'
+import SyncIndicator from './SyncIndicator.vue'
 import VaultMenu from './VaultMenu.vue'
 
 const props = defineProps<{ session: SessionResponse }>()
@@ -65,7 +66,12 @@ const links = computed(() => dashboardLinks(vault.value, () => {
       </template>
 
       <template #footer="{ collapsed }">
-        <VaultMenu :vaults="props.session.vaults" :collapsed="collapsed" />
+        <div class="flex items-center gap-1" :class="collapsed && 'flex-col'">
+          <div class="min-w-0 flex-1" :class="collapsed && 'w-full'">
+            <VaultMenu :vaults="props.session.vaults" :collapsed="collapsed" />
+          </div>
+          <SyncIndicator />
+        </div>
         <div class="flex items-center gap-1" :class="collapsed && 'flex-col'">
           <UUser
             :name="collapsed ? undefined : props.session.login"

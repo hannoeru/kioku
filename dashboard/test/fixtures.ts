@@ -1,4 +1,4 @@
-import type { Note, NoteSummary, SessionResponse, VersionSummary } from '../src/api/types'
+import type { Note, NoteSummary, SessionResponse, SyncStatusResponse, VersionSummary } from '../src/api/types'
 
 export const session: SessionResponse = {
   login: 'owner',
@@ -65,3 +65,37 @@ export const versions: VersionSummary[] = [
     summary: 'create v1',
   },
 ]
+
+export const syncedCommit = '0123456789abcdef0123456789abcdef01234567'
+export const issueCommit = 'fedcba9876543210fedcba9876543210fedcba98'
+
+export const syncOff: SyncStatusResponse = {
+  enabled: false,
+  remote: null,
+  synced_commit: null,
+  last_run_at: null,
+  last_error: null,
+  pending_outbound: 0,
+  issues: [],
+}
+
+export function syncOn(overrides: Partial<SyncStatusResponse> = {}): SyncStatusResponse {
+  return {
+    enabled: true,
+    remote: { owner: 'owner', repo: 'kioku-vault-personal', branch: 'main' },
+    synced_commit: syncedCommit,
+    last_run_at: new Date(Date.now() - 5 * 60_000).toISOString(),
+    last_error: null,
+    pending_outbound: 0,
+    issues: [],
+    ...overrides,
+  }
+}
+
+export const syncIssue = {
+  path: 'Meeting notes.md',
+  reason: 'too_large',
+  message: 'The file is larger than 64 KB.',
+  commit: issueCommit,
+  at: '2026-11-21T09:00:00.000Z',
+} as const satisfies SyncStatusResponse['issues'][number]

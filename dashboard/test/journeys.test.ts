@@ -1,7 +1,7 @@
 import type { Mounted } from './harness'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { note, noteId, session, summary, versions } from './fixtures'
-import { FakeServer, mountApp, settle } from './harness'
+import { note, noteId, session, summary, syncIssue, syncOn, versions } from './fixtures'
+import { button, dialog, FakeServer, mountApp, pageText, settle } from './harness'
 
 const notePath = `/api/v1/vaults/personal/notes/${noteId}`
 const personal = { name: 'personal', created_at: '2026-11-01T00:00:00.000Z', default: true }
@@ -18,24 +18,6 @@ async function open(url: string, server: FakeServer) {
   return mounted
 }
 
-function button(name: string | RegExp, root: ParentNode = document.body): HTMLButtonElement {
-  const found = [
-    ...root.querySelectorAll('button'),
-  ].find(candidate => typeof name === 'string'
-    ? candidate.textContent?.trim() === name
-    : name.test(candidate.textContent ?? ''))
-  if (!found)
-    throw new Error(`no button ${String(name)} in:\n${document.body.textContent}`)
-  return found
-}
-
-function dialog(): HTMLElement {
-  const found = document.body.querySelector<HTMLElement>('[role="dialog"]')
-  if (!found)
-    throw new Error(`no dialog in:\n${document.body.textContent}`)
-  return found
-}
-
 async function type(selector: string, value: string) {
   const input = document.body.querySelector<HTMLInputElement>(selector)
   if (!input)
@@ -43,10 +25,6 @@ async function type(selector: string, value: string) {
   input.value = value
   input.dispatchEvent(new Event('input'))
   await settle()
-}
-
-function pageText(): string {
-  return document.body.textContent ?? ''
 }
 
 describe('dashboard journeys', () => {
@@ -376,5 +354,44 @@ describe('dashboard journeys', () => {
     button('I saved the token', dialog()).click()
     await vi.waitFor(() => expect(pageText()).not.toContain('kioku_pat_secret-value'))
     await vi.waitFor(() => expect(app.wrapper.find('button[aria-label="Revoke laptop"]').exists()).toBe(true))
+  })
+
+  it('starts a sync run from Git sync, shows the status it answers and confirms with a toast', async () => {
+    const server = new FakeServer()
+      .on('GET /api/v1/vaults/personal/sync', syncOn())
+      .on('POST /api/v1/vaults/personal/sync/run', syncOn({ pending_outbound: 2 }), 202)
+    await open('/settings/sync', server)
+
+    button('Sync now').click()
+    await vi.waitFor(() => expect(pageText()).toContain('Sync started.'))
+    expect(server.callsTo('POST /api/v1/vaults/personal/sync/run')).toHaveLength(1)
+    expect(server.callsTo('POST /api/v1/vaults/personal/sync/run')[0]!.headers.get('X-Kioku-CSRF')).toBe('csrf-token-1')
+    expect(pageText()).toContain('2 notes wait for the next commit')
+    expect(document.body.querySelector('[data-sync-state]')?.getAttribute('data-sync-state')).toBe('pending')
+  })
+
+  it('clears the sync issues only after confirmation and then shows the empty list', async () => {
+    let issues = [syncIssue]
+    const server = new FakeServer()
+      .on('GET /api/v1/vaults/personal/sync', () => syncOn({ issues }))
+      .on('DELETE /api/v1/vaults/personal/sync/issues', () => {
+        issues = []
+      }, 204)
+    await open('/settings/sync', server)
+    expect(pageText()).toContain('Meeting notes.md')
+
+    button('Clear issues').click()
+    await vi.waitFor(() => expect(dialog().textContent).toContain('Clear the sync issues?'))
+    button('Cancel', dialog()).click()
+    await settle()
+    expect(server.callsTo('DELETE /api/v1/vaults/personal/sync/issues')).toHaveLength(0)
+
+    button('Clear issues').click()
+    await vi.waitFor(() => expect(dialog().textContent).toContain('Clear the sync issues?'))
+    button('Clear issues', dialog()).click()
+    await vi.waitFor(() => expect(pageText()).toContain('No issues. Every file in Git is in the vault.'))
+    expect(server.callsTo('DELETE /api/v1/vaults/personal/sync/issues')).toHaveLength(1)
+    expect(server.callsTo('DELETE /api/v1/vaults/personal/sync/issues')[0]!.headers.get('X-Kioku-CSRF')).toBe('csrf-token-1')
+    expect(pageText()).toContain('Cleared the sync issues.')
   })
 })

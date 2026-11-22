@@ -85,6 +85,11 @@ export function createDashboardRouter(api: Api, queryClient: QueryClient, histor
             component: () => import('./pages/settings/clients.vue'),
           },
           {
+            path: 'sync',
+            name: 'sync',
+            component: () => import('./pages/settings/sync.vue'),
+          },
+          {
             path: 'export',
             name: 'export',
             component: () => import('./pages/settings/export.vue'),

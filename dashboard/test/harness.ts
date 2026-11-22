@@ -27,9 +27,9 @@ export class FakeServer {
   readonly calls: Recorded[] = []
   private readonly routes = new Map<string, Route[]>()
 
-  constructor({ signedIn = true } = {}) {
+  constructor({ signedIn = true, vaults = session.vaults } = {}) {
     if (signedIn)
-      this.on('GET /api/v1/session', session)
+      this.on('GET /api/v1/session', { ...session, vaults })
     else
       this.on('GET /api/v1/session', { error: 'unauthorized', message: 'Sign in first.' }, 401)
   }
@@ -121,4 +121,26 @@ export async function settle(): Promise<void> {
     await flushPromises()
     await new Promise(resolve => setTimeout(resolve, 0))
   }
+}
+
+export function button(name: string | RegExp, root: ParentNode = document.body): HTMLButtonElement {
+  const found = [
+    ...root.querySelectorAll('button'),
+  ].find(candidate => typeof name === 'string'
+    ? candidate.textContent?.trim() === name
+    : name.test(candidate.textContent ?? ''))
+  if (!found)
+    throw new Error(`no button ${String(name)} in:\n${document.body.textContent}`)
+  return found
+}
+
+export function dialog(): HTMLElement {
+  const found = document.body.querySelector<HTMLElement>('[role="dialog"]')
+  if (!found)
+    throw new Error(`no dialog in:\n${document.body.textContent}`)
+  return found
+}
+
+export function pageText(): string {
+  return document.body.textContent ?? ''
 }
