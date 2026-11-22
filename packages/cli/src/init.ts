@@ -1,5 +1,5 @@
 import type { Cf } from './cf.ts'
-import type { GitHubAppCredentials } from './github-app.ts'
+import type { GitHubAppCredentials, SyncAppCredentials } from './github-app.ts'
 import type { Session } from './session.ts'
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import process from 'node:process'
 import { connectBuilds } from './builds.ts'
 import { createCf, isApiError } from './cf.ts'
-import { GITHUB_NEW_APP_URL, githubAppManifest, LOCAL_CALLBACK, readApp, runManifestFlow } from './github-app.ts'
+import { GITHUB_NEW_APP_URL, githubAppManifest, LOCAL_CALLBACK, runManifestFlow } from './github-app.ts'
 import { parsePublicOrigin } from './origin.ts'
 import { withSecretFile } from './secret-file.ts'
 import { CommandError } from './session.ts'
@@ -208,26 +208,16 @@ export async function workerSecretNames(cf: Cf): Promise<Set<string>> {
   }
 }
 
-async function optional(session: Session, command: string, args: string[], cwd: string): Promise<string | undefined> {
-  try {
-    const result = await session.run(command, args, { cwd })
-    return result.code === 0
-      ? result.stdout.trim()
-      : undefined
-  }
-  catch {
-    return undefined
-  }
-}
-
 export async function githubUser(session: Session, cwd: string): Promise<{ id?: string, login?: string }> {
-  const out = await optional(session, 'gh', [
+  const result = await session.run('gh', [
     'api',
     'user',
     '--jq',
     '[.id, .login] | @tsv',
-  ], cwd)
-  const [id, login] = out?.split('\t') ?? []
+  ], { cwd }).catch(() => undefined)
+  const [id, login] = result?.code === 0
+    ? result.stdout.trim().split('\t')
+    : []
   return {
     id: id && /^\d+$/.test(id)
       ? id
@@ -271,7 +261,6 @@ export async function createGitHubApp(session: Session, options: { origin: strin
   }
   const app = await runManifestFlow(session, {
     manifest: redirectUrl => githubAppManifest(appName, options.origin, redirectUrl),
-    read: readApp,
     timeoutMs: options.timeoutMs,
     onReady: async (url) => {
       session.io.info(`Open ${url} to create the GitHub App ${appName}. GitHub asks you to confirm once.`)
@@ -308,7 +297,7 @@ export async function collectSecrets(session: Session, options: { existing: Set<
   return secrets
 }
 
-export function appSyncSecrets(app: GitHubAppCredentials): Record<AppSyncSecretName, string> {
+export function appSyncSecrets(app: SyncAppCredentials): Record<AppSyncSecretName, string> {
   return {
     GITHUB_SYNC_APP_ID: app.id,
     GITHUB_SYNC_PRIVATE_KEY: app.privateKey,

@@ -7,7 +7,6 @@ function start(f: ReturnType<typeof fake>, timeoutMs = 5000) {
   const url = new Promise<string>(resolve => ready = resolve)
   const flow = runManifestFlow(f.session, {
     manifest: redirectUrl => githubAppManifest('kioku-octocat', 'https://kioku.example.com', redirectUrl),
-    read: readApp,
     timeoutMs,
     onReady: async u => ready(u),
   })
