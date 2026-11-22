@@ -126,9 +126,10 @@ type UnarchiveOutcome = { id: string, result: 'unarchived', path: string } | { i
 
 async function unarchiveNotes(actor: Actor, vault: string, ids: string[], reason: string): Promise<CallToolResult> {
   if (ids.length > UNARCHIVE_IDS_MAX) {
-    return result(`Un-archive at most ${UNARCHIVE_IDS_MAX} notes in one call.`, {
+    const message = `Un-archive at most ${UNARCHIVE_IDS_MAX} notes in one call.`
+    return result(message, {
       status: 'done',
-      message: `Un-archive at most ${UNARCHIVE_IDS_MAX} notes in one call.`,
+      message,
       vault,
       mode: 'unarchive',
       results: [],
