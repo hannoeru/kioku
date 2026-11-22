@@ -1,11 +1,11 @@
-import type { SyncApp } from './github-app.ts'
+import type { SyncApp, SyncAppCredentials } from './github-app.ts'
 import type { RunResult, Session } from './session.ts'
 import { Buffer } from 'node:buffer'
 import { randomBytes, sign } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createCf } from './cf.ts'
 import { toPkcs8 } from './github-app.ts'
-import { APP_SYNC_SECRET_NAMES, chooseOrigin, findCheckout, openBrowser, selectAccount, uploadSecrets, workerSecretNames } from './init.ts'
+import { APP_SYNC_SECRET_NAMES, appSyncSecrets, chooseOrigin, findCheckout, openBrowser, selectAccount, uploadSecrets, workerSecretNames } from './init.ts'
 import { formatCommand } from './session.ts'
 
 export const SYNC_SECRET_NAMES = [...APP_SYNC_SECRET_NAMES, 'GITHUB_SYNC_REPOS'] as const
@@ -218,12 +218,7 @@ interface GitHubAppInfo {
   events?: string[]
 }
 
-export interface ConnectedApp {
-  app: SyncApp
-  webhookSecret: string
-}
-
-async function connectSignInApp(session: Session, options: { origin: string, privateKeyFile?: string }): Promise<ConnectedApp> {
+async function connectSignInApp(session: Session, options: { origin: string, privateKeyFile?: string }): Promise<SyncAppCredentials> {
   const { origin } = options
   session.io.info(appSettingsSteps(origin))
   const hook = `${origin}/api/sync/github`
@@ -233,7 +228,9 @@ async function connectSignInApp(session: Session, options: { origin: string, pri
     session.say('Would read the private key from --private-key-file, sign an App JWT with the client ID from the /login redirect and GET https://api.github.com/app to check the key, the permission and the event.')
     session.say(`Would PATCH https://api.github.com/app/hook/config with the URL ${hook} and a new random webhook secret.`)
     return {
-      app: { id: '<app id>', slug: '<app slug>', privateKey: '<private key>' },
+      id: '<app id>',
+      slug: '<app slug>',
+      privateKey: '<private key>',
       webhookSecret: '<webhook secret>',
     }
   }
@@ -286,11 +283,9 @@ async function connectSignInApp(session: Session, options: { origin: string, pri
       throw new Error(`PATCH https://api.github.com/app/hook/config returned HTTP ${patched.status}: ${(await patched.text()).slice(0, 200)}`)
   }
   return {
-    app: {
-      id: String(found.id),
-      slug: found.slug,
-      privateKey,
-    },
+    id: String(found.id),
+    slug: found.slug,
+    privateKey,
     webhookSecret,
   }
 }
@@ -408,7 +403,7 @@ export async function syncInit(session: Session, options: SyncInitOptions): Prom
     throw new Error(`The vault ${owner[0]} syncs with ${owner[1]}. One repository can sync with one vault only, so choose another repository for ${options.vault}. Nothing changed on the Worker.`)
   if (previous && previous !== target && !await session.io.confirm(`The vault ${options.vault} syncs with ${previous}. Replace it with ${target}?`, false))
     throw new Error(`The vault ${options.vault} keeps syncing with ${previous}. Nothing changed on the Worker.`)
-  let connected: ConnectedApp | undefined
+  let connected: SyncAppCredentials | undefined
   if (hasApp) {
     session.say(`The Worker has the secrets of the GitHub App${status.app
       ? ` ${status.app.slug}`
@@ -419,12 +414,9 @@ export async function syncInit(session: Session, options: SyncInitOptions): Prom
   }
 
   session.say('4. Secrets')
-  const secrets: Partial<Record<SyncSecretName, string>> = {}
-  if (connected) {
-    secrets.GITHUB_SYNC_APP_ID = connected.app.id
-    secrets.GITHUB_SYNC_PRIVATE_KEY = connected.app.privateKey
-    secrets.GITHUB_SYNC_WEBHOOK_SECRET = connected.webhookSecret
-  }
+  const secrets: Partial<Record<SyncSecretName, string>> = connected
+    ? appSyncSecrets(connected)
+    : {}
   if (previous !== target || !existing.has('GITHUB_SYNC_REPOS')) {
     const remotes = { ...status.remotes, [options.vault]: target }
     secrets.GITHUB_SYNC_REPOS = JSON.stringify(Object.fromEntries(Object.entries(remotes).sort(([a], [b]) => a.localeCompare(b))))
@@ -434,17 +426,17 @@ export async function syncInit(session: Session, options: SyncInitOptions): Prom
   session.say(`5. Install on ${options.repo}`)
   let seedPoll = poll
   if (session.dryRun) {
-    await askToInstall(session, connected?.app.slug ?? status.app?.slug ?? '<app slug>', options.repo, options.yes)
+    await askToInstall(session, connected?.slug ?? status.app?.slug ?? '<app slug>', options.repo, options.yes)
     session.say(`Would wait until the App is installed on ${options.repo}.`)
   }
   else if (connected) {
     session.say(`GET https://api.github.com/repos/${options.repo}/installation (as the App)`)
-    if (await findInstallation(session, connected.app, options.repo) === undefined) {
-      await askToInstall(session, connected.app.slug, options.repo, options.yes)
+    if (await findInstallation(session, connected, options.repo) === undefined) {
+      await askToInstall(session, connected.slug, options.repo, options.yes)
       session.io.info('Waiting for the installation...')
-      await waitForInstallation(session, connected.app, options.repo, install)
+      await waitForInstallation(session, connected, options.repo, install)
     }
-    session.say(`The App ${connected.app.slug} is installed on ${options.repo}.`)
+    session.say(`The App ${connected.slug} is installed on ${options.repo}.`)
   }
   else if (previous === target) {
     session.say(`The vault ${options.vault} syncs with ${target} already.`)

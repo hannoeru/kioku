@@ -34,7 +34,7 @@ export function githubAppManifest(name: string, origin: string, redirectUrl: str
   }
 }
 
-export type ConvertedApp = Record<string, unknown>
+type ConvertedApp = Record<string, unknown>
 
 export interface SyncApp {
   id: string
@@ -42,10 +42,13 @@ export interface SyncApp {
   privateKey: string
 }
 
-export interface GitHubAppCredentials extends SyncApp {
+export interface SyncAppCredentials extends SyncApp {
+  webhookSecret: string
+}
+
+export interface GitHubAppCredentials extends SyncAppCredentials {
   clientId: string
   clientSecret: string
-  webhookSecret: string
   htmlUrl?: string
 }
 
@@ -87,7 +90,7 @@ function formPage(manifest: GitHubAppManifest, state: string): string {
 
 const SECRET_FIELDS = ['client_secret', 'pem', 'webhook_secret'] as const
 
-async function convert<T>(session: Session, code: string, read: (app: ConvertedApp) => T | undefined): Promise<T> {
+async function convert(session: Session, code: string): Promise<GitHubAppCredentials> {
   session.masker.add(code)
   const url = `https://api.github.com/app-manifests/${encodeURIComponent(code)}/conversions`
   session.say(`POST ${url}`)
@@ -102,25 +105,24 @@ async function convert<T>(session: Session, code: string, read: (app: ConvertedA
       session.masker.add(value)
   }
   const credentials = response.ok
-    ? read(app)
+    ? readApp(app)
     : undefined
   if (credentials === undefined)
     throw new Error(`GitHub did not return the app credentials (HTTP ${response.status}).`)
   return credentials
 }
 
-export interface ManifestFlowOptions<T> {
+export interface ManifestFlowOptions {
   manifest: (redirectUrl: string) => GitHubAppManifest
-  read: (app: ConvertedApp) => T | undefined
   onReady: (url: string) => Promise<void>
   timeoutMs: number
 }
 
-export async function runManifestFlow<T>(session: Session, options: ManifestFlowOptions<T>): Promise<T> {
+export async function runManifestFlow(session: Session, options: ManifestFlowOptions): Promise<GitHubAppCredentials> {
   const state = randomBytes(16).toString('hex')
   let manifest: GitHubAppManifest | undefined
-  let settle: { resolve: (value: T) => void, reject: (error: Error) => void } | undefined
-  const done = new Promise<T>((resolve, reject) => {
+  let settle: { resolve: (value: GitHubAppCredentials) => void, reject: (error: Error) => void } | undefined
+  const done = new Promise<GitHubAppCredentials>((resolve, reject) => {
     settle = { resolve, reject }
   })
 
@@ -135,7 +137,7 @@ export async function runManifestFlow<T>(session: Session, options: ManifestFlow
       response.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' }).end('Unexpected request.')
       return
     }
-    convert(session, code, options.read).then((credentials) => {
+    convert(session, code).then((credentials) => {
       response.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }).end(`The GitHub App ${manifest?.name} is created. You can close this tab and go back to the terminal.`)
       settle?.resolve(credentials)
     }, (error: Error) => {
