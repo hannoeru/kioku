@@ -17,7 +17,7 @@ const verifyGithubId = 1
 const usage = `usage:
   kioku-verify up                         start an isolated instance, print its run id
   kioku-verify doctor <run>               check that the instance is ours, current and healthy
-  kioku-verify token <run> [scopes]       mint a PAT (default: memory:read,memory:write,memory:admin)
+  kioku-verify token <run> [scopes] [vaults]  mint a PAT (default: memory:read,memory:write,memory:admin on personal)
   kioku-verify mcp <run> <tool> [json]    call an MCP tool with the run's PAT
   kioku-verify rpc <run> <method> [json]  send any MCP JSON-RPC method with the run's PAT
   kioku-verify context <run> [query]      GET /api/context?<query> with the run's PAT
@@ -240,7 +240,7 @@ async function kvNamespaceId(origin, title) {
   return namespace.id
 }
 
-async function token(run, scopes = 'memory:read,memory:write,memory:admin') {
+async function token(run, scopes = 'memory:read,memory:write,memory:admin', vaults = 'personal') {
   const { dir, state, meta } = runPaths(run)
   const plaintext = `kioku_pat_${randomBytes(32).toString('base64url')}`
   const now = Math.floor(Date.now() / 1000)
@@ -248,7 +248,7 @@ async function token(run, scopes = 'memory:read,memory:write,memory:admin') {
     id: randomUUID(),
     name: 'verify',
     scopes: scopes.split(','),
-    vaults: ['personal'],
+    vaults: vaults.split(','),
     githubId: verifyGithubId,
     login: 'verify',
     createdAt: now,
@@ -487,7 +487,7 @@ switch (command) {
     break
   case 'doctor': await doctor(run)
     break
-  case 'token': await token(run, rest[0])
+  case 'token': await token(run, rest[0], rest[1])
     break
   case 'mcp': await rpc(run, 'tools/call', JSON.stringify({
     name: rest[0],
