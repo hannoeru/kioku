@@ -504,7 +504,7 @@ export class VaultDurableObject extends DurableObject<Env> {
       return { status: 'not_active' }
     const committed = this.ctx.storage.transactionSync(() => this.store.update(note, { status: 'archived' }, who, 'archive', `status archived: ${reason}`))
     await this.send([committed.job], who)
-    return { status: 'archived', version: committed.note.version, changed: note.version !== base_version }
+    return { status: 'archived', version: committed.note.version, conflict: note.version !== base_version }
   }
 
   versions(id: string): VersionSummary[] | null {

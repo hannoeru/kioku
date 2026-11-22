@@ -80,7 +80,7 @@ export interface SyncedRemoveInput {
 }
 
 export type SyncedRemoveResult
-  = | { status: 'archived', version: number, changed: boolean }
+  = | { status: 'archived', version: number, conflict: boolean }
     | { status: 'not_active' | 'not_found' }
 
 export interface PendingNote {

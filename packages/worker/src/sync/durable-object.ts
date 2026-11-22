@@ -546,7 +546,7 @@ export class GitSync extends DurableObject<Env> {
     this.ctx.storage.transactionSync(() => {
       sql.exec('DELETE FROM files WHERE path = ?', action.path)
       sql.exec('DELETE FROM issues WHERE path = ?', action.path)
-      if (result.status === 'archived' && result.changed)
+      if (result.status === 'archived' && result.conflict)
         this.issue({ path: action.path, reason: 'conflict', message: `you removed this file, but note ${action.note_id} changed in Kioku after the last sync of the file. Kioku archived the note in version ${result.version}; un-archive it to keep the Kioku change.` }, commit, null)
     })
   }

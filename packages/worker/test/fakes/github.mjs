@@ -273,13 +273,13 @@ const routes = [
   {
     method: 'GET',
     path: /^\/app$/,
-    auth: 'app',
+    auth: 'app-jwt',
     handle: () => reply({ id: 1, slug: FAKE_APP_SLUG, name: 'Kioku sync (test)' }),
   },
   {
     method: 'PUT',
     path: /^\/repos\/[^/]+\/[^/]+\/contents\/(.+)$/,
-    auth: 'repo',
+    auth: 'installation-token',
     handle: async ({ request, repo, match }) => {
       const { message, content, branch = repo.defaultBranch, sha: replaced } = await request.json()
       const path = match[1].split('/').map(decodeURIComponent).join('/')
@@ -314,7 +314,7 @@ const routes = [
   {
     method: 'POST',
     path: /^\/repos\/[^/]+\/[^/]+\/git\/refs$/,
-    auth: 'repo',
+    auth: 'installation-token',
     handle: async ({ request, repo }) => {
       const { ref, sha } = await request.json()
       const branch = ref.match(/^refs\/heads\/(.+)$/)?.[1]
@@ -334,7 +334,7 @@ const routes = [
   {
     method: 'GET',
     path: /^\/repos\/([^/]+)\/([^/]+)\/installation$/,
-    auth: 'app',
+    auth: 'app-jwt',
     handle: ({ match }) => {
       const repo = repos.get(`${match[1]}/${match[2]}`)
       return repo?.installation
@@ -345,7 +345,7 @@ const routes = [
   {
     method: 'POST',
     path: /^\/app\/installations\/(\d+)\/access_tokens$/,
-    auth: 'app',
+    auth: 'app-jwt',
     handle: async ({ request, match }) => {
       const installation = Number(match[1])
       const owned = [...repos].filter(([, repo]) => repo.installation === installation).map(([key]) => key)
@@ -368,13 +368,13 @@ const routes = [
   {
     method: 'GET',
     path: /^\/repos\/([^/]+)\/([^/]+)$/,
-    auth: 'repo',
+    auth: 'installation-token',
     handle: ({ match, repo }) => reply({ full_name: `${match[1]}/${match[2]}`, default_branch: repo.defaultBranch }),
   },
   {
     method: 'GET',
     path: /^\/repos\/[^/]+\/[^/]+\/git\/ref\/heads\/(.+)$/,
-    auth: 'repo',
+    auth: 'installation-token',
     handle: ({ repo, match }) => {
       const sha = repo.refs.get(match[1])
       return sha
@@ -388,7 +388,7 @@ const routes = [
   {
     method: 'PATCH',
     path: /^\/repos\/[^/]+\/[^/]+\/git\/refs\/heads\/(.+)$/,
-    auth: 'repo',
+    auth: 'installation-token',
     handle: async ({ request, repo, match }) => {
       const { sha, force } = await request.json()
       const current = repo.refs.get(match[1])
@@ -408,7 +408,7 @@ const routes = [
   {
     method: 'GET',
     path: new RegExp(`^/repos/[^/]+/[^/]+/git/commits/${SHA}$`),
-    auth: 'repo',
+    auth: 'installation-token',
     handle: ({ repo, match }) => {
       const commit = object(repo, match[1], 'commit')
       return commit
@@ -424,7 +424,7 @@ const routes = [
   {
     method: 'POST',
     path: /^\/repos\/[^/]+\/[^/]+\/git\/commits$/,
-    auth: 'repo',
+    auth: 'installation-token',
     handle: async ({ request, repo }) => {
       const { message, tree, parents = [] } = await request.json()
       if (!object(repo, tree, 'tree') || parents.some(parent => !object(repo, parent, 'commit')))
@@ -441,7 +441,7 @@ const routes = [
   {
     method: 'GET',
     path: new RegExp(`^/repos/[^/]+/[^/]+/git/trees/${SHA}$`),
-    auth: 'repo',
+    auth: 'installation-token',
     handle: ({ repo, match, url }) => {
       const tree = treeOf(repo, match[1])
       if (!tree)
@@ -459,7 +459,7 @@ const routes = [
   {
     method: 'POST',
     path: /^\/repos\/[^/]+\/[^/]+\/git\/trees$/,
-    auth: 'repo',
+    auth: 'installation-token',
     handle: async ({ request, repo }) => {
       const body = await request.json()
       const files = body.base_tree
@@ -490,7 +490,7 @@ const routes = [
   {
     method: 'GET',
     path: new RegExp(`^/repos/[^/]+/[^/]+/git/blobs/${SHA}$`),
-    auth: 'repo',
+    auth: 'installation-token',
     handle: ({ request, repo, match }) => {
       const blob = object(repo, match[1], 'blob')
       if (!blob)
@@ -508,7 +508,7 @@ const routes = [
   {
     method: 'POST',
     path: /^\/repos\/[^/]+\/[^/]+\/git\/blobs$/,
-    auth: 'repo',
+    auth: 'installation-token',
     handle: async ({ request, repo }) => {
       const { content, encoding = 'utf-8' } = await request.json()
       const bytes = encoding === 'base64'
@@ -520,7 +520,7 @@ const routes = [
   {
     method: 'GET',
     path: new RegExp(`^/repos/[^/]+/[^/]+/compare/${SHA}\\.\\.\\.${SHA}$`),
-    auth: 'repo',
+    auth: 'installation-token',
     handle: ({ repo, match, url }) => compare(repo, match[1], match[2], url.searchParams),
   },
 ]
@@ -568,7 +568,7 @@ async function handle(request) {
     return fail(404, `fake GitHub has no route ${request.method} ${url.pathname}`)
   const match = url.pathname.match(route.path)
   const credential = bearer(request)
-  if (route.auth === 'app') {
+  if (route.auth === 'app-jwt') {
     return isJwt(credential)
       ? route.handle({ request, url, match })
       : fail(401, 'A JSON web token could not be decoded')
