@@ -15,13 +15,12 @@ const message = computed(() => {
     return props.error.message
   return 'The dashboard could not reach the server. Check your connection.'
 })
+const retry: ButtonProps = { label: 'Try again', color: 'error', variant: 'outline', onClick: () => emit('retry') }
 const actions = computed<ButtonProps[]>(() => {
-  if (!(props.error instanceof ApiFailure))
-    return [{ label: 'Try again', color: 'error', variant: 'outline', onClick: () => emit('retry') }]
+  if (!(props.error instanceof ApiFailure) || props.error.status >= 500 || props.error.status === 429)
+    return [retry]
   if (props.error.status === 401)
     return [signInAgainAction(route.fullPath)]
-  if (props.error.status >= 500 || props.error.status === 429)
-    return [{ label: 'Try again', color: 'error', variant: 'outline', onClick: () => emit('retry') }]
   return []
 })
 </script>

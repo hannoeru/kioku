@@ -95,7 +95,7 @@ const userItems: DropdownMenuItem[] = [
               block
               :square="collapsed"
               :loading="signOut.isPending.value"
-              class="min-w-0 flex-1 justify-start px-1.5 py-1 data-[state=open]:bg-elevated"
+              class="min-w-0 flex-1 justify-start px-1.5 py-1 text-start data-[state=open]:bg-elevated"
               :aria-label="`Signed in as ${props.session.login}. Account menu`"
             >
               <UUser
