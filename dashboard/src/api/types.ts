@@ -38,11 +38,7 @@ export type ForgetNoteBody = Input<typeof Contract.forgetNoteBody>
 export type CreateTokenBody = Input<typeof Contract.createTokenBody>
 export type CreateVaultBody = Input<typeof Contract.createVaultBody>
 
-export interface SyncStatusResponse extends Contract.SyncStatusResponse {
-  last_run_at: string | null
-  last_error: string | null
-  pending_outbound: number
-}
+export type SyncStatusResponse = Contract.SyncStatusResponse
 export type SyncIssue = SyncStatusResponse['issues'][number]
 export type SyncIssueReason = SyncIssue['reason']
 

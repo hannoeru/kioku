@@ -44,7 +44,6 @@ export const issueReasonColor = {
   rejected: 'error',
   conflict: 'warning',
   tombstoned: 'neutral',
-  unsupported: 'neutral',
 } as const satisfies Record<SyncIssueReason, string>
 
 interface Repository {
