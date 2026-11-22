@@ -96,14 +96,6 @@ const DRIFT_KEY = 'ops:drift'
 const RESIDUAL_COPY_DAYS = 30
 const encoder = new TextEncoder()
 const MEMORY_URL = 'memory://'
-const restoredFields = [
-  'title',
-  'type',
-  'tags',
-  'path',
-  'topic_key',
-  'body',
-] as const
 
 function parse<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
   const result = schema.safeParse(value)
@@ -121,6 +113,21 @@ function checkBodySize(body: string): void {
 function sameNote(a: MirrorNote, b: MirrorNote): boolean {
   const canonical = (note: MirrorNote) => JSON.stringify(Object.entries(note).sort(([left], [right]) => left.localeCompare(right)))
   return canonical(a) === canonical(b)
+}
+
+type ChangeableField = 'title' | 'body' | 'type' | 'tags' | 'path' | 'topic_key' | 'pinned'
+
+function changedFields(note: Note, wanted: Partial<Pick<Note, ChangeableField>>): NoteChange {
+  const change: NoteChange = {}
+  for (const [key, value] of Object.entries(wanted)) {
+    if (value !== undefined && JSON.stringify(value) !== JSON.stringify(note[key as ChangeableField]))
+      Object.assign(change, { [key]: value })
+  }
+  return change
+}
+
+function tombstonedMessage(tombstone: { deleted_at: string, reason: string }): string {
+  return `the owner deleted this content on ${tombstone.deleted_at} (reason: ${tombstone.reason})`
 }
 
 function revivable(note: Note): boolean {
@@ -174,7 +181,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     if (jobs.length === 0)
       return
     try {
-      await this.env.INDEX_QUEUE.sendBatch(jobs.map(body => ({ body, contentType: 'json' })))
+      await this.enqueue(jobs)
     }
     catch (error) {
       console.error('index job send failed after commit; the reconcile cron repairs the drift', { jobs, error })
@@ -187,6 +194,10 @@ export class VaultDurableObject extends DurableObject<Env> {
     catch (error) {
       console.error('git sync notify failed after commit; the catch-up of the nightly run or POST /sync/run writes it', { jobs, error })
     }
+  }
+
+  private async enqueue(jobs: IndexJob[]): Promise<void> {
+    await this.env.INDEX_QUEUE.sendBatch(jobs.map(body => ({ body, contentType: 'json' })))
   }
 
   async write(actor: Actor, input: WriteInput): Promise<WriteResult> {
@@ -277,7 +288,11 @@ export class VaultDurableObject extends DurableObject<Env> {
       case 'rejected':
         return { status: 'skipped', reason: 'rejected', message: written.message }
       case 'tombstoned':
-        return { status: 'skipped', reason: 'tombstoned', message: `the owner deleted this content on ${written.deleted_at} (reason: ${written.reason})` }
+        return {
+          status: 'skipped',
+          reason: 'tombstoned',
+          message: tombstonedMessage(written),
+        }
       case 'duplicates':
         return {
           status: 'skipped',
@@ -299,8 +314,13 @@ export class VaultDurableObject extends DurableObject<Env> {
       return { status: 'skipped', reason: 'rejected', message: rejected.message }
     const hash = await contentHash(note.title, note.body)
     const tombstone = this.store.tombstone(hash)
-    if (tombstone)
-      return { status: 'skipped', reason: 'tombstoned', message: `the owner deleted this content on ${tombstone.deleted_at} (reason: ${tombstone.reason})` }
+    if (tombstone) {
+      return {
+        status: 'skipped',
+        reason: 'tombstoned',
+        message: tombstonedMessage(tombstone),
+      }
+    }
     const holder = this.store.byPath(note.path)
     if (holder)
       return { status: 'skipped', reason: 'duplicate', message: `path ${note.path} is in use by note ${holder.id}` }
@@ -338,21 +358,16 @@ export class VaultDurableObject extends DurableObject<Env> {
     })
     if (rejected)
       return rejected
-    const change: NoteChange = {}
-    if (draft.body !== note.body)
-      change.body = draft.body
-    for (const key of [
-      'title',
-      'type',
-      'tags',
-      'path',
-      'topic_key',
-      'pinned',
-    ] as const) {
-      const value = draft.frontmatter[key]
-      if (value !== undefined && JSON.stringify(value) !== JSON.stringify(note[key]))
-        Object.assign(change, { [key]: value })
-    }
+    const { title, type, tags, path, topic_key, pinned } = draft.frontmatter
+    const change = changedFields(note, {
+      body: draft.body,
+      title,
+      type,
+      tags,
+      path,
+      topic_key,
+      pinned,
+    })
     if (Object.keys(change).length === 0) {
       return {
         status: 'unchanged',
@@ -539,11 +554,14 @@ export class VaultDurableObject extends DurableObject<Env> {
     })
     if (rejected)
       return rejected
-    const change: NoteChange = {}
-    for (const key of restoredFields) {
-      if (JSON.stringify(old[key]) !== JSON.stringify(note[key]))
-        Object.assign(change, { [key]: old[key] })
-    }
+    const change = changedFields(note, {
+      title: old.title,
+      type: old.type,
+      tags: old.tags,
+      path: old.path,
+      topic_key: old.topic_key,
+      body: old.body,
+    })
     if (Object.keys(change).length === 0) {
       return {
         status: 'unchanged',
@@ -788,22 +806,17 @@ export class VaultDurableObject extends DurableObject<Env> {
           ...vectors,
           ...mirrors,
         ]),
-      ].flatMap((id): IndexJob[] => {
+      ].flatMap((id) => {
         const note = this.store.byId(id)
         return note
           ? [
-              {
-                vault: this.store.vault,
-                noteId: note.id,
-                version: note.version,
-                op: 'upsert',
-              },
+              this.store.job(note, 'upsert'),
             ]
           : []
       })
     })
     for (let at = 0; at < jobs.length; at += REINDEX_BATCH)
-      await this.env.INDEX_QUEUE.sendBatch(jobs.slice(at, at + REINDEX_BATCH).map(body => ({ body, contentType: 'json' })))
+      await this.enqueue(jobs.slice(at, at + REINDEX_BATCH))
     return { enqueued: jobs.length }
   }
 
@@ -891,15 +904,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     for (;;) {
       const notes = this.store.after(after, REINDEX_BATCH)
       if (notes.length > 0) {
-        await this.env.INDEX_QUEUE.sendBatch(notes.map(note => ({
-          body: {
-            vault: this.store.vault,
-            noteId: note.id,
-            version: note.version,
-            op: 'upsert',
-          } satisfies IndexJob,
-          contentType: 'json',
-        })))
+        await this.enqueue(notes.map(note => this.store.job(note, 'upsert')))
         enqueued += notes.length
       }
       if (notes.length < REINDEX_BATCH)
