@@ -11,7 +11,7 @@ export const dailyCaps = {
   'sign-in': 100,
 } as const
 
-export type DailyCounter = keyof typeof dailyCaps
+type DailyCounter = keyof typeof dailyCaps
 
 interface DayCount {
   day: string

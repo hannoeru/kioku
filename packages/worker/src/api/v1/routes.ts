@@ -4,7 +4,7 @@ import type { AuthBindings } from '../../auth/routes'
 import type { TokenRecord } from '../../tokens/store'
 import type { Actor } from '../../vault/model'
 import type { VaultInfo } from '../../vault/registry'
-import type { ApiError, AuditResponse, ClientsResponse, CreateNoteResponse, CreateTokenResponse, CreateVaultResponse, EditNoteResponse, ForgetNoteResponse, ListNotesResponse, NoteResponse, NoteVersionResponse, RestoreNoteResponse, SearchNotesResponse, SessionResponse, SyncStatusResponse, TokensResponse, TokenSummary, UnarchiveNoteResponse, VaultsResponse, VersionsResponse } from './contract'
+import type { ApiError, AuditResponse, ClientsResponse, CreateNoteResponse, CreateTokenResponse, CreateVaultResponse, DriftReport, EditNoteResponse, ForgetNoteResponse, ListNotesResponse, NoteResponse, NoteVersionResponse, RestoreNoteResponse, SearchNotesResponse, SessionResponse, SyncStatusResponse, TokensResponse, TokenSummary, UnarchiveNoteResponse, VaultsResponse, VersionsResponse } from './contract'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { parseSignInConfig } from '../../auth/config'
@@ -18,11 +18,10 @@ import { ifVersionSchema, noteIdSchema } from '../../vault/inputs'
 import { registeredVaults, vaultNames, vaultRegistry } from '../../vault/registry'
 import { vaultStub } from '../../vault/stub'
 import { exportResponse } from '../export'
+import { importFiles, readImportBody } from '../import'
 import { listClients, revokeClient } from './clients'
 import { auditQuery, createNoteBody, createTokenBody, createVaultBody, CSRF_HEADER, editNoteBody, forgetNoteBody, listNotesQuery, restoreNoteBody, searchNotesQuery, unarchiveNoteBody } from './contract'
-import { driftResponse } from './drift'
 import { ApiFailure, toApiFailure } from './errors'
-import { importVault } from './import'
 
 interface V1 {
   Bindings: AuthBindings
@@ -43,14 +42,10 @@ const syncOff: SyncStatusResponse = {
 }
 const versionParam = z.coerce.number().pipe(ifVersionSchema)
 
-function invalid(error: z.ZodError): ApiFailure {
-  return new ApiFailure('invalid_request', z.prettifyError(error))
-}
-
 function parsed<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
   const result = schema.safeParse(value)
   if (!result.success)
-    throw invalid(result.error)
+    throw new ApiFailure('invalid_request', z.prettifyError(result.error))
   return result.data
 }
 
@@ -249,8 +244,14 @@ export function apiV1Routes(publicOrigin: string) {
 
   app.get('/vaults/:vault/export', c => exportResponse(c.env, vaultName(c)))
 
-  app.post('/vaults/:vault/import', c => importVault(c.env, actorFor(c.get('session')), vaultName(c), c.req.raw))
-  app.get('/vaults/:vault/drift', c => driftResponse(c.env, vaultName(c)))
+  app.post('/vaults/:vault/import', async (c) => {
+    const read = await readImportBody(c.req.raw)
+    if (!read.ok)
+      return c.json({ error: 'invalid_request', message: read.message } satisfies ApiError, read.status)
+    return c.json(await importFiles(c.env, actorFor(c.get('session')), vaultName(c), read.body))
+  })
+
+  app.get('/vaults/:vault/drift', async c => c.json(await vaultStub(c.env, vaultName(c)).drift() satisfies DriftReport))
 
   app.get('/vaults/:vault/sync', async (c) => {
     const remote = syncRemote(c.env, vaultName(c))

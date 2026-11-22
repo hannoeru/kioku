@@ -2,10 +2,9 @@ import type { AuthBindings } from '../auth/routes'
 import type { NoteStatus } from '../markdown/note'
 import type { ZipEntry } from './zip'
 import { Hono } from 'hono'
-import { z } from 'zod'
 import { mirrorKey } from '../indexer/mirror'
 import { vaultStub } from '../vault/stub'
-import { authenticatePat, noStore, plainText, refuseVaultRead } from './pat'
+import { authenticatePat, noStore, refuseVaultRead } from './pat'
 import { zipStream } from './zip'
 
 export const EXPORT_FORMAT = 1
@@ -17,10 +16,6 @@ export interface ExportManifest {
   notes: { id: string, path: string, version: number, status: NoteStatus }[]
 }
 
-const querySchema = z.object({
-  vault: z.string().optional(),
-})
-
 const encoder = new TextEncoder()
 
 export function exportRoutes() {
@@ -30,10 +25,7 @@ export function exportRoutes() {
     const access = await authenticatePat(c.env, c.req.header('Authorization'))
     if (access instanceof Response)
       return access
-    const query = querySchema.safeParse(c.req.query())
-    if (!query.success)
-      return plainText(`Bad query: ${z.prettifyError(query.error)}`, 400)
-    const vault = query.data.vault ?? access.record.vaults[0]!
+    const vault = c.req.query('vault') ?? access.record.vaults[0]!
     const refused = refuseVaultRead(access.record, vault)
     if (refused)
       return refused
