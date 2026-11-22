@@ -57,7 +57,7 @@ function recordUpload(f: Fake) {
   return seen
 }
 
-type SeedReply = 'seeded' | 'already_seeded' | 'disabled' | 'not_empty'
+type SeedReply = 'seeded' | 'disabled' | 'not_installed' | 'not_empty'
 
 function seedReplies(f: Fake, replies: SeedReply[]) {
   const queue = [...replies]
@@ -259,15 +259,15 @@ describe('syncInit', () => {
       app: { id: 4242, slug: 'kioku-sync-octocat' },
       remotes: { personal: 'octocat/kioku-vault@main' },
     }))
-    seedReplies(f, ['already_seeded'])
+    seedReplies(f, ['not_installed', 'seeded'])
 
     await syncInit(f.session, baseOptions)
 
     expect(f.cfCalls().some(l => l.includes('bulk-edit'))).toBe(false)
     expect(f.requests.some(r => r.url.includes('app-manifests'))).toBe(false)
     expect(f.calls.some(c => c.command === 'gh' && c.args[0] === 'repo' && c.args[1] === 'create')).toBe(false)
-    expect(seedCalls(f)).toHaveLength(1)
-    expect(f.output.join('\n')).toContain('the repository was seeded before')
+    expect(seedCalls(f)).toHaveLength(2)
+    expect(f.output.join('\n')).toContain('seed commit abc123')
   })
 
   it('for a second vault keeps the App, merges GITHUB_SYNC_REPOS and uploads only that secret', async () => {

@@ -252,9 +252,7 @@ export async function uploadSecrets(session: Session, cf: Cf, secrets: Partial<R
   })
 }
 
-export type SeedResult
-  = | { status: 'seeded', commit: string, files: number }
-    | { status: 'already_seeded' }
+export interface SeedResult { status: 'seeded', commit: string, files: number }
 
 export async function seed(session: Session, options: { origin: string, token: string, vault: string, poll: Poll }): Promise<SeedResult> {
   const url = `${options.origin}/api/sync/seed?vault=${encodeURIComponent(options.vault)}`
@@ -270,9 +268,7 @@ export async function seed(session: Session, options: { origin: string, token: s
     const body = await response.json().catch(() => ({})) as { status?: string, commit?: string, files?: number, message?: string }
     if (response.ok && body.status === 'seeded' && typeof body.commit === 'string' && typeof body.files === 'number')
       return { status: 'seeded', commit: body.commit, files: body.files }
-    if (response.status === 409 && body.status === 'already_seeded')
-      return { status: 'already_seeded' }
-    const retry = response.status === 503 || (response.status === 409 && body.status === 'disabled')
+    const retry = response.status === 503 || (response.status === 409 && (body.status === 'disabled' || body.status === 'not_installed'))
     if (!retry || Date.now() >= deadline) {
       throw new Error(`POST ${url} returned HTTP ${response.status}${body.status
         ? ` (${body.status})`
@@ -389,9 +385,7 @@ export async function syncInit(session: Session, options: SyncInitOptions): Prom
     poll: seedPoll,
   })
   session.io.info(`
-The vault ${options.vault} syncs with ${target}${seeded.status === 'seeded'
-  ? ` (seed commit ${seeded.commit}, ${seeded.files} notes)`
-  : ' (the repository was seeded before)'}.
+The vault ${options.vault} syncs with ${target} (seed commit ${seeded.commit}, ${seeded.files} notes).
 
 Next steps:
   - Clone https://github.com/${options.repo} and open the folder as an Obsidian vault.
