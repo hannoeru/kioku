@@ -20,6 +20,7 @@ export interface SyncRemote {
 }
 
 // One row per note file in the repository: "the blob at this path is this note at this version".
+// Every path in this file is a repository file path, such as "Meeting notes.md"; the vault RPC gets the note path without ".md".
 export interface SyncFile {
   note_id: string
   path: string
@@ -27,7 +28,8 @@ export interface SyncFile {
   blob_sha: string
 }
 
-export type SyncIssueReason = 'invalid' | 'too_large' | 'rejected' | 'conflict' | 'tombstoned'
+// unsupported: a rename or a removal, which slice 1 does not sync yet.
+export type SyncIssueReason = 'invalid' | 'too_large' | 'rejected' | 'conflict' | 'tombstoned' | 'unsupported'
 
 export interface SyncIssue {
   path: string
@@ -46,7 +48,7 @@ export interface ChangedFile {
 
 export type SyncAction
   = | { kind: 'echo', path: string }
-    | { kind: 'apply', path: string, note_id: string | null, base_version: number | null }
+    | { kind: 'apply', path: string, blob_sha: string, note_id: string | null, base_version: number | null }
     | { kind: 'rename', from: string, to: string, note_id: string }
     | { kind: 'archive', path: string, note_id: string }
     | { kind: 'skip', issue: Omit<SyncIssue, 'commit' | 'at'> }
@@ -72,3 +74,4 @@ export type SyncedFileResult
     | { status: 'conflict', id: string, current_version: number }
     | { status: 'rejected', message: string, rules: string[] }
     | { status: 'tombstoned', deleted_at: string }
+    | { status: 'invalid', message: string }

@@ -4,13 +4,15 @@ import type { AuthBindings } from '../../auth/routes'
 import type { TokenRecord } from '../../tokens/store'
 import type { Actor } from '../../vault/model'
 import type { VaultInfo } from '../../vault/registry'
-import type { ApiError, AuditResponse, ClientsResponse, CreateNoteResponse, CreateTokenResponse, CreateVaultResponse, EditNoteResponse, ForgetNoteResponse, ListNotesResponse, NoteResponse, NoteVersionResponse, RestoreNoteResponse, SearchNotesResponse, SessionResponse, TokensResponse, TokenSummary, VaultsResponse, VersionsResponse } from './contract'
+import type { ApiError, AuditResponse, ClientsResponse, CreateNoteResponse, CreateTokenResponse, CreateVaultResponse, EditNoteResponse, ForgetNoteResponse, ListNotesResponse, NoteResponse, NoteVersionResponse, RestoreNoteResponse, SearchNotesResponse, SessionResponse, SyncStatusResponse, TokensResponse, TokenSummary, VaultsResponse, VersionsResponse } from './contract'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { parseSignInConfig } from '../../auth/config'
 import { sameSecret } from '../../auth/crypto'
 import { readSession, sessionCsrfToken } from '../../auth/session'
 import { hybridSearch, writeWithDedup } from '../../search/hybrid'
+import { syncRemote } from '../../sync/config'
+import { gitSyncStub } from '../../sync/stub'
 import { createToken, listTokens, revokeToken } from '../../tokens/store'
 import { ifVersionSchema, noteIdSchema } from '../../vault/inputs'
 import { registeredVaults, vaultNames, vaultRegistry } from '../../vault/registry'
@@ -228,6 +230,21 @@ export function apiV1Routes(publicOrigin: string) {
 
   app.post('/vaults/:vault/import', c => importVault(c.env, actorFor(c.get('session')), vaultName(c), c.req.raw))
   app.get('/vaults/:vault/drift', c => driftResponse(c.env, vaultName(c)))
+
+  app.get('/vaults/:vault/sync', async (c) => {
+    const remote = syncRemote(c.env, vaultName(c))
+    if (!remote) {
+      return c.json({
+        enabled: false,
+        remote: null,
+        synced_commit: null,
+        issues: [],
+      } satisfies SyncStatusResponse)
+    }
+    const { vault: _vault, ...where } = remote
+    const status = await gitSyncStub(c.env, remote.vault).status()
+    return c.json({ enabled: true, remote: where, ...status } satisfies SyncStatusResponse)
+  })
 
   app.get('/tokens', async (c) => {
     const tokens = await listTokens(c.env.OAUTH_KV)

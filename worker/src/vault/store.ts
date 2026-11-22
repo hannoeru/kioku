@@ -59,8 +59,11 @@ export interface NoteChange {
   pinned?: boolean
   status?: NoteStatus
   superseded_by?: string
+  extra_frontmatter?: Record<string, JsonValue>
   contentHash?: string
 }
+
+export type RejectedOp = 'write' | 'edit' | 'restore' | 'import' | 'sync'
 
 export interface Committed {
   note: Note
@@ -225,7 +228,7 @@ export class VaultStore {
     this.audit(actor, op, note.id, summary, note.updated_at)
   }
 
-  rejection(actor: Actor, op: 'write' | 'edit' | 'restore' | 'import', noteId: string | null, rules: string[]): void {
+  rejection(actor: Actor, op: RejectedOp, noteId: string | null, rules: string[]): void {
     this.audit(actor, `${op}_rejected`, noteId, `secret scan: ${rules.join(',')}`, new Date().toISOString())
   }
 
@@ -255,7 +258,7 @@ export class VaultStore {
     }
   }
 
-  create(input: NewNote, actor: Actor, supersede: Note[]): Committed[] {
+  create(input: NewNote, actor: Actor, supersede: Note[], op: 'create' | 'sync' = 'create'): Committed[] {
     const id = this.newId()
     const now = new Date().toISOString()
     const topicKey = input.topic_key ?? supersede[0]?.topic_key ?? null
@@ -279,9 +282,9 @@ export class VaultStore {
     }).returning().get()
     const note = toNote(row)
     const summary = supersede.length > 0
-      ? `create v1 type=${note.type}, supersedes ${supersede.map(old => old.id).join(',')}`
-      : `create v1 type=${note.type}`
-    this.record(note, actor, 'create', summary)
+      ? `${op} v1 type=${note.type}, supersedes ${supersede.map(old => old.id).join(',')}`
+      : `${op} v1 type=${note.type}`
+    this.record(note, actor, op, summary)
     const committed: Committed[] = [
       {
         note,
@@ -348,6 +351,9 @@ export class VaultStore {
       ...(change.pinned !== undefined && { pinned: change.pinned }),
       ...(change.status !== undefined && { status: change.status }),
       ...(change.superseded_by !== undefined && { supersededBy: change.superseded_by }),
+      ...(change.extra_frontmatter !== undefined && {
+        frontmatterJson: JSON.stringify(change.extra_frontmatter),
+      }),
       ...(change.contentHash !== undefined && { contentHash: change.contentHash }),
       version: note.version + 1,
       updatedAt: now,

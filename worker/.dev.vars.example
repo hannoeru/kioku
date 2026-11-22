@@ -4,3 +4,8 @@ COOKIE_SECRET=
 ALLOWED_GITHUB_IDS=
 # Optional: turns on the break-glass sign-in at /recover (docs/operations.md, Recovery). At least 32 characters.
 # BREAK_GLASS_TOKEN=
+# Optional: Git sync (docs/sync.md). Sync is off for a vault until all four are set and GITHUB_SYNC_REPOS lists the vault.
+# GITHUB_SYNC_APP_ID=
+# GITHUB_SYNC_PRIVATE_KEY=
+# GITHUB_SYNC_WEBHOOK_SECRET=
+# GITHUB_SYNC_REPOS={"personal":"<owner>/<repo>@main"}

@@ -1,4 +1,5 @@
 import type { NoteStatus, NoteType } from '../../markdown/note'
+import type { SyncIssue, SyncRemote } from '../../sync/model'
 import type { EditResult, ForgetResult, ReadNote, WriteResult } from '../../vault'
 import type { NoteSummary, SearchResult } from '../../vault/recall'
 import type { VaultInfo } from '../../vault/registry'
@@ -203,6 +204,14 @@ export interface DriftReport {
   stale_mirrors: string[]
   orphan_mirrors: string[]
   repaired: number
+}
+
+// GET /vaults/:vault/sync (Git sync state; remote and synced_commit are null while sync is off)
+export interface SyncStatusResponse {
+  enabled: boolean
+  remote: Omit<SyncRemote, 'vault'> | null
+  synced_commit: string | null
+  issues: SyncIssue[]
 }
 
 // GET /vaults/:vault/export: application/zip, the same file as the PAT endpoint /api/export.

@@ -3,12 +3,13 @@ import type { DerivedInput } from './indexer/consumer'
 import type { ChunksInput, IndexedNote } from './indexer/vectors'
 import type { JsonValue, MirrorNote, NoteStatus } from './markdown/note'
 import type { ReconcilePage, RepairInput, RowPage, SnapshotTable } from './ops/model'
+import type { SyncedFileInput, SyncedFileResult } from './sync/model'
 import type { ChunksResult } from './vault/chunks'
 import type { ImportNoteInput, ImportNoteResult } from './vault/import'
 import type { AuditInput, ContextInput, EditInput, ForgetInput, ListInput, ReadInput, RestoreInput, SearchInput, WriteInput } from './vault/inputs'
 import type { Actor, IndexJob, Note } from './vault/model'
 import type { ContextResult, IncomingLink, NoteSummary, OutgoingLink, SearchResult } from './vault/recall'
-import type { Duplicate, NoteChange } from './vault/store'
+import type { Duplicate, NoteChange, RejectedOp } from './vault/store'
 import { DurableObject } from 'cloudflare:workers'
 import { drizzle } from 'drizzle-orm/durable-sqlite'
 import { migrate } from 'drizzle-orm/durable-sqlite/migrator'
@@ -19,6 +20,7 @@ import { renderNote } from './markdown/note'
 import { driftReportSchema, neverChecked, repairInputSchema, snapshotTableSchema } from './ops/model'
 import { rowPage } from './ops/rows'
 import { describeSecretFindings, scanForSecrets } from './secrets/scan'
+import { remoteName, syncRemote } from './sync/config'
 import { applyChunksInputSchema, chunkRows, replaceChunkRows } from './vault/chunks'
 import { applyEditOps } from './vault/edit-ops'
 import { auditPage, versionSummaries } from './vault/history'
@@ -29,6 +31,7 @@ import { buildContext, listNotes, noteLinks, searchVault } from './vault/recall'
 import * as schema from './vault/schema'
 import { changeSummary, VaultStore } from './vault/store'
 import { VAULT_NAME } from './vault/stub'
+import { syncedFileInputSchema } from './vault/synced'
 import { byteLength, contentHash } from './vault/text'
 
 export interface SecretRejection { status: 'rejected', message: string, rules: string[] }
@@ -48,7 +51,12 @@ export type ReadNote = Note & { links?: { outgoing: OutgoingLink[], incoming: In
 
 export interface ForgetResult {
   results: { id: string, result: 'archived' | 'deleted' | 'unchanged' | 'not_found' }[]
-  residual_copies: { do_point_in_time_recovery_until: string, r2_snapshots_until: string }
+  residual_copies: {
+    do_point_in_time_recovery_until: string
+    r2_snapshots_until: string
+    // The sync remote, "<owner>/<repo>@<branch>", while Git sync is on: its history and every clone keep the content.
+    git_history?: string
+  }
 }
 
 export interface VaultHealth {
@@ -178,7 +186,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     }
   }
 
-  private rejectSecrets(actor: Actor, op: 'write' | 'edit' | 'restore' | 'import', noteId: string | null, title: string, body: string, fields: Record<string, JsonValue> = {}): SecretRejection | undefined {
+  private rejectSecrets(actor: Actor, op: RejectedOp, noteId: string | null, title: string, body: string, fields: Record<string, JsonValue> = {}): SecretRejection | undefined {
     const findings = [
       ...scanForSecrets(title),
       ...scanForSecrets(body),
@@ -314,6 +322,74 @@ export class VaultDurableObject extends DurableObject<Env> {
       version: committed.note.version,
       path: committed.note.path,
     }
+  }
+
+  async applySyncedFile(actor: Actor, input: SyncedFileInput): Promise<SyncedFileResult> {
+    const who = parse(actorSchema, actor)
+    const file = parse(syncedFileInputSchema, input)
+    checkBodySize(file.body)
+    const { title, type, tags, topic_key, pinned } = file.fields
+    const hash = await contentHash(title, file.body)
+    const target = file.id === null
+      ? undefined
+      : this.store.byId(file.id)
+    const holder = this.store.byPath(file.path)
+    if (holder && holder.id !== target?.id) {
+      return target
+        ? { status: 'invalid', message: `path ${file.path} is in use by note ${holder.id}` }
+        : { status: 'conflict', id: holder.id, current_version: holder.version }
+    }
+    if (target && target.version !== file.base_version)
+      return { status: 'conflict', id: target.id, current_version: target.version }
+
+    const rejected = this.rejectSecrets(who, 'sync', target?.id ?? null, title, file.body, file.extra_frontmatter)
+    if (rejected)
+      return rejected
+    const tombstone = hash === target?.content_hash
+      ? undefined
+      : this.store.tombstone(hash)
+    if (tombstone)
+      return { status: 'tombstoned', deleted_at: tombstone.deleted_at }
+
+    if (!target) {
+      const committed = this.ctx.storage.transactionSync(() => this.store.create({
+        title,
+        body: file.body,
+        type,
+        tags,
+        path: file.path,
+        ...(topic_key !== null && { topic_key }),
+        pinned,
+        source: { sync: 'git', file: `${file.path}.md` },
+        extra_frontmatter: file.extra_frontmatter,
+        contentHash: hash,
+      }, who, [], 'sync'))
+      await this.send(committed.map(change => change.job))
+      return { status: 'created', id: committed[0]!.note.id, version: 1 }
+    }
+
+    const wanted = {
+      title,
+      type,
+      tags,
+      topic_key,
+      pinned,
+      body: file.body,
+      path: file.path,
+      extra_frontmatter: file.extra_frontmatter,
+    }
+    const change: NoteChange = {}
+    for (const [key, value] of Object.entries(wanted)) {
+      if (JSON.stringify(value) !== JSON.stringify(target[key as keyof typeof wanted]))
+        Object.assign(change, { [key]: value })
+    }
+    if (Object.keys(change).length === 0)
+      return { status: 'unchanged', id: target.id, version: target.version }
+    if (hash !== target.content_hash)
+      change.contentHash = hash
+    const committed = this.ctx.storage.transactionSync(() => this.store.update(target, change, who, 'sync', `changed ${changeSummary(change)}`))
+    await this.send([committed.job])
+    return { status: 'updated', id: target.id, version: committed.note.version }
   }
 
   versions(id: string): VersionSummary[] | null {
@@ -484,9 +560,16 @@ export class VaultDurableObject extends DurableObject<Env> {
     }))
     await this.send(jobs)
     const until = new Date(Date.now() + RESIDUAL_COPY_DAYS * 86_400_000).toISOString()
+    const remote = syncRemote(this.env, this.store.vault)
     return {
       results,
-      residual_copies: { do_point_in_time_recovery_until: until, r2_snapshots_until: until },
+      residual_copies: {
+        do_point_in_time_recovery_until: until,
+        r2_snapshots_until: until,
+        ...(remote && {
+          git_history: remoteName(remote),
+        }),
+      },
     }
   }
 
