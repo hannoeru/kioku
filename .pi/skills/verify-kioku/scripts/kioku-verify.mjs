@@ -110,6 +110,28 @@ function listenerPids(port) {
   }
 }
 
+function listenerGroups(port) {
+  const groups = listenerPids(port).map(pid => Number(execFileSync('ps', [
+    '-o',
+    'pgid=',
+    '-p',
+    String(pid),
+  ], { encoding: 'utf8' }).trim()))
+  return [
+    ...new Set(groups),
+  ]
+}
+
+function groupAlive(group) {
+  try {
+    process.kill(-group, 0)
+    return true
+  }
+  catch {
+    return false
+  }
+}
+
 function descendsFrom(pid, ancestor) {
   for (let current = pid; current > 1;) {
     if (current === ancestor)
@@ -178,28 +200,45 @@ async function up() {
     stdio: ['ignore', log, log],
   })
   child.unref()
-  writeFileSync(join(dir, 'run.json'), JSON.stringify({
+  const meta = {
     run,
     pid: child.pid,
+    groups: [],
     port,
     origin,
     revision: headRevision(),
     startedAt: new Date().toISOString(),
-  }, null, 2))
+  }
+  const writeMeta = () => writeFileSync(join(dir, 'run.json'), JSON.stringify(meta, null, 2))
+  writeMeta()
 
   const deadline = Date.now() + 120_000
+  let last = 'no answer'
   while (Date.now() < deadline) {
     if (!alive(child.pid))
-      fail(`cf dev exited during startup; see ${join(dir, 'dev.log')}`)
+      fail(`cf dev exited during startup; see ${join(dir, 'dev.log')}; run: kioku-verify down ${run}`)
     const { status, body } = await health(origin)
-    if (status === 200 && JSON.parse(body).ok === true) {
+    last = `${status} ${body}`
+    if (status === 200 && isReady(body)) {
+      meta.groups = listenerGroups(port)
+      writeMeta()
       console.log(run)
-      console.error(`ready at ${origin} (pid ${child.pid}); health ${body}`)
+      console.error(`ready at ${origin} (pid ${child.pid}, listener groups ${meta.groups.join(', ')}); health ${body}`)
       return
     }
     await new Promise(done => setTimeout(done, 500))
   }
-  fail(`not ready after 120 s; see ${join(dir, 'dev.log')}; run: kioku-verify down ${run}`)
+  fail(`not ready after 120 s (last /api/health: ${last.slice(0, 300)}); see ${join(dir, 'dev.log')}; run: kioku-verify down ${run}`)
+}
+
+function isReady(body) {
+  try {
+    const { ok, vaults } = JSON.parse(body)
+    return ok === true && Array.isArray(vaults) && vaults.length > 0 && vaults.every(vault => vault.fts === true && vault.trigram === true)
+  }
+  catch {
+    return false
+  }
 }
 
 async function doctor(run) {
@@ -463,10 +502,13 @@ function mirror(run, notePath) {
 
 async function down(run) {
   const { dir, meta } = runPaths(run)
-  if (alive(meta.pid))
-    process.kill(-meta.pid, 'SIGTERM')
+  const groups = [
+    ...new Set([meta.pid, ...meta.groups]),
+  ].filter(groupAlive)
+  for (const group of groups)
+    process.kill(-group, 'SIGTERM')
   const deadline = Date.now() + 30_000
-  while (Date.now() < deadline && (alive(meta.pid) || listenerPids(meta.port).length > 0))
+  while (Date.now() < deadline && (groups.some(groupAlive) || listenerPids(meta.port).length > 0))
     await new Promise(done => setTimeout(done, 250))
   if (listenerPids(meta.port).length > 0)
     fail(`port ${meta.port} still has a listener after 30 s; check it before you kill anything`)

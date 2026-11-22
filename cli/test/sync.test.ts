@@ -36,6 +36,13 @@ function account(f: Fake, secrets: string[]) {
     accounts: [ACCOUNT],
   })
   f.cf('workers secrets list', secrets.map(name => ({ name, type: 'secret_text' })))
+  f.http('/api/health', () => Response.json({
+    ok: true,
+    vaults: [
+      { name: 'personal' },
+      { name: 'work' },
+    ],
+  }))
 }
 
 function existingRepo(f: Fake) {
@@ -224,7 +231,7 @@ describe('syncInit', () => {
     await expect(syncInit(f.session, baseOptions)).rejects.toThrow(/--private-key-file/)
 
     expect(upload.path).toBeUndefined()
-    expect(f.requests).toEqual([])
+    expect(f.requests.map(r => r.url)).toEqual([`${ORIGIN}/api/health`])
     const output = f.output.join('\n')
     expect(output).toContain('set Contents to "Read and write"')
     expect(output).toContain('Subscribe to events: select Push')
@@ -352,6 +359,46 @@ describe('syncInit', () => {
     const upload = recordUpload(f)
 
     await expect(syncInit(f.session, baseOptions)).rejects.toThrow(/keeps syncing with octocat\/old@main/)
+    expect(upload.path).toBeUndefined()
+  })
+
+  it('refuses a vault that the Worker does not have before it touches the repository or the Worker', async () => {
+    const f = fake()
+    account(f, ALL_SECRETS)
+    const upload = recordUpload(f)
+
+    await expect(syncInit(f.session, { ...baseOptions, vault: 'persnal' })).rejects.toThrow('The Worker has no vault persnal. Its vaults are personal, work. Nothing changed.')
+    expect(upload.path).toBeUndefined()
+    expect(f.calls.filter(c => c.command === 'gh')).toEqual([])
+  })
+
+  it('refuses a repository that another vault syncs with, also on another branch, and uploads nothing', async () => {
+    const f = fake()
+    account(f, ALL_SECRETS)
+    existingRepo(f)
+    f.http('/api/sync', () => Response.json({
+      app: { id: 4242, slug: 'kioku-octocat' },
+      remotes: { personal: 'Octocat/Kioku-Vault@notes' },
+    }))
+    const upload = recordUpload(f)
+
+    await expect(syncInit(f.session, { ...baseOptions, vault: 'work' })).rejects.toThrow('The vault personal syncs with Octocat/Kioku-Vault@notes. One repository can sync with one vault only')
+    expect(upload.path).toBeUndefined()
+    expect(seedCalls(f)).toEqual([])
+  })
+
+  it('stops without an upload when the Worker has GITHUB_SYNC_REPOS but /api/sync reports no App, even with only some App secrets and --private-key-file', async () => {
+    const f = fake()
+    account(f, ['GITHUB_SYNC_APP_ID', 'GITHUB_SYNC_PRIVATE_KEY', 'GITHUB_SYNC_REPOS'])
+    existingRepo(f)
+    f.http('/api/sync', () => Response.json({ app: null, remotes: {} }))
+    const upload = recordUpload(f)
+
+    await expect(syncInit(f.session, {
+      ...baseOptions,
+      vault: 'work',
+      privateKeyFile: keyFile(),
+    })).rejects.toThrow('reports no App')
     expect(upload.path).toBeUndefined()
   })
 

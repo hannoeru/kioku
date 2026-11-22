@@ -40,6 +40,28 @@ function recordSecretsFile(f: Fake, code = 0) {
   return seen
 }
 
+function approveManifest(f: Fake) {
+  f.cf('vectorize metadata-index list', {
+    metadataIndexes: [
+      { propertyName: 'type' },
+      { propertyName: 'status' },
+      { propertyName: 'path_prefix' },
+    ],
+  })
+  f.answers['Public origin'] = 'https://kioku.example.com'
+  f.http('api.github.com/app-manifests/', () => Response.json(convertedApp(), { status: 201 }))
+  f.listen((message) => {
+    const url = message.match(/^Open (http:\/\/127\.0\.0\.1:\d+\/) /)?.[1]
+    if (!url)
+      return
+    void (async () => {
+      const page = await (await fetch(url)).text()
+      const state = page.match(/state=([0-9a-f]+)/)![1]
+      await fetch(`${url}created?state=${state}&code=one-time-code`)
+    })()
+  })
+}
+
 describe('findCheckout', () => {
   it('finds the Kioku checkout from a subdirectory', () => {
     expect(findCheckout(`${REPO_ROOT}cli/src`).root).toBe(REPO_ROOT.replace(/\/$/, ''))
@@ -235,31 +257,13 @@ describe('init', () => {
   it('on a fresh account creates the GitHub App, deploys the sign-in secrets, then uploads the sync App secrets from a 0600 file, without GITHUB_SYNC_REPOS', async () => {
     const f = fake()
     freshAccount(f)
-    f.cf('vectorize metadata-index list', {
-      metadataIndexes: [
-        { propertyName: 'type' },
-        { propertyName: 'status' },
-        { propertyName: 'path_prefix' },
-      ],
-    })
-    f.answers['Public origin'] = 'https://kioku.example.com'
-    f.http('api.github.com/app-manifests/', () => Response.json(convertedApp(), { status: 201 }))
+    approveManifest(f)
     const upload: { path?: string, mode?: number, body?: { secrets: Record<string, { name: string, text: string }> } } = {}
     f.cf('workers secrets bulk-edit', (call: Call) => {
       upload.path = call.args[call.args.indexOf('--file') + 1]!
       upload.mode = statSync(upload.path).mode & 0o777
       upload.body = JSON.parse(readFileSync(upload.path, 'utf8'))
       return ok('{}')
-    })
-    f.listen((message) => {
-      const url = message.match(/^Open (http:\/\/127\.0\.0\.1:\d+\/) /)?.[1]
-      if (!url)
-        return
-      void (async () => {
-        const page = await (await fetch(url)).text()
-        const state = page.match(/state=([0-9a-f]+)/)![1]
-        await fetch(`${url}created?state=${state}&code=one-time-code`)
-      })()
     })
     const seen = recordSecretsFile(f)
     await init(f.session, baseOptions)
@@ -283,6 +287,70 @@ describe('init', () => {
     expect(output).not.toContain('PRIVATE KEY')
     expect(output).not.toContain('github-made-webhook-secret')
     expect(existsSync(dirname(seen.path!))).toBe(false)
+  })
+
+  it('names the new GitHub App and tells the user to delete it when the deploy fails after the App exists', async () => {
+    const f = fake()
+    freshAccount(f)
+    approveManifest(f)
+    recordSecretsFile(f, 1)
+    const failure = init(f.session, baseOptions)
+    await expect(failure).rejects.toThrow(/deploy failed/)
+    await expect(failure).rejects.toThrow('The GitHub App kioku-octocat (https://github.com/settings/apps/kioku-octocat) exists, but Kioku did not store its credentials. Delete the App on its settings page')
+    await expect(failure).rejects.not.toThrow('github-client-secret')
+  })
+
+  it('names the missing GITHUB_SYNC_* secrets and the --private-key-file step when their upload fails after the deploy', async () => {
+    const f = fake()
+    freshAccount(f)
+    approveManifest(f)
+    f.cf('workers secrets bulk-edit', { code: 1, stdout: '', stderr: 'upload failed' })
+    const failure = init(f.session, baseOptions)
+    await expect(failure).rejects.toThrow(/upload failed/)
+    await expect(failure).rejects.toThrow('The Worker has the sign-in secrets of the GitHub App kioku-octocat. The Worker does not have GITHUB_SYNC_APP_ID, GITHUB_SYNC_PRIVATE_KEY, GITHUB_SYNC_WEBHOOK_SECRET')
+    await expect(failure).rejects.toThrow('at https://github.com/settings/apps/kioku-octocat, then run: KIOKU_TOKEN=<token> pnpm kioku sync init --vault <vault> --repo <you>/<repository> --private-key-file <key.pem>')
+  })
+
+  it('on an interactive retry after a failed sync secret upload uploads again without a second deploy', async () => {
+    const f = fake()
+    freshAccount(f)
+    approveManifest(f)
+    let uploads = 0
+    f.cf('workers secrets bulk-edit', () => ++uploads === 1
+      ? { code: 1, stdout: '', stderr: 'upload failed' }
+      : ok('{}'))
+    await init(f.session, { ...baseOptions, yes: false })
+    expect(f.cfCalls().filter(c => /^(?:deploy|workers secrets bulk-edit)/.test(c)).map(c => c.split(' --')[0])).toEqual(['deploy', 'workers secrets bulk-edit', 'workers secrets bulk-edit'])
+  })
+
+  it('in step 4 warns that Git sync needs the GITHUB_SYNC_* secrets when only the sign-in secrets exist', async () => {
+    const f = fake()
+    existingAccount(f)
+    f.cf('workers secrets list', [
+      'GITHUB_CLIENT_ID',
+      'GITHUB_CLIENT_SECRET',
+      'COOKIE_SECRET',
+      'ALLOWED_GITHUB_IDS',
+      'GITHUB_SYNC_APP_ID',
+    ].map(name => ({ name })))
+    await init(f.session, baseOptions)
+    expect(f.output.join('\n')).toContain('The Worker does not have GITHUB_SYNC_PRIVATE_KEY, GITHUB_SYNC_WEBHOOK_SECRET, so Git sync cannot use the sign-in GitHub App.')
+  })
+
+  it('in step 4 says nothing about Git sync when the GITHUB_SYNC_* secrets exist', async () => {
+    const f = fake()
+    existingAccount(f)
+    f.cf('workers secrets list', [
+      'GITHUB_CLIENT_ID',
+      'GITHUB_CLIENT_SECRET',
+      'COOKIE_SECRET',
+      'ALLOWED_GITHUB_IDS',
+      'GITHUB_SYNC_APP_ID',
+      'GITHUB_SYNC_PRIVATE_KEY',
+      'GITHUB_SYNC_WEBHOOK_SECRET',
+    ].map(name => ({ name })))
+    await init(f.session, baseOptions)
+    expect(f.output.join('\n')).not.toContain('Git sync cannot use')
   })
 
   it('creates a new GitHub App with --rotate-github even when the secrets exist', async () => {

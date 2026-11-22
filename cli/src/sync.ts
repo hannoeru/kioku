@@ -340,6 +340,28 @@ export async function seed(session: Session, options: { origin: string, token: s
   }
 }
 
+async function checkVault(session: Session, origin: string, vault: string): Promise<void> {
+  const url = `${origin}/api/health`
+  if (session.dryRun) {
+    session.say(`Would GET ${url} and refuse a vault that the Worker does not have.`)
+    return
+  }
+  session.say(`GET ${url}`)
+  const response = await session.fetch(url)
+  const body = await response.json().catch(() => undefined) as { vaults?: { name?: unknown }[] } | undefined
+  const names = Array.isArray(body?.vaults)
+    ? body.vaults.map(v => v.name).filter(name => typeof name === 'string')
+    : undefined
+  if (!names)
+    throw new Error(`GET ${url} returned HTTP ${response.status} without a vault list. Deploy Kioku with kioku init, then run the command again.`)
+  if (!names.includes(vault))
+    throw new Error(`The Worker has no vault ${vault}. Its vaults are ${names.join(', ')}. Nothing changed.`)
+}
+
+function repoOf(remote: string): string {
+  return remote.slice(0, remote.indexOf('@')).toLowerCase()
+}
+
 export async function syncInit(session: Session, options: SyncInitOptions): Promise<void> {
   const poll = { intervalMs: options.pollIntervalMs ?? 3000, limitMs: options.pollLimitMs ?? 180_000 }
   const install = { intervalMs: poll.intervalMs, limitMs: options.installTimeoutMs ?? 900_000 }
@@ -357,6 +379,7 @@ export async function syncInit(session: Session, options: SyncInitOptions): Prom
   const cf = createCf(session, { bin: checkout.cfBin, cwd: checkout.worker, accountId: account.id })
   const origin = await chooseOrigin(session, cf, options.origin)
   session.say(`Cloudflare account: ${account.name} (${account.id}). Public origin: ${origin}`)
+  await checkVault(session, origin, options.vault)
 
   session.say(`2. Repository ${options.repo}`)
   await ensureRepository(session, {
@@ -376,10 +399,13 @@ export async function syncInit(session: Session, options: SyncInitOptions): Prom
     else
       session.say(`Would GET ${origin}/api/sync to read the App and the other vaults. Without KIOKU_TOKEN, the dry run assumes there are none.`)
   }
-  if (hasApp && existing.has('GITHUB_SYNC_REPOS') && !status.app && options.token)
+  if (existing.has('GITHUB_SYNC_REPOS') && !status.app && options.token)
     throw new Error(`The Worker has the sync secrets, but ${origin}/api/sync reports no App. Check GITHUB_SYNC_APP_ID, GITHUB_SYNC_PRIVATE_KEY and GITHUB_SYNC_WEBHOOK_SECRET in the Worker logs, or delete them with cf workers secrets delete and run the command again.`)
   const target = `${options.repo}@${options.branch}`
   const previous = status.remotes[options.vault]
+  const owner = Object.entries(status.remotes).find(([vault, remote]) => vault !== options.vault && repoOf(remote) === options.repo.toLowerCase())
+  if (owner)
+    throw new Error(`The vault ${owner[0]} syncs with ${owner[1]}. One repository can sync with one vault only, so choose another repository for ${options.vault}. Nothing changed on the Worker.`)
   if (previous && previous !== target && !await session.io.confirm(`The vault ${options.vault} syncs with ${previous}. Replace it with ${target}?`, false))
     throw new Error(`The vault ${options.vault} keeps syncing with ${previous}. Nothing changed on the Worker.`)
   let connected: ConnectedApp | undefined

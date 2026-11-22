@@ -52,9 +52,12 @@ const IGNORED_DIRECTORIES = new Set([
 const decoder = new TextDecoder('utf-8', { fatal: true })
 const encoder = new TextEncoder()
 
-function addFile(collected: Collected, path: string, bytes: Uint8Array): void {
-  if (bytes.byteLength > IMPORT_FILE_MAX_BYTES) {
-    collected.skipped.push({ path, reason: 'invalid', message: `the file is ${bytes.byteLength} bytes; the limit is ${IMPORT_FILE_MAX_BYTES}` })
+function addFile(collected: Collected, path: string, bytes: Uint8Array | 'too large'): void {
+  if (bytes === 'too large' || bytes.byteLength > IMPORT_FILE_MAX_BYTES) {
+    const size = bytes === 'too large'
+      ? `more than ${IMPORT_FILE_MAX_BYTES}`
+      : bytes.byteLength
+    collected.skipped.push({ path, reason: 'invalid', message: `the file is ${size} bytes; the limit is ${IMPORT_FILE_MAX_BYTES}` })
     return
   }
   try {
@@ -73,10 +76,19 @@ async function walk(root: string, directory: string, collected: Collected): Prom
   entries.sort((a, b) => a.name.localeCompare(b.name))
   for (const entry of entries) {
     const full = join(directory, entry.name)
-    if (entry.isDirectory() && !IGNORED_DIRECTORIES.has(entry.name))
+    if (entry.isDirectory() && !IGNORED_DIRECTORIES.has(entry.name)) {
       await walk(root, full, collected)
-    else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md'))
+    }
+    else if (entry.isSymbolicLink()) {
+      collected.skipped.push({
+        path: relative(root, full).split(sep).join('/'),
+        reason: 'invalid',
+        message: 'symbolic links are not followed',
+      })
+    }
+    else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) {
       addFile(collected, relative(root, full).split(sep).join('/'), new Uint8Array(await readFile(full)))
+    }
   }
 }
 
@@ -86,7 +98,7 @@ export async function collectFiles(source: string): Promise<Collected> {
     await walk(source, source, collected)
     return collected
   }
-  for (const file of readZip(new Uint8Array(await readFile(source)))) {
+  for (const file of readZip(new Uint8Array(await readFile(source)), IMPORT_FILE_MAX_BYTES)) {
     const segments = file.name.split('/')
     if (file.name.toLowerCase().endsWith('.md') && !segments.some(segment => IGNORED_DIRECTORIES.has(segment) || segment === '__MACOSX'))
       addFile(collected, file.name, file.data)

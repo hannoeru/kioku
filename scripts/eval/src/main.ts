@@ -37,6 +37,11 @@ async function main(): Promise<number> {
     console.log(`eval run ${round}`)
     const run = runEval()
     const output = parseEvalOutput(run.stdout)
+    if (output.used === null) {
+      console.log(run.stdout)
+      console.error('the eval run printed no KIOKU_EVAL_USED marker, so the cache is unchanged')
+      return run.status || 1
+    }
     const cache = await readCache(cachePath)
     if (output.missing.length === 0) {
       await writeCache(cachePath, keepOnly(cache, output.used))

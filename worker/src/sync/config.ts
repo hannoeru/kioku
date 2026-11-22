@@ -21,7 +21,10 @@ const reposSchema = z.string().transform((value, ctx) => {
 }).pipe(z.record(
   z.string().regex(VAULT_NAME),
   z.string().regex(REMOTE, 'each GITHUB_SYNC_REPOS value is "<owner>/<repo>@<branch>"'),
-))
+).refine((remotes) => {
+  const repos = Object.values(remotes).map(spec => spec.slice(0, spec.indexOf('@')).toLowerCase())
+  return new Set(repos).size === repos.length
+}, 'each GITHUB_SYNC_REPOS repository syncs with one vault only'))
 
 const syncEnvSchema = z.object({
   GITHUB_SYNC_APP_ID: z.string().regex(/^\d+$/u, 'GITHUB_SYNC_APP_ID is the numeric App ID'),

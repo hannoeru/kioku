@@ -25,7 +25,7 @@ Run `$V` with no arguments for the full command list.
 - The plugin's `config` hook sets `PUBLIC_ORIGIN` to `http://localhost:<port>`.
 - The server listens on `127.0.0.1:<port>` with `strictPort`. The Vite cache is in the run's `vite-cache/`, and type generation is off, so the run writes nothing in `worker/`.
 
-It prints the run id only when `/api/health` returns `ok: true`, with `fts` and `trigram` true. That means the vault is migrated and usable. If `cf dev` exits or 120 s pass, it fails and names `dev.log`.
+It prints the run id only when `/api/health` returns `ok: true`, with `fts` and `trigram` true for every vault. That means the vaults are migrated and usable. Then it records the process groups of the port listener in `run.json`, because Vite runs in a process group of its own. If `cf dev` exits or 120 s pass, it fails, names `dev.log` and gives the `down` command to run.
 
 ## Doctor
 
@@ -71,4 +71,4 @@ Every `mcp`, `rpc`, `context`, `export`, `api`, `http` and `mirror` call writes 
 
 ## Cleanup
 
-Run `$V down $RUN`. It stops only this run's process group, waits until the port is free, and deletes `state/`, `.dev.vars`, `tokens`, `session` and `vite-cache/`. It keeps `evidence/`, `dev.log`, `run.json` and `vite.config.mjs`. Run it after every failed attempt too. Never kill `cf`, Vite or workerd by name, because the owner may be running their own dev server. Delete old runs with `rm -rf .verify-runs/<run>` only when their evidence is no longer needed.
+Run `$V down $RUN`. It stops only this run's process groups (the `cf` leader and the recorded listener groups, also when the leader is gone), waits until the port is free, and deletes `state/`, `.dev.vars`, `tokens`, `session` and `vite-cache/`. It keeps `evidence/`, `dev.log`, `run.json` and `vite.config.mjs`. Run it after every failed attempt too. Never kill `cf`, Vite or workerd by name, because the owner may be running their own dev server. Delete old runs with `rm -rf .verify-runs/<run>` only when their evidence is no longer needed.

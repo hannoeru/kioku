@@ -2,7 +2,7 @@ import { inflateRawSync } from 'node:zlib'
 
 export interface ZipFile {
   name: string
-  data: Uint8Array
+  data: Uint8Array | 'too large'
 }
 
 const END_OF_CENTRAL_DIRECTORY = 0x06054B50
@@ -23,7 +23,18 @@ function endRecord(view: DataView): number {
   throw new Error('the file is not a zip: it has no end of central directory record')
 }
 
-export function readZip(bytes: Uint8Array): ZipFile[] {
+function inflateAtMost(raw: Uint8Array, maxBytes: number): Uint8Array | 'too large' {
+  try {
+    return new Uint8Array(inflateRawSync(raw, { maxOutputLength: maxBytes }))
+  }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE')
+      return 'too large'
+    throw error
+  }
+}
+
+export function readZip(bytes: Uint8Array, maxInflatedBytes: number): ZipFile[] {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const end = endRecord(view)
   const count = view.getUint16(end + 10, true)
@@ -52,7 +63,7 @@ export function readZip(bytes: Uint8Array): ZipFile[] {
     else if (method === DEFLATE) {
       files.push({
         name,
-        data: new Uint8Array(inflateRawSync(raw)),
+        data: inflateAtMost(raw, maxInflatedBytes),
       })
     }
     else {
