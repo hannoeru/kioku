@@ -5,7 +5,7 @@ import { createPublicKey, generateKeyPairSync, verify } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { readSyncApp, syncAppManifest } from '../src/github-app.ts'
-import { appJwt, ensureRepository, GITIGNORE, syncInit } from '../src/sync.ts'
+import { appJwt, ensureRepository, GITIGNORE, seed, syncInit } from '../src/sync.ts'
 import { ACCOUNT, fake, ok, REPO_ROOT } from './fakes.ts'
 
 const ORIGIN = 'https://kioku.example.com'
@@ -57,15 +57,19 @@ function recordUpload(f: Fake) {
   return seen
 }
 
-function seedReplies(f: Fake, statuses: number[]) {
-  const replies = [...statuses]
-  f.http('/sync/seed', () => {
-    const status = replies.shift() ?? 200
-    return status === 200
-      ? Response.json({ commit: 'abc123', files: 12 })
-      : Response.json({ error: 'not installed' }, { status })
+type SeedReply = 'seeded' | 'already_seeded' | 'disabled' | 'not_empty'
+
+function seedReplies(f: Fake, replies: SeedReply[]) {
+  const queue = [...replies]
+  f.http('/api/sync/seed', () => {
+    const status = queue.shift() ?? 'seeded'
+    return status === 'seeded'
+      ? Response.json({ status, commit: 'abc123', files: 12 })
+      : Response.json({ status, message: `sync seed: ${status}` }, { status: 409 })
   })
 }
+
+const seedCalls = (f: Fake) => f.requests.filter(r => r.url.includes('/api/sync/seed?'))
 
 function githubCompletesManifest(f: Fake) {
   f.http('app-manifests/', () => Response.json({
@@ -210,7 +214,7 @@ describe('syncInit', () => {
         : Response.json({ message: 'Not Found' }, { status })
     })
     const upload = recordUpload(f)
-    seedReplies(f, [409, 200])
+    seedReplies(f, ['disabled', 'seeded'])
 
     await syncInit(f.session, baseOptions)
 
@@ -231,9 +235,9 @@ describe('syncInit', () => {
     const cfLines = f.cfCalls()
     expect(cfLines.find(l => l.startsWith('workers secrets bulk-edit'))).toMatch(/^workers secrets bulk-edit --worker kioku --file \S+$/)
     expect(f.calls.flatMap(c => c.args).join(' ')).not.toContain(WEBHOOK_SECRET)
-    const seeds = f.requests.filter(r => r.url.endsWith('/sync/seed'))
+    const seeds = seedCalls(f)
     expect(seeds).toHaveLength(2)
-    expect(seeds[0]!.url).toBe(`${ORIGIN}/api/v1/vaults/personal/sync/seed`)
+    expect(seeds[0]!.url).toBe(`${ORIGIN}/api/sync/seed?vault=personal`)
     expect(new Headers(seeds[0]!.init?.headers).get('authorization')).toBe(`Bearer ${TOKEN}`)
     const output = f.output.join('\n')
     expect(output).toContain('seed commit abc123, 12 notes')
@@ -251,18 +255,19 @@ describe('syncInit', () => {
       'GITHUB_SYNC_REPOS',
     ])
     existingRepo(f)
-    f.http('/api/v1/sync', () => Response.json({
+    f.http('/api/sync', () => Response.json({
       app: { id: 4242, slug: 'kioku-sync-octocat' },
       remotes: { personal: 'octocat/kioku-vault@main' },
     }))
-    seedReplies(f, [200])
+    seedReplies(f, ['already_seeded'])
 
     await syncInit(f.session, baseOptions)
 
     expect(f.cfCalls().some(l => l.includes('bulk-edit'))).toBe(false)
     expect(f.requests.some(r => r.url.includes('app-manifests'))).toBe(false)
     expect(f.calls.some(c => c.command === 'gh' && c.args[0] === 'repo' && c.args[1] === 'create')).toBe(false)
-    expect(f.requests.filter(r => r.url.endsWith('/sync/seed'))).toHaveLength(1)
+    expect(seedCalls(f)).toHaveLength(1)
+    expect(f.output.join('\n')).toContain('the repository was seeded before')
   })
 
   it('for a second vault keeps the App, merges GITHUB_SYNC_REPOS and uploads only that secret', async () => {
@@ -274,19 +279,19 @@ describe('syncInit', () => {
       'GITHUB_SYNC_REPOS',
     ])
     existingRepo(f)
-    f.http('/api/v1/sync', () => Response.json({
+    f.http('/api/sync', () => Response.json({
       app: { id: 4242, slug: 'kioku-sync-octocat' },
       remotes: { personal: 'octocat/notes@main' },
     }))
     const upload = recordUpload(f)
-    seedReplies(f, [409, 409, 200])
+    seedReplies(f, ['disabled', 'disabled', 'seeded'])
 
     await syncInit(f.session, { ...baseOptions, vault: 'work' })
 
     expect(Object.keys(upload.body!.secrets)).toEqual(['GITHUB_SYNC_REPOS'])
     expect(JSON.parse(upload.body!.secrets.GITHUB_SYNC_REPOS!.text)).toEqual({ personal: 'octocat/notes@main', work: 'octocat/kioku-vault@main' })
     expect(f.output.join('\n')).toContain('https://github.com/apps/kioku-sync-octocat/installations/new')
-    expect(f.requests.filter(r => r.url.endsWith('/vaults/work/sync/seed'))).toHaveLength(3)
+    expect(seedCalls(f).map(r => r.url)).toEqual(Array.from({ length: 3 }).fill(`${ORIGIN}/api/sync/seed?vault=work`))
   })
 
   it('does not replace the repository of a vault without a yes from the user', async () => {
@@ -298,7 +303,7 @@ describe('syncInit', () => {
       'GITHUB_SYNC_REPOS',
     ])
     existingRepo(f)
-    f.http('/api/v1/sync', () => Response.json({
+    f.http('/api/sync', () => Response.json({
       app: { id: 4242, slug: 'kioku-sync-octocat' },
       remotes: { personal: 'octocat/old@main' },
     }))
@@ -306,6 +311,33 @@ describe('syncInit', () => {
 
     await expect(syncInit(f.session, baseOptions)).rejects.toThrow(/keeps syncing with octocat\/old@main/)
     expect(upload.path).toBeUndefined()
+  })
+
+  it('stops at once with the server message when the repository already has files (not_empty)', async () => {
+    const f = fake()
+    seedReplies(f, ['not_empty'])
+    await expect(seed(f.session, {
+      origin: ORIGIN,
+      token: TOKEN,
+      vault: 'personal',
+      poll: { intervalMs: 1, limitMs: 1000 },
+    }))
+      .rejects
+      .toThrow('HTTP 409 (not_empty): sync seed: not_empty')
+    expect(seedCalls(f)).toHaveLength(1)
+  })
+
+  it('stops with the last answer when the vault stays disabled past the limit', async () => {
+    const f = fake()
+    seedReplies(f, Array.from({ length: 1000 }, () => 'disabled' as const))
+    await expect(seed(f.session, {
+      origin: ORIGIN,
+      token: TOKEN,
+      vault: 'personal',
+      poll: { intervalMs: 1, limitMs: 0 },
+    }))
+      .rejects
+      .toThrow(/\(disabled\)/)
   })
 
   it('in a dry run creates no repository, App or secret, passes --dry-run to cf and sends no seed', async () => {

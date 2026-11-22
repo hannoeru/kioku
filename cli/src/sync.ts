@@ -141,7 +141,7 @@ function refusedToken(origin: string, status: number): Error {
 }
 
 export async function readSyncStatus(session: Session, origin: string, token: string): Promise<SyncStatus> {
-  const url = `${origin}/api/v1/sync`
+  const url = `${origin}/api/sync`
   session.say(`GET ${url}`)
   const response = await session.fetch(url, {
     headers: { authorization: `Bearer ${token}` },
@@ -252,8 +252,12 @@ export async function uploadSecrets(session: Session, cf: Cf, secrets: Partial<R
   })
 }
 
-export async function seed(session: Session, options: { origin: string, token: string, vault: string, poll: Poll }): Promise<{ commit?: string, files?: number }> {
-  const url = `${options.origin}/api/v1/vaults/${options.vault}/sync/seed`
+export type SeedResult
+  = | { status: 'seeded', commit: string, files: number }
+    | { status: 'already_seeded' }
+
+export async function seed(session: Session, options: { origin: string, token: string, vault: string, poll: Poll }): Promise<SeedResult> {
+  const url = `${options.origin}/api/sync/seed?vault=${encodeURIComponent(options.vault)}`
   session.say(`POST ${url}`)
   const deadline = Date.now() + options.poll.limitMs
   for (;;) {
@@ -263,11 +267,17 @@ export async function seed(session: Session, options: { origin: string, token: s
     })
     if (response.status === 401 || response.status === 403)
       throw refusedToken(options.origin, response.status)
-    if (response.ok)
-      return await response.json() as { commit?: string, files?: number }
-    const text = (await response.text()).slice(0, 300)
-    if ((response.status !== 409 && response.status !== 503) || Date.now() >= deadline)
-      throw new Error(`POST ${url} returned HTTP ${response.status}: ${text}`)
+    const body = await response.json().catch(() => ({})) as { status?: string, commit?: string, files?: number, message?: string }
+    if (response.ok && body.status === 'seeded' && typeof body.commit === 'string' && typeof body.files === 'number')
+      return { status: 'seeded', commit: body.commit, files: body.files }
+    if (response.status === 409 && body.status === 'already_seeded')
+      return { status: 'already_seeded' }
+    const retry = response.status === 503 || (response.status === 409 && body.status === 'disabled')
+    if (!retry || Date.now() >= deadline) {
+      throw new Error(`POST ${url} returned HTTP ${response.status}${body.status
+        ? ` (${body.status})`
+        : ''}: ${body.message ?? JSON.stringify(body).slice(0, 300)}`)
+    }
     await session.sleep(options.poll.intervalMs)
   }
 }
@@ -305,7 +315,7 @@ export async function syncInit(session: Session, options: SyncInitOptions): Prom
     if (options.token)
       status = await readSyncStatus(session, origin, options.token)
     else
-      session.say(`Would GET ${origin}/api/v1/sync to read the App and the other vaults. Without KIOKU_TOKEN, the dry run assumes there are none.`)
+      session.say(`Would GET ${origin}/api/sync to read the App and the other vaults. Without KIOKU_TOKEN, the dry run assumes there are none.`)
   }
   const target = `${options.repo}@${options.branch}`
   const previous = status.remotes[options.vault]
@@ -313,7 +323,7 @@ export async function syncInit(session: Session, options: SyncInitOptions): Prom
   let slug: string
   if (APP_SECRETS.every(name => existing.has(name))) {
     if (!status.app && !session.dryRun)
-      throw new Error(`The Worker has the sync App secrets, but ${origin}/api/v1/sync reports no App. Check GITHUB_SYNC_APP_ID and GITHUB_SYNC_PRIVATE_KEY, or delete them with cf workers secrets delete to create a new App.`)
+      throw new Error(`The Worker has the sync App secrets, but ${origin}/api/sync reports no App. Check GITHUB_SYNC_APP_ID and GITHUB_SYNC_PRIVATE_KEY, or delete them with cf workers secrets delete to create a new App.`)
     slug = status.app?.slug ?? '<app slug>'
     session.say(`The Worker has the sync App ${slug}. kioku sync init keeps it.`)
   }
@@ -368,7 +378,7 @@ export async function syncInit(session: Session, options: SyncInitOptions): Prom
 
   session.say(`6. Seed ${options.repo}`)
   if (session.dryRun) {
-    session.say(`Would POST ${origin}/api/v1/vaults/${options.vault}/sync/seed with KIOKU_TOKEN, and retry while it answers 409 or 503.`)
+    session.say(`Would POST ${origin}/api/sync/seed?vault=${options.vault} with KIOKU_TOKEN, and retry while it answers 409 disabled or 503.`)
     session.io.info('\nDry run complete. Nothing changed.')
     return
   }
@@ -379,9 +389,9 @@ export async function syncInit(session: Session, options: SyncInitOptions): Prom
     poll: seedPoll,
   })
   session.io.info(`
-The vault ${options.vault} syncs with ${target}${seeded.commit
-  ? ` (seed commit ${seeded.commit}, ${seeded.files ?? 0} notes)`
-  : ''}.
+The vault ${options.vault} syncs with ${target}${seeded.status === 'seeded'
+  ? ` (seed commit ${seeded.commit}, ${seeded.files} notes)`
+  : ' (the repository was seeded before)'}.
 
 Next steps:
   - Clone https://github.com/${options.repo} and open the folder as an Obsidian vault.
