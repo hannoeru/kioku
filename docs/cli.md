@@ -55,7 +55,7 @@ KIOKU_TOKEN=kioku_pat_... pnpm kioku import <folder|zip> --origin https://kioku.
 
 `kioku import` sends Markdown notes to `POST /api/import` with the personal access token in `KIOKU_TOKEN`. The token needs the `memory:write` scope. Without `--vault`, the server uses the first vault of the token.
 
-The source is a folder or a zip file. In a folder, the CLI reads each `.md` file in all subfolders. It does not read `.git`, `.obsidian`, `.trash` and `node_modules`. In a zip, it reads each `.md` entry, so a zip from `kioku export` imports directly. A file larger than 128 KiB or a file that is not UTF-8 is skipped and reported. The CLI sends at most 50 files and 8 MiB of JSON in each request.
+The source is a folder or a zip file. In a folder, the CLI reads each `.md` file in all subfolders. It does not read `.git`, `.obsidian`, `.trash` and `node_modules`. It does not follow symbolic links: each link is skipped and reported. In a zip, it reads each `.md` entry, so a zip from `kioku export` imports directly. A file larger than 128 KiB or a file that is not UTF-8 is skipped and reported. The CLI stops the decompression of a zip entry at 128 KiB, so a small zip with a very large entry does not fill the memory. The CLI sends at most 50 files and 8 MiB of JSON in each request.
 
 The server finds the format of each file from its frontmatter:
 

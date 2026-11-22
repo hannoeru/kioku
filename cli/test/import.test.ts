@@ -1,6 +1,6 @@
 import type { ImportFile } from '../src/import.ts'
 import { Buffer } from 'node:buffer'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deflateRawSync } from 'node:zlib'
@@ -112,6 +112,52 @@ describe('collectFiles', () => {
     expect(files).toEqual([
       { path: 'notes/personal/fact/a.md', content: kiokuNote },
       { path: 'notes/personal/日本語.md', content: 'メモ' },
+    ])
+  })
+
+  it('stops inflating a zip entry at the file limit and reports it as too large, but reads an entry of exactly the limit', async () => {
+    const root = scratch()
+    const exact = 'a'.repeat(IMPORT_FILE_MAX_BYTES)
+    write(root, 'bomb.zip', zipOf([
+      { name: 'exact.md', content: exact, deflate: true },
+      {
+        name: 'bomb.md',
+        content: '0'.repeat(64 * 1024 * 1024),
+        deflate: true,
+      },
+      {
+        name: 'stored.md',
+        content: 'b'.repeat(IMPORT_FILE_MAX_BYTES + 1),
+      },
+    ]))
+
+    const { files, skipped } = await collectFiles(join(root, 'bomb.zip'))
+
+    expect(files).toEqual([
+      { path: 'exact.md', content: exact },
+    ])
+    expect(skipped).toEqual([
+      { path: 'bomb.md', reason: 'invalid', message: `the file is more than ${IMPORT_FILE_MAX_BYTES} bytes; the limit is ${IMPORT_FILE_MAX_BYTES}` },
+      { path: 'stored.md', reason: 'invalid', message: `the file is ${IMPORT_FILE_MAX_BYTES + 1} bytes; the limit is ${IMPORT_FILE_MAX_BYTES}` },
+    ])
+  })
+
+  it('reports symbolic links in a folder as skipped and does not follow them', async () => {
+    const root = scratch()
+    const outside = scratch()
+    write(outside, 'linked.md', obsidianNote)
+    write(root, 'real.md', basicMemoryNote)
+    symlinkSync(join(outside, 'linked.md'), join(root, 'link.md'))
+    symlinkSync(outside, join(root, 'linked folder'))
+
+    const { files, skipped } = await collectFiles(root)
+
+    expect(files).toEqual([
+      { path: 'real.md', content: basicMemoryNote },
+    ])
+    expect(skipped).toEqual([
+      { path: 'link.md', reason: 'invalid', message: 'symbolic links are not followed' },
+      { path: 'linked folder', reason: 'invalid', message: 'symbolic links are not followed' },
     ])
   })
 })
