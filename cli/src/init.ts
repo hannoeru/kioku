@@ -392,6 +392,17 @@ export async function checkDeploy(session: Session, origin: string, options: { i
   session.say(`POST ${origin}/mcp without a token: 401.`)
 }
 
+function syncSecretsHint(missing: readonly string[], settingsUrl: string): string {
+  return `The Worker does not have ${missing.join(', ')}, so Git sync cannot use the sign-in GitHub App. To turn on sync, generate a private key for the App at ${settingsUrl}, then run: KIOKU_TOKEN=<token> pnpm kioku sync init --vault <vault> --repo <you>/<repository> --private-key-file <key.pem> (docs/sync.md).`
+}
+
+function lostAppHint(app: GitHubAppCredentials, deployed: boolean): string {
+  const settingsUrl = `https://github.com/settings/apps/${app.slug}`
+  if (deployed)
+    return `The Worker has the sign-in secrets of the GitHub App ${app.slug}. ${syncSecretsHint(APP_SYNC_SECRET_NAMES, settingsUrl)}`
+  return `The GitHub App ${app.slug} (${settingsUrl}) exists, but Kioku did not store its credentials. Delete the App on its settings page (Advanced, Delete GitHub App), then run kioku init again.`
+}
+
 function nextSteps(origin: string): string {
   return `
 Kioku is ready at ${origin}.
@@ -428,6 +439,9 @@ export async function init(session: Session, options: InitOptions): Promise<void
   let github: GitHubAppCredentials | undefined
   if (existing.has('GITHUB_CLIENT_ID') && existing.has('GITHUB_CLIENT_SECRET') && !options.rotateGithub) {
     session.say('The Worker has GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET. Skipped (pass --rotate-github to create a new app).')
+    const missing = APP_SYNC_SECRET_NAMES.filter(name => !existing.has(name))
+    if (missing.length > 0)
+      session.io.info(syncSecretsHint(missing, 'https://github.com/settings/apps'))
   }
   else {
     github = await createGitHubApp(session, {
@@ -440,17 +454,26 @@ export async function init(session: Session, options: InitOptions): Promise<void
 
   session.say('5. Secrets and deploy')
   const secrets = await collectSecrets(session, { existing, github, githubId: user.id })
+  let deployed = false
   for (;;) {
     try {
-      await deploy(session, cf, origin, secrets)
+      if (!deployed) {
+        await deploy(session, cf, origin, secrets)
+        deployed = true
+      }
       // cf deploy --secrets-file uploads only declared keys, and the production config does not declare the optional GITHUB_SYNC_* secrets.
       if (github)
         await uploadSecrets(session, cf, appSyncSecrets(github))
       break
     }
     catch (error) {
-      if (!(error instanceof CommandError) || options.yes || !await session.io.confirm('cf failed. Retry with the same secrets?', true))
+      const retry = error instanceof CommandError && !options.yes
+        && await session.io.confirm('cf failed. Retry with the same secrets?', true).catch(() => false)
+      if (retry)
+        continue
+      if (!github)
         throw error
+      throw new Error(`${(error as Error).message}\n\n${lostAppHint(github, deployed)}`, { cause: error })
     }
   }
 
