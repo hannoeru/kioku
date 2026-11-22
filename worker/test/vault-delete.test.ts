@@ -37,6 +37,20 @@ describe('hard delete and supersession', () => {
     expect((await vault.search(actor, { query: 'Primary store' })).map(hit => hit.id)).toEqual([old.id])
   })
 
+  it('links the oldest and the newest note when the middle note of a supersession chain is deleted, so only the newest stays current', async () => {
+    const vault = openVault()
+    const first = await created(vault, note('Store v1', 'D1.', { topic_key: 'kioku/store' }))
+    const middle = await created(vault, note('Store v2', 'KV.', { topic_key: 'kioku/store', supersede_topic: true }))
+    const last = await created(vault, note('Store v3', 'One DO per vault.', { topic_key: 'kioku/store', supersede_topic: true }))
+
+    await vault.forget(actor, { ids: [middle.id], mode: 'delete', reason: 'wrong step' })
+
+    const { notes } = await vault.read(actor, { refs: [first.id, last.id] })
+    expect(notes[0]).toMatchObject({ status: 'superseded', superseded_by: last.id })
+    expect(notes[1]).toMatchObject({ status: 'active', supersedes: first.id })
+    expect((await vault.search(actor, { query: 'Store' })).map(hit => hit.id)).toEqual([last.id])
+  })
+
   it('keeps an archived superseded note archived but lets it be un-archived after the newer note is deleted', async () => {
     const vault = openVault()
     const old = await created(vault, note('Primary store is D1', 'D1 holds the notes.', { topic_key: 'kioku/store' }))

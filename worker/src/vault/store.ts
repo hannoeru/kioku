@@ -409,11 +409,14 @@ export class VaultStore {
     this.audit(actor, 'delete', note.id, `delete v${note.version}: hard delete, tombstone written`, now)
     const undo = (other: Note, change: NoteChange) =>
       this.update(other, change, actor, 'supersede_undone', `note ${note.id} was deleted; changed ${changeSummary(change)}`)
+    const successor = note.superseded_by
     const undone = [
-      ...this.db.select().from(notes).where(eq(notes.supersededBy, note.id)).all().map(toNote).map(older => undo(older, older.status === 'superseded'
-        ? { superseded_by: null, status: 'active' }
-        : { superseded_by: null })),
-      ...this.db.select().from(notes).where(eq(notes.supersedes, note.id)).all().map(toNote).map(newer => undo(newer, { supersedes: null })),
+      ...this.db.select().from(notes).where(eq(notes.supersededBy, note.id)).all().map(toNote).map(older => undo(older, successor
+        ? { superseded_by: successor }
+        : older.status === 'superseded'
+          ? { superseded_by: null, status: 'active' }
+          : { superseded_by: null })),
+      ...this.db.select().from(notes).where(eq(notes.supersedes, note.id)).all().map(toNote).map(newer => undo(newer, { supersedes: note.supersedes })),
     ]
     return {
       job: {
