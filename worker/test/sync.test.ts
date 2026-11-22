@@ -155,8 +155,14 @@ describe('inbound sync', () => {
         blob_sha: await gitBlobSha(encoder.encode(edited)),
       },
     ])
-    expect(await synced.sync.status()).toEqual({ synced_commit: after, issues: [] })
+    expect(await synced.sync.status()).toMatchObject({
+      synced_commit: after,
+      last_error: null,
+      pending_outbound: 0,
+      issues: [],
+    })
     expect((await repoFiles(synced))[path]).toBe(edited)
+    expect(await fakeGitHub().head(repoOwner, synced.repo)).toBe(after)
   })
 
   it('changes nothing when Kioku\'s own seed commit comes back (echo by blob SHA) or only ignored files change', async () => {
@@ -168,7 +174,7 @@ describe('inbound sync', () => {
     const after = await push(synced, { '.obsidian/workspace.json': '{}', 'attachments/a.png': 'png', 'README.md': 'hi' })
     await deliver(synced, after)
     expect(await readNote(synced, id)).toMatchObject({ version: 1 })
-    expect(await synced.sync.status()).toEqual({ synced_commit: after, issues: [] })
+    expect(await synced.sync.status()).toMatchObject({ synced_commit: after, issues: [] })
   })
 
   it('creates a note for a new plain file and links later edits of it through the sync state, with a Japanese path with spaces', async () => {
@@ -230,37 +236,6 @@ describe('inbound sync', () => {
     expect((await synced.sync.status()).synced_commit).toBe(two)
   })
 
-  it('records a conflict and keeps the Kioku version when an agent changed the note after the last sync', async () => {
-    const synced = await syncedVault()
-    const { id } = await created(synced.notes, note('Shared', 'v1'))
-    await seeded(synced)
-    await synced.notes.edit(agent, {
-      id,
-      if_version: 1,
-      ops: [
-        { op: 'append', text: 'agent line' },
-      ],
-    })
-    const { path, text } = await fileOf(synced, id)
-    const after = await push(synced, {
-      [path]: text.replace('v1', 'obsidian line'),
-    })
-    await deliver(synced, after)
-
-    expect((await readNote(synced, id))!.body).toContain('agent line')
-    expect((await readNote(synced, id))!.version).toBe(2)
-    expect((await synced.sync.status()).issues).toEqual([
-      {
-        path,
-        reason: 'conflict',
-        message: expect.stringContaining('now version 2'),
-        commit: after,
-        at: expect.any(String),
-      },
-    ])
-    expect((await synced.sync.files())[0]).toMatchObject({ version: 1 })
-  })
-
   it('skips a file with a secret, does not write over the note, and applies the next clean push of the file', async () => {
     const synced = await syncedVault()
     const { id } = await created(synced.notes, note('Keys', 'No keys here.'))
@@ -289,23 +264,6 @@ describe('inbound sync', () => {
     expect((await synced.sync.status()).issues.map(issue => issue.path)).toEqual(['inbox/leak.md'])
   })
 
-  it('records renames and removals as issues and leaves the note as it is, in slice 1', async () => {
-    const synced = await syncedVault()
-    const moved = await created(synced.notes, note('Moved', 'Body.'))
-    const removed = await created(synced.notes, note('Removed', 'Body.'))
-    await seeded(synced)
-    const from = await fileOf(synced, moved.id)
-    const gone = await fileOf(synced, removed.id)
-    await deliver(synced, await push(synced, { [from.path]: null, 'archive/Moved.md': from.text, [gone.path]: null }))
-
-    expect(await readNote(synced, moved.id)).toMatchObject({ version: 1, path: 'fact/moved', status: 'active' })
-    expect(await readNote(synced, removed.id)).toMatchObject({ version: 1, status: 'active' })
-    expect((await synced.sync.status()).issues.map(issue => [issue.path, issue.reason])).toEqual(expect.arrayContaining([
-      ['archive/Moved.md', 'unsupported'],
-      [gone.path, 'unsupported'],
-    ]))
-  })
-
   it('reads at most 20 blobs in one alarm and finishes a large push in the next alarm', async () => {
     const synced = await syncedVault()
     await seeded(synced)
@@ -317,7 +275,10 @@ describe('inbound sync', () => {
     expect((await synced.sync.status()).synced_commit).not.toBe(after)
     expect(await runDurableObjectAlarm(synced.sync)).toBe(true)
     expect(await synced.sync.files()).toHaveLength(25)
-    expect((await synced.sync.status()).synced_commit).toBe(after)
+    const head = await fakeGitHub().head(repoOwner, synced.repo)
+    expect((await synced.sync.status()).synced_commit).toBe(head)
+    expect(head).not.toBe(after)
+    expect(Object.values(await repoFiles(synced)).filter(text => text.startsWith('---\nid: '))).toHaveLength(25)
     expect(await runDurableObjectAlarm(synced.sync)).toBe(false)
   })
 
@@ -325,7 +286,13 @@ describe('inbound sync', () => {
     const synced = await syncedVault()
     await deliver(synced, await push(synced, { 'inbox/early.md': 'Early.' }))
     expect(await readNote(synced, 'inbox/early')).toBeUndefined()
-    expect(await synced.sync.status()).toEqual({ synced_commit: null, issues: [] })
+    expect(await synced.sync.status()).toEqual({
+      synced_commit: null,
+      last_run_at: expect.any(String),
+      last_error: null,
+      pending_outbound: 0,
+      issues: [],
+    })
   })
 })
 
@@ -473,6 +440,9 @@ describe('sync admin routes', () => {
       enabled: true,
       remote: { owner: repoOwner, repo: synced.repo, branch: 'main' },
       synced_commit: await fakeGitHub().head(repoOwner, synced.repo),
+      last_run_at: expect.any(String),
+      last_error: null,
+      pending_outbound: 0,
       issues: [
         {
           path: 'bad:name.md',
@@ -490,6 +460,9 @@ describe('sync admin routes', () => {
       enabled: false,
       remote: null,
       synced_commit: null,
+      last_run_at: null,
+      last_error: null,
+      pending_outbound: 0,
       issues: [],
     })
   })

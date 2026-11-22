@@ -32,6 +32,15 @@ interface V1 {
 type V1Context = Context<V1>
 
 const safeMethods = new Set(['GET', 'HEAD'])
+const syncOff: SyncStatusResponse = {
+  enabled: false,
+  remote: null,
+  synced_commit: null,
+  last_run_at: null,
+  last_error: null,
+  pending_outbound: 0,
+  issues: [],
+}
 const versionParam = z.coerce.number().pipe(ifVersionSchema)
 
 function invalid(error: z.ZodError): ApiFailure {
@@ -233,17 +242,25 @@ export function apiV1Routes(publicOrigin: string) {
 
   app.get('/vaults/:vault/sync', async (c) => {
     const remote = syncRemote(c.env, vaultName(c))
-    if (!remote) {
-      return c.json({
-        enabled: false,
-        remote: null,
-        synced_commit: null,
-        issues: [],
-      } satisfies SyncStatusResponse)
-    }
+    if (!remote)
+      return c.json(syncOff)
     const { vault: _vault, ...where } = remote
     const status = await gitSyncStub(c.env, remote.vault).status()
     return c.json({ enabled: true, remote: where, ...status } satisfies SyncStatusResponse)
+  })
+
+  app.post('/vaults/:vault/sync/run', async (c) => {
+    const remote = syncRemote(c.env, vaultName(c))
+    if (!remote)
+      throw new ApiFailure('conflict', `Git sync is off for vault ${vaultName(c)}. See docs/sync.md to turn it on.`)
+    const { vault: _vault, ...where } = remote
+    const status = await gitSyncStub(c.env, remote.vault).run()
+    return c.json({ enabled: true, remote: where, ...status } satisfies SyncStatusResponse, 202)
+  })
+
+  app.delete('/vaults/:vault/sync/issues', async (c) => {
+    await gitSyncStub(c.env, vaultName(c)).clearIssues()
+    return c.body(null, 204)
   })
 
   app.get('/tokens', async (c) => {

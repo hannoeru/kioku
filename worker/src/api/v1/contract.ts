@@ -206,11 +206,20 @@ export interface DriftReport {
   repaired: number
 }
 
-// GET /vaults/:vault/sync (Git sync state; remote and synced_commit are null while sync is off)
+// GET /vaults/:vault/sync (Git sync state). While sync is off: enabled false, remote, synced_commit, last_run_at and
+// last_error null, pending_outbound 0, issues [].
+// POST /vaults/:vault/sync/run -> 202 SyncStatusResponse: start a catch-up run now (inbound from the branch head, then outbound).
+// DELETE /vaults/:vault/sync/issues -> 204: clear the recorded issues.
 export interface SyncStatusResponse {
   enabled: boolean
   remote: Omit<SyncRemote, 'vault'> | null
   synced_commit: string | null
+  // the last completed inbound or outbound run
+  last_run_at: string | null
+  // the error of the last failed run; the next run that succeeds clears it
+  last_error: string | null
+  // notes changed in Kioku that wait for the next outbound commit
+  pending_outbound: number
   issues: SyncIssue[]
 }
 

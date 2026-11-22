@@ -4,12 +4,13 @@ Git sync connects one vault to one private GitHub repository. You open the repos
 
 Sync uses the same GitHub App as sign-in. `kioku init` makes the App with the repository permission `contents: write`, the `push` event and an active webhook at `<origin>/api/sync/github`. You install the App only on the vault repositories, so the write access reaches only those repositories. Sign-in does not use the permission: the Worker drops your GitHub user token right after `GET /user`.
 
-## What sync does in this release
+## What sync does
 
-- **Obsidian to Kioku.** Kioku applies each added or changed `.md` file in a push.
+- **Obsidian to Kioku.** Kioku applies each added, changed, renamed or deleted `.md` file in a push. A push gets to an agent a few seconds after it reaches GitHub.
+- **Kioku to Obsidian.** After a note changes in Kioku, Kioku waits about 2 seconds and then writes all the notes that changed in that time in one commit, as the App's bot. An active note goes to `<path>.md`. A renamed note goes to its new path, and Kioku deletes the old file. Kioku deletes the file of a superseded, archived or deleted note. Obsidian gets the commit at its next pull.
+- **No loop.** Kioku does not write your edit back to Git after it applies it, so your next pull has nothing to merge. Kioku also knows its own commits and does not apply them again. The `version` and `updated_at` in the file can thus be older than the note in Kioku. That is correct: Kioku keeps the version check in its sync state, not in the file.
 - **One seed commit.** `kioku sync init` writes all active notes of the vault to the repository in one commit. Superseded and archived notes are not in the repository. The export zip and the nightly snapshot keep them.
-- **Kioku to Obsidian: not yet.** A note that an agent writes or edits after the seed does not go to the repository. If you then edit the same note in Obsidian, Kioku does not apply your file. It keeps the note as it is and records a sync issue of type `conflict`.
-- **Renames and deletes: not yet.** Kioku does not archive a note when you delete its file, and it does not handle a renamed file yet. Rename and forget notes in Kioku, not in Obsidian.
+- **Catch-up.** Each night, Kioku compares the last synced commit with the branch head. If they are different (for example, a webhook delivery was lost), Kioku imports the push and then writes the notes that wait. The dashboard can start the same run at once (`POST /api/v1/vaults/<vault>/sync/run`).
 
 ## Set up
 
@@ -87,10 +88,15 @@ Do these steps on each device.
 
 Kioku skips a file and records a sync issue when the file does not parse (`invalid`), is larger than 64 KB (`too_large`), is refused by the write rules, for example because it contains a secret (`rejected`), or has the content of a note that you deleted for good (`tombstoned`). Kioku does not write over a skipped file. The next push of a valid version of the file is applied.
 
-## Deletes and conflicts
+## Renames, deletes and conflicts
 
-- **Delete or rename a file.** In this release, a deleted file does not archive its note, and a renamed file is not handled. To move, archive or delete a note, use the dashboard or an agent.
-- **Conflict.** When a note changed in Kioku after the seed and you also edit it in Obsidian, Kioku keeps its own version and records a `conflict` sync issue. Your file stays in the repository as you wrote it. To apply your edit, copy it into the note in the dashboard.
+- **Rename or move a file.** Kioku changes the note path to the new file location. If you also changed the content, Kioku applies it in the same step.
+- **Delete a file.** Kioku archives the note as `Git sync`, with the commit in the reason. The archived note stays readable in Kioku and in the export, with all its versions. Kioku has no operation that makes an archived note active again, so to get the file back, revert the delete in Git or write the note again. Kioku does not delete a note for good because of a Git change.
+- **New file.** A new file without an `id` becomes a new note. Kioku then writes the file back once with the full frontmatter, so the `id` is in Git. Pull before you edit that file again.
+- **Conflict.** A conflict occurs when a note changed in Kioku and you also edited its file before your Obsidian pulled the change. Kioku keeps its own version of the note. In one commit, it saves your file as `<path>.conflict-<UTC yyyymmddThhmm>.md` and writes the current note to `<path>.md`. It records a `conflict` sync issue. Copy your change from the conflict copy into the note, then delete the conflict copy. Kioku ignores conflict copies.
+- **Push during a Kioku commit.** If you push while Kioku makes a commit, GitHub refuses Kioku's commit. Kioku then imports your push first and makes its commit again on top of it. Nothing is lost: a change on both sides becomes a conflict copy.
+
+The dashboard shows the sync status of each vault: the last synced commit, the time of the last run, the error of the last failed run, the number of notes that wait for a commit, and the issues. `DELETE /api/v1/vaults/<vault>/sync/issues` clears the issues.
 
 ## Git history keeps everything
 
