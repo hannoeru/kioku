@@ -3,6 +3,7 @@ import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import worker from '../src/index'
+import { vaultRegistry } from '../src/vault/registry'
 import { Browser, s256 } from './fixtures/http'
 
 const origin = env.PUBLIC_ORIGIN
@@ -126,13 +127,21 @@ function consentHandle(page: string): string {
   return handle
 }
 
-async function submitConsent(browser: Browser, page: string, decision: 'approve' | 'deny', scopes = ['memory:read', 'memory:write']): Promise<Response> {
+function tickedVaults(page: string): string[] {
+  return [
+    ...page.matchAll(/name="vault" value="([^"]+)" checked/g),
+  ].map(match => match[1]!)
+}
+
+async function submitConsent(browser: Browser, page: string, decision: 'approve' | 'deny', scopes = ['memory:read', 'memory:write'], vaults = tickedVaults(page)): Promise<Response> {
   const form = new URLSearchParams({
     handle: consentHandle(page),
     decision,
   })
   for (const scope of scopes)
     form.append('scope', scope)
+  for (const vault of vaults)
+    form.append('vault', vault)
   return browser.fetch(`${origin}/authorize`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -664,6 +673,79 @@ describe('consent', () => {
     await fullSignIn(browser, client)
     const { items } = await oauthHelpers().listUserGrants(encodeURIComponent(`github:${owner.id}`))
     expect(items.find(grant => grant.clientId === client)?.metadata).toEqual({ clientName: 'Named client' })
+  })
+
+  it('offers every registered vault with the default ticked, and grants exactly the ticked vaults with the first as the default', async () => {
+    await vaultRegistry(env).create('work')
+    const browser = new Browser(call)
+    const { response: consent, authorization } = await startAuthorization(browser, await registerClient())
+    const page = await consent.text()
+    expect(page).toContain('name="vault" value="personal" checked> personal (default)')
+    expect(page).toContain('name="vault" value="work"> work')
+
+    const githubRedirect = await submitConsent(browser, page, 'approve', ['memory:read'], ['work', 'personal'])
+    const callback = await signInAtGithub(browser, githubRedirect)
+    const code = clientRedirect(callback, authorization).get('code') ?? ''
+    const tokens = await (await exchangeCode(authorization, code)).json<{ access_token: string }>()
+
+    const summary = await oauthHelpers().unwrapToken<{ vaults: string[] }>(tokens.access_token)
+    expect(summary?.grant.props.vaults).toEqual(['personal', 'work'])
+    const whoami = await rpcResult(await mcpCall(tokens.access_token, 'tools/call', { name: 'whoami', arguments: {} }))
+    expect(whoami.result.structuredContent.vaults).toEqual(['personal', 'work'])
+  })
+
+  it('gives a client that the owner allowed only work no access to personal', async () => {
+    await vaultRegistry(env).create('work')
+    const browser = new Browser(call)
+    const { response: consent, authorization } = await startAuthorization(browser, await registerClient())
+    const githubRedirect = await submitConsent(browser, await consent.text(), 'approve', ['memory:read'], ['work'])
+    const code = clientRedirect(await signInAtGithub(browser, githubRedirect), authorization).get('code') ?? ''
+    const { access_token } = await (await exchangeCode(authorization, code)).json<{ access_token: string }>()
+
+    const personal = await rpcResult(await mcpCall(access_token, 'tools/call', {
+      name: 'memory_list',
+      arguments: { vault: 'personal' },
+    }))
+    expect(personal.result.isError).toBe(true)
+    expect(personal.result.content[0].text).toContain('vault "personal" is not available')
+    const work = await rpcResult(await mcpCall(access_token, 'tools/call', { name: 'memory_list', arguments: {} }))
+    expect(work.result.structuredContent.vault).toBe('work')
+  })
+
+  it('refuses an approval with no vault ticked and keeps the consent page usable', async () => {
+    const browser = new Browser(call)
+    const { response: consent, authorization } = await startAuthorization(browser, await registerClient())
+    const page = await consent.text()
+    const refused = await submitConsent(browser, page, 'approve', ['memory:read'], [])
+    expect(refused.status).toBe(400)
+    expect(await refused.text()).toContain('Tick at least one vault')
+
+    const githubRedirect = await submitConsent(browser, page, 'approve')
+    expect(clientRedirect(await signInAtGithub(browser, githubRedirect), authorization).get('code')).toBeTruthy()
+  })
+
+  it('remembers an approval of the default vault alone, not of two vaults, and asks again after the default changes', async () => {
+    await vaultRegistry(env).create('work')
+    const browser = new Browser(call)
+    await fullSignIn(browser, await registerClient())
+    const callbackUri = 'https://chatgpt.com/connector/oauth/callback'
+    const client = await registerClient(callbackUri, 'Vault client')
+
+    const both = await startAuthorization(browser, client, callbackUri)
+    clientRedirect(await submitConsent(browser, await both.response.text(), 'approve', undefined, ['personal', 'work']), both.authorization)
+    const afterBoth = await startAuthorization(browser, client, callbackUri)
+    expect(afterBoth.response.status, 'two vaults are not remembered').toBe(200)
+
+    clientRedirect(await submitConsent(browser, await afterBoth.response.text(), 'approve', undefined, ['personal']), afterBoth.authorization)
+    const remembered = await startAuthorization(browser, client, callbackUri)
+    const code = clientRedirect(remembered.response, remembered.authorization).get('code') ?? ''
+    const { access_token } = await (await exchangeCode(remembered.authorization, code)).json<{ access_token: string }>()
+    expect((await oauthHelpers().unwrapToken<{ vaults: string[] }>(access_token))?.grant.props.vaults).toEqual(['personal'])
+
+    await vaultRegistry(env).setDefault('work')
+    const moved = await startAuthorization(browser, client, callbackUri)
+    expect(moved.response.status, 'a new default vault shows consent again').toBe(200)
+    expect(await moved.response.text()).toContain('name="vault" value="work" checked> work (default)')
   })
 
   it('ignores a session cookie signed with another secret', async () => {

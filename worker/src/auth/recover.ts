@@ -5,10 +5,10 @@ import { Hono } from 'hono'
 import { html } from 'hono/html'
 import { z } from 'zod'
 import { signInCap } from '../limits/daily'
+import { registeredVaults } from '../vault/registry'
 import { vaultStub } from '../vault/stub'
 import { parseSignInConfig } from './config'
 import { sameSecret } from './crypto'
-import { defaultVaults } from './props'
 import { sessionCookie } from './session'
 
 const recoverPath = '/recover'
@@ -60,7 +60,8 @@ export function recoverRoutes(publicOrigin: string) {
     if (githubId === undefined)
       throw new Error('ALLOWED_GITHUB_IDS is empty, so break-glass sign-in has no account to sign in')
     const actor: Actor = { clientId: 'break-glass', clientName: 'Break-glass sign-in', githubId }
-    await vaultStub(c.env, defaultVaults[0]!).breakGlassSignIn(actor)
+    const [defaultVault] = await registeredVaults(c.env)
+    await vaultStub(c.env, defaultVault!.name).breakGlassSignIn(actor)
     c.header('Set-Cookie', await sessionCookie(config, { githubId, login: breakGlassLogin }), { append: true })
     logAttempt('success', ip)
     return c.redirect('/', 303)

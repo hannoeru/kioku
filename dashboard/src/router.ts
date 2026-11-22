@@ -67,7 +67,12 @@ export function createDashboardRouter(api: Api, queryClient: QueryClient, histor
         children: [
           {
             path: '',
-            redirect: { name: 'tokens' },
+            redirect: { name: 'vaults' },
+          },
+          {
+            path: 'vaults',
+            name: 'vaults',
+            component: () => import('./pages/settings/vaults.vue'),
           },
           {
             path: 'tokens',

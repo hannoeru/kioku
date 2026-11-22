@@ -1,8 +1,9 @@
 import { createScheduledController } from 'cloudflare:test'
-import { exports } from 'cloudflare:workers'
+import { env, exports } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import migrations from '../drizzle/migrations.js'
 import worker from '../src/index'
+import { vaultRegistry } from '../src/vault/registry'
 import { testEnv } from './fixtures/mcp'
 
 async function health() {
@@ -12,15 +13,22 @@ async function health() {
 }
 
 describe('health', () => {
-  it('reports both FTS tables, the trigram tokenizer, the applied migrations and no snapshot yet for the default vault', async () => {
+  it('reports both FTS tables, the trigram tokenizer, the applied migrations and no snapshot yet for every registered vault', async () => {
+    await vaultRegistry(env).create('work')
+    const vault = (name: string, isDefault: boolean) => ({
+      name,
+      default: isDefault,
+      fts: true,
+      trigram: true,
+      migrations: migrations.journal.entries.length,
+      last_snapshot_at: null,
+    })
     expect(await health()).toEqual({
       ok: true,
-      vault: {
-        fts: true,
-        trigram: true,
-        migrations: migrations.journal.entries.length,
-        last_snapshot_at: null,
-      },
+      vaults: [
+        vault('personal', true),
+        vault('work', false),
+      ],
     })
   })
 
@@ -30,8 +38,8 @@ describe('health', () => {
       scheduledTime: new Date(),
     }), testEnv)
 
-    const { vault } = await health() as { vault: { last_snapshot_at: string } }
+    const { vaults: [vault] } = await health() as { vaults: { last_snapshot_at: string }[] }
 
-    expect(Date.parse(vault.last_snapshot_at)).toBeGreaterThanOrEqual(before)
+    expect(Date.parse(vault!.last_snapshot_at)).toBeGreaterThanOrEqual(before)
   })
 })

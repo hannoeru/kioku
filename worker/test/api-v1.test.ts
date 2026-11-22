@@ -165,12 +165,12 @@ describe('session auth', () => {
     }
   })
 
-  it('refuses a vault that the owner does not have on every vault route', async () => {
+  it('answers not_found for a vault that is not in the registry on every vault route', async () => {
     const session = await dashboard()
     for (const path of readRoutes.filter(path => path.startsWith('/vaults/')))
-      await apiError(await api(session, path.replace(`/${vault}/`, '/work/')), 403, 'forbidden')
+      await apiError(await api(session, path.replace(`/${vault}/`, '/work/')), 404, 'not_found')
     for (const [method, path, body] of writeRoutes.filter(([, path]) => path.startsWith('/vaults/')))
-      await apiError(await api(session, path.replace(`/${vault}/`, '/work/'), { method, body }), 403, 'forbidden')
+      await apiError(await api(session, path.replace(`/${vault}/`, '/work/'), { method, body }), 404, 'not_found')
   })
 
   it('answers 404 ApiError for an unknown API route', async () => {
@@ -613,7 +613,7 @@ describe('tokens', () => {
     await apiError(await api(session, `/tokens/${created.record.id}`, { method: 'DELETE' }), 404, 'not_found')
   })
 
-  it('refuses vaults the owner does not have and rejects invalid scopes and expiry', async () => {
+  it('rejects vaults that are not in the registry, invalid scopes and an invalid expiry', async () => {
     const session = await dashboard()
     await apiError(await api(session, '/tokens', {
       method: 'POST',
@@ -622,7 +622,7 @@ describe('tokens', () => {
         scopes: ['memory:read'],
         vaults: ['work'],
       },
-    }), 403, 'forbidden')
+    }), 400, 'invalid_request')
     await apiError(await api(session, '/tokens', {
       method: 'POST',
       body: {

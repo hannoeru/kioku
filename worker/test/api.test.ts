@@ -64,7 +64,7 @@ describe('context endpoint for hooks and scripts', () => {
     const body = await response.json<any>()
 
     expect(response.status).toBe(200)
-    expect(body.vault).toBe(vault)
+    expect(body.vaults).toEqual([vault])
     expect(body.pinned.map((item: any) => item.title)).toEqual(['Owner profile'])
     expect(body.related.map((item: any) => item.title)).toEqual(['Kioku primary store'])
     expect(body.related[0].content.notice).toBe(RETRIEVED_NOTICE)
@@ -120,7 +120,7 @@ describe('context endpoint for hooks and scripts', () => {
     const response = await getContext(token, { vault: second, format: 'json' })
 
     expect(response.status).toBe(200)
-    expect((await response.json<any>()).vault).toBe(second)
+    expect((await response.json<any>()).vaults).toEqual([second])
   })
 
   it('answers 403 for a vault that the token does not have', async () => {

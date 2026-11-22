@@ -187,6 +187,25 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
           "minLength": 1,
           "type": "string",
         },
+        "vaults": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 32,
+                "minLength": 1,
+                "type": "string",
+              },
+              "maxItems": 20,
+              "minItems": 1,
+              "type": "array",
+            },
+            {
+              "const": "*",
+              "type": "string",
+            },
+          ],
+          "description": "Several vault names, or "*" for every vault of this connection (whoami lists them). Use it instead of vault.",
+        },
       },
       "required": [
         "query",
@@ -259,8 +278,12 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
               "url": {
                 "type": "string",
               },
+              "vault": {
+                "type": "string",
+              },
             },
             "required": [
+              "vault",
               "id",
               "url",
               "title",
@@ -275,12 +298,15 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
           },
           "type": "array",
         },
-        "vault": {
-          "type": "string",
+        "vaults": {
+          "items": {
+            "type": "string",
+          },
+          "type": "array",
         },
       },
       "required": [
-        "vault",
+        "vaults",
         "mode_used",
         "results",
       ],
@@ -647,6 +673,25 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
           "minLength": 1,
           "type": "string",
         },
+        "vaults": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 32,
+                "minLength": 1,
+                "type": "string",
+              },
+              "maxItems": 20,
+              "minItems": 1,
+              "type": "array",
+            },
+            {
+              "const": "*",
+              "type": "string",
+            },
+          ],
+          "description": "Several vault names, or "*" for every vault of this connection. Each vault gets an equal part of budget_tokens.",
+        },
       },
       "type": "object",
     },
@@ -747,8 +792,12 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
               "url": {
                 "type": "string",
               },
+              "vault": {
+                "type": "string",
+              },
             },
             "required": [
+              "vault",
               "id",
               "url",
               "title",
@@ -841,8 +890,12 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
               "url": {
                 "type": "string",
               },
+              "vault": {
+                "type": "string",
+              },
             },
             "required": [
+              "vault",
               "id",
               "url",
               "title",
@@ -935,8 +988,12 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
               "url": {
                 "type": "string",
               },
+              "vault": {
+                "type": "string",
+              },
             },
             "required": [
+              "vault",
               "id",
               "url",
               "title",
@@ -955,12 +1012,15 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
           "minimum": -9007199254740991,
           "type": "integer",
         },
-        "vault": {
-          "type": "string",
+        "vaults": {
+          "items": {
+            "type": "string",
+          },
+          "type": "array",
         },
       },
       "required": [
-        "vault",
+        "vaults",
         "pinned",
         "recent",
         "related",

@@ -3,27 +3,28 @@ import type { GithubIdentity } from '../../auth/github'
 import type { AuthBindings } from '../../auth/routes'
 import type { TokenRecord } from '../../tokens/store'
 import type { Actor } from '../../vault/model'
-import type { ApiError, AuditResponse, ClientsResponse, CreateNoteResponse, CreateTokenResponse, EditNoteResponse, ForgetNoteResponse, ListNotesResponse, NoteResponse, NoteVersionResponse, RestoreNoteResponse, SearchNotesResponse, SessionResponse, TokensResponse, TokenSummary, VersionsResponse } from './contract'
+import type { VaultInfo } from '../../vault/registry'
+import type { ApiError, AuditResponse, ClientsResponse, CreateNoteResponse, CreateTokenResponse, CreateVaultResponse, EditNoteResponse, ForgetNoteResponse, ListNotesResponse, NoteResponse, NoteVersionResponse, RestoreNoteResponse, SearchNotesResponse, SessionResponse, TokensResponse, TokenSummary, VaultsResponse, VersionsResponse } from './contract'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { parseSignInConfig } from '../../auth/config'
 import { sameSecret } from '../../auth/crypto'
-import { defaultVaults } from '../../auth/props'
 import { readSession, sessionCsrfToken } from '../../auth/session'
 import { hybridSearch, writeWithDedup } from '../../search/hybrid'
 import { createToken, listTokens, revokeToken } from '../../tokens/store'
 import { ifVersionSchema, noteIdSchema } from '../../vault/inputs'
+import { registeredVaults, vaultNames, vaultRegistry } from '../../vault/registry'
 import { vaultStub } from '../../vault/stub'
 import { exportResponse } from '../export'
 import { listClients, revokeClient } from './clients'
-import { auditQuery, createNoteBody, createTokenBody, CSRF_HEADER, editNoteBody, forgetNoteBody, listNotesQuery, restoreNoteBody, searchNotesQuery } from './contract'
+import { auditQuery, createNoteBody, createTokenBody, createVaultBody, CSRF_HEADER, editNoteBody, forgetNoteBody, listNotesQuery, restoreNoteBody, searchNotesQuery } from './contract'
 import { driftResponse } from './drift'
 import { ApiFailure, toApiFailure } from './errors'
 import { importVault } from './import'
 
 interface V1 {
   Bindings: AuthBindings
-  Variables: { session: GithubIdentity }
+  Variables: { session: GithubIdentity, vaults: VaultInfo[] }
 }
 
 type V1Context = Context<V1>
@@ -96,20 +97,44 @@ export function apiV1Routes(publicOrigin: string) {
         throw new ApiFailure('forbidden', `Send the ${CSRF_HEADER} header with the csrfToken of GET /api/v1/session.`)
     }
     c.set('session', session)
+    c.set('vaults', await registeredVaults(c.env))
     await next()
   })
 
   app.use('/vaults/:vault/*', async (c, next) => {
     const vault = vaultName(c)
-    if (!defaultVaults.includes(vault))
-      throw new ApiFailure('forbidden', `Vault ${JSON.stringify(vault)} is not available. Available vaults: ${defaultVaults.join(', ')}.`)
+    const names = vaultNames(c.get('vaults'))
+    if (!names.includes(vault))
+      throw new ApiFailure('not_found', `No vault is named ${JSON.stringify(vault)}. Vaults: ${names.join(', ')}.`)
     await next()
   })
 
   app.get('/session', async (c) => {
     const session = c.get('session')
     const csrfToken = await sessionCsrfToken(c, parseSignInConfig(c.env))
-    return c.json({ ...session, vaults: defaultVaults, csrfToken: csrfToken! } satisfies SessionResponse)
+    return c.json({
+      ...session,
+      vaults: vaultNames(c.get('vaults')),
+      csrfToken: csrfToken!,
+    } satisfies SessionResponse)
+  })
+
+  app.get('/vaults', c => c.json({
+    vaults: c.get('vaults'),
+  } satisfies VaultsResponse))
+
+  app.post('/vaults', async (c) => {
+    const { name } = await jsonBody(c, createVaultBody)
+    const vault = await vaultRegistry(c.env).create(name)
+    if (!vault)
+      throw new ApiFailure('conflict', `A vault named ${JSON.stringify(name)} exists.`)
+    return c.json({ vault } satisfies CreateVaultResponse, 201)
+  })
+
+  app.post('/vaults/:vault/default', async (c) => {
+    const registry = vaultRegistry(c.env)
+    await registry.setDefault(vaultName(c))
+    return c.json({ vaults: await registry.list() } satisfies VaultsResponse)
   })
 
   app.get('/vaults/:vault/notes', async (c) => {
@@ -213,15 +238,14 @@ export function apiV1Routes(publicOrigin: string) {
 
   app.post('/tokens', async (c) => {
     const { name, scopes, vaults, expires_in_days } = await jsonBody(c, createTokenBody)
-    const refused = vaults.filter(vault => !defaultVaults.includes(vault))
+    const names = vaultNames(c.get('vaults'))
+    const refused = vaults.filter(vault => !names.includes(vault))
     if (refused.length > 0)
-      throw new ApiFailure('forbidden', `Vaults ${refused.join(', ')} are not available. Available vaults: ${defaultVaults.join(', ')}.`)
+      throw new ApiFailure('invalid_request', `No vault is named ${refused.join(', ')}. Vaults: ${names.join(', ')}.`)
     const { token, record } = await createToken(c.env.OAUTH_KV, {
       name,
       scopes,
-      vaults: [
-        ...new Set(vaults),
-      ],
+      vaults: names.filter(vault => vaults.includes(vault)),
       expiresInDays: expires_in_days,
       owner: c.get('session'),
     })

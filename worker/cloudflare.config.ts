@@ -22,6 +22,7 @@ const kioku = defineWorker({
   exports: {
     VaultDurableObject: exports.durableObject({ storage: 'sqlite' }),
     DailyLimits: exports.durableObject({ storage: 'sqlite' }),
+    VaultRegistry: exports.durableObject({ storage: 'sqlite' }),
   },
   triggers: [
     triggers.queue({ name: 'kioku-index', maxBatchSize: 10, maxRetries: 5 }),
@@ -67,6 +68,7 @@ export default defineConfig(({ mode }) => {
         BREAK_GLASS_TOKEN: mode !== 'production' && bindings.secret(),
         VAULT: bindings.durableObject({ worker: kioku, exportName: 'VaultDurableObject' as const }),
         DAILY_LIMITS: bindings.durableObject({ worker: kioku, exportName: 'DailyLimits' as const }),
+        VAULT_REGISTRY: bindings.durableObject({ worker: kioku, exportName: 'VaultRegistry' as const }),
         BURST_LIMITER: bindings.rateLimit({
           namespace: '1001',
           simple: { limit: 10, period: 60 },

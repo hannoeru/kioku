@@ -42,7 +42,7 @@ Never drive a port or instance that `doctor` does not accept. Never drive the ow
 
 ## Drive
 
-- **Token:** `$V token $RUN [scopes]` writes a hashed PAT record into the run's local KV with `cf kv keys put --local --persist-to <state>` and prints the token. It reads the local `OAUTH_KV` namespace id from the run's Local Explorer API. The first token minted is the default for `mcp` and `rpc`. For a different token, set `KIOKU_VERIFY_TOKEN=<token>`. The default scopes are `memory:read,memory:write,memory:admin`.
+- **Token:** `$V token $RUN [scopes]` writes a hashed PAT record into the run's local KV with `cf kv keys put --local --persist-to <state>` and prints the token. It reads the local `OAUTH_KV` namespace id from the run's Local Explorer API. The first token minted is the default for `mcp` and `rpc`. For a different token, set `KIOKU_VERIFY_TOKEN=<token>`. The default scopes are `memory:read,memory:write,memory:admin`. The optional third argument lists the vaults of the token, comma-separated (default `personal`). The token store does not check them against the vault registry; create the vaults first with `$V api $RUN POST /vaults '{"name":"work"}'`.
 - **Tools:** `$V mcp $RUN <tool> '<json arguments>'` sends `tools/call`. Read the JSON-RPC `result.structuredContent`, and `result.isError` for refusals.
 - **Other MCP methods:** `$V rpc $RUN <method> '<json params>'` (for example `tools/list` or `resources/read`).
 - **Context endpoint:** `$V context $RUN '[query]'` sends `GET /api/context?<query>` with the run's PAT, or with `KIOKU_VERIFY_TOKEN`. The evidence file does not hold the token.

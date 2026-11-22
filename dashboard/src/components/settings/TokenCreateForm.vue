@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import type { CreateTokenBody } from '../../api/types'
+import type { CreateTokenBody, VaultInfo } from '../../api/types'
 import { reactive } from 'vue'
 import * as z from 'zod'
 import { expiryDays, memoryScopes } from '../../api/types'
 
-const props = defineProps<{ vaults: string[], busy: boolean }>()
+const props = defineProps<{ vaults: VaultInfo[], busy: boolean }>()
 const emit = defineEmits<{ create: [body: CreateTokenBody] }>()
 
 const schema = z.object({
@@ -18,7 +18,7 @@ type Draft = z.output<typeof schema>
 const draft = reactive<Draft>({
   name: '',
   scopes: ['memory:read', 'memory:write'],
-  vaults: [...props.vaults],
+  vaults: props.vaults.filter(vault => vault.default).map(vault => vault.name),
   expires: 90,
 })
 
@@ -27,7 +27,7 @@ const scopeItems = [
   { value: 'memory:write', label: 'memory:write', description: 'Write and edit notes' },
   { value: 'memory:admin', label: 'memory:admin', description: 'Archive and delete notes' },
 ] satisfies { value: (typeof memoryScopes)[number], label: string, description: string }[]
-const vaultItems = props.vaults.map(vault => ({ value: vault, label: vault }))
+const vaultItems = props.vaults.map(vault => ({ value: vault.name, label: vault.default ? `${vault.name} (default)` : vault.name }))
 const expiryItems = expiryDays.map(days => ({ value: days, label: `${days} days` }))
 
 function submit() {

@@ -9,7 +9,6 @@ import { reindexRoutes } from './api/reindex'
 import { API_BASE } from './api/v1/contract'
 import { apiV1Routes } from './api/v1/routes'
 import { parsePublicOrigin } from './auth/config'
-import { defaultVaults } from './auth/props'
 import { recoverRoutes } from './auth/recover'
 import { authRoutes } from './auth/routes'
 import { memoryScopes } from './auth/scopes'
@@ -17,18 +16,27 @@ import { burstLimit } from './limits/burst'
 import { registrationCap, signInCap } from './limits/daily'
 import { mcpApiHandler } from './mcp/handler'
 import { resolvePersonalAccessToken, withPersonalAccessTokenAuth } from './tokens/resolve'
+import { registeredVaults, vaultNames } from './vault/registry'
 import { vaultStub } from './vault/stub'
 
 export { DailyLimits } from './limits/daily'
 export { VaultDurableObject } from './vault'
+export { VaultRegistry } from './vault/registry'
 
 const publicOrigin = parsePublicOrigin(env.PUBLIC_ORIGIN)
 const resource = `${publicOrigin}/mcp`
 
 const app = new Hono<{ Bindings: AuthBindings }>()
 app.get('/api/health', async (c) => {
-  const vault = await vaultStub(c.env, defaultVaults[0]!).health()
-  return c.json({ ok: vault.fts && vault.trigram, vault })
+  const vaults = await Promise.all((await registeredVaults(c.env)).map(async ({ name, default: isDefault }) => ({
+    name,
+    default: isDefault,
+    ...await vaultStub(c.env, name).health(),
+  })))
+  return c.json({
+    ok: vaults.every(vault => vault.fts && vault.trigram),
+    vaults,
+  })
 })
 app.use('/authorize', signInCap)
 app.use('/login', signInCap)
@@ -72,6 +80,6 @@ export default {
   },
   async scheduled(controller, env) {
     const { runNightly } = await import('./ops/nightly')
-    await runNightly(env, defaultVaults, new Date(controller.scheduledTime))
+    await runNightly(env, vaultNames(await registeredVaults(env)), new Date(controller.scheduledTime))
   },
 } satisfies ExportedHandler<Env>

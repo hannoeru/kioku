@@ -7,6 +7,11 @@ export interface DashboardLinks {
 
 export const settingsLinks = [
   {
+    label: 'Vaults',
+    icon: 'i-lucide-database',
+    to: { name: 'vaults' },
+  },
+  {
     label: 'Tokens',
     icon: 'i-lucide-key-round',
     to: { name: 'tokens' },

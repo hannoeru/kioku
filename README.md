@@ -63,7 +63,7 @@ One Worker does all the work. `@cloudflare/workers-oauth-provider` wraps it. `/m
    pnpm dev
    ```
 
-5. Open http://localhost:8788/api/health. It must show `"trigram": true`.
+5. Open http://localhost:8788/api/health. Each vault must show `"trigram": true`.
 
 6. Connect a client to `http://localhost:8788/mcp`, for example:
 
@@ -129,7 +129,7 @@ Use these steps if you cannot use `kioku init`, or to see what it does. Kioku us
 
    Later deploys keep the secrets. To change one secret, run `pnpm exec cf workers secrets update <NAME> --worker kioku --type secret_text --text '<value>'`.
 
-6. **Check the deploy.** `<origin>/api/health` must return `"ok": true` with `"trigram": true`, which proves that the production SQLite has the trigram tokenizer. `POST <origin>/mcp` without a token must return `401`.
+6. **Check the deploy.** `<origin>/api/health` must return `"ok": true` with `"trigram": true` for each vault, which proves that the production SQLite has the trigram tokenizer. `POST <origin>/mcp` without a token must return `401`.
 
 If you add a custom domain, use only the host in `KIOKU_PUBLIC_ORIGIN`. Any other host, including the `workers.dev` URL, gets a different OAuth issuer, and `/mcp` refuses it.
 
@@ -167,7 +167,7 @@ Use the dashboard to review and correct memory:
 - **Archive or delete** a note from its panel. After a delete, the dashboard shows until when backup copies remain.
 - **Search** with ⌘K (Ctrl+K on Windows and Linux) from any page, or open the search page (`/vaults/<vault>/search`) for the search mode and filters. The search page shows which mode answered.
 - **Activity** (`/vaults/<vault>/activity`) is the audit log. **Health** (`/vaults/<vault>/health`) is the drift report of the nightly reconcile job.
-- **Settings** has three pages: Tokens (`/settings/tokens`) creates and revokes personal access tokens and shows a new token only once, Connected clients (`/settings/clients`) revokes an app such as Claude or ChatGPT, and Export (`/settings/export`) downloads a vault as a zip.
+- **Settings** has four pages: Vaults (`/settings/vaults`) lists the vaults, creates one and sets the default (a vault cannot be deleted yet), Tokens (`/settings/tokens`) creates and revokes personal access tokens and shows a new token only once, Connected clients (`/settings/clients`) revokes an app such as Claude or ChatGPT, and Export (`/settings/export`) downloads a vault as a zip.
 
 The dashboard treats note text as untrusted. It builds the page from the Markdown syntax tree and never from an HTML string. It shows raw HTML as text, opens only web and mail links, and never loads images from notes. `dashboard/public/_headers` sets a Content-Security-Policy that allows scripts, styles, images, fonts and requests only from your origin. The dashboard bundles its icons and uses system fonts, so it loads nothing from another host.
 
