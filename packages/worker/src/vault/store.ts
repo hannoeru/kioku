@@ -237,7 +237,7 @@ export class VaultStore {
     throw new Error(`no free path for ${wanted}`)
   }
 
-  private record(note: Note, actor: Actor, op: string, summary: string): void {
+  private insertVersion(note: Note, actor: Actor): void {
     this.db.insert(noteVersions).values({
       noteId: note.id,
       version: note.version,
@@ -246,6 +246,10 @@ export class VaultStore {
       actor: JSON.stringify(actor),
       createdAt: note.updated_at,
     }).run()
+  }
+
+  private record(note: Note, actor: Actor, op: string, summary: string): void {
+    this.insertVersion(note, actor)
     this.audit(actor, op, note.id, summary, note.updated_at)
   }
 
@@ -269,7 +273,7 @@ export class VaultStore {
     }).run()
   }
 
-  private job(note: Note, op: IndexJob['op'], previousPath?: string): IndexJob {
+  job(note: Note, op: IndexJob['op'], previousPath?: string): IndexJob {
     return {
       vault: this.vault,
       noteId: note.id,
@@ -338,14 +342,7 @@ export class VaultStore {
       updatedAt: note.updated_at,
     }).returning().get()
     const imported = toNote(row)
-    this.db.insert(noteVersions).values({
-      noteId: imported.id,
-      version: imported.version,
-      body: imported.body,
-      frontmatterJson: snapshot(imported),
-      actor: JSON.stringify(actor),
-      createdAt: imported.updated_at,
-    }).run()
+    this.insertVersion(imported, actor)
     this.audit(actor, 'import', imported.id, `import v${imported.version}`, new Date().toISOString())
     return {
       note: imported,

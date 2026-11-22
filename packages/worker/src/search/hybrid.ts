@@ -1,5 +1,5 @@
 import type { WriteResult } from '../vault'
-import type { SearchInput, WriteInput } from '../vault/inputs'
+import type { SearchInput, searchModes, searchModesUsed, WriteInput } from '../vault/inputs'
 import type { Actor } from '../vault/model'
 import type { SearchResult } from '../vault/recall'
 import type { VectorHit } from './search'
@@ -7,8 +7,8 @@ import { env } from 'cloudflare:workers'
 import { vaultStub } from '../vault/stub'
 import { DEDUP_TOP_K, dedupText, nearestNotes, SEARCH_TOP_K, vectorFilter } from './semantic'
 
-export type SearchMode = 'auto' | 'keyword' | 'semantic'
-export type SearchModeUsed = 'keyword' | 'semantic' | 'hybrid'
+export type SearchMode = typeof searchModes[number]
+export type SearchModeUsed = typeof searchModesUsed[number]
 
 export interface HybridSearchInput {
   query: string
