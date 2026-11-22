@@ -11,7 +11,6 @@ import { gitSyncStub } from './stub'
 
 export const WEBHOOK_PATH = '/api/sync/github'
 
-// https://docs.github.com/en/webhooks/webhook-events-and-payloads#push
 const pushSchema = z.object({
   ref: z.string(),
   after: z.string().regex(/^[0-9a-f]{40}$/u),

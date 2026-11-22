@@ -177,7 +177,6 @@ describe('cross-vault search and context', () => {
     const hits = result.structuredContent.results as { vault: string, id: string, score: number, url: string }[]
     expect(result.structuredContent.vaults).toEqual([first, second])
     expect(result.structuredContent.mode_used).toBe('hybrid')
-    // Rank 1 of each vault scores 1 / (5 + 1); rank 2 of the first vault scores 1 / (5 + 2).
     expect(hits.map(hit => [hit.vault, hit.id])).toEqual([
       [first, a1.id],
       [second, b1.id],

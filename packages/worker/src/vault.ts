@@ -494,7 +494,6 @@ export class VaultDurableObject extends DurableObject<Env> {
     return { base_version: note.version, reason: `un-archived: the file came back in Git after ${by}; applied as the user's intent, with no version check` }
   }
 
-  // A file removed in Git archives its active note. A superseded or archived note keeps its status.
   async archiveSyncedNote(actor: Actor, input: SyncedRemoveInput): Promise<SyncedRemoveResult> {
     const who = parse(actorSchema, actor)
     const { id, base_version, reason } = parse(syncedRemoveInputSchema, input)
@@ -731,7 +730,6 @@ export class VaultDurableObject extends DurableObject<Env> {
     }
   }
 
-  // The outbound Git sync catch-up compares these pages with its sync state.
   noteStates(after: string | null): NoteStatePage {
     const notes = this.ctx.storage.sql.exec<NoteState & Record<string, SqlStorageValue>>(
       'SELECT id, path, version, status FROM notes WHERE id > ? ORDER BY id LIMIT ?',
@@ -835,7 +833,6 @@ export class VaultDurableObject extends DurableObject<Env> {
       : null
   }
 
-  // The current notes for an outbound Git sync commit; a deleted note is missing from the result.
   exportNotes(ids: string[]): MirrorNote[] {
     return parse(z.array(noteIdSchema).max(EXPORT_BATCH * 2), ids).flatMap(id => this.exportNote(id) ?? [])
   }

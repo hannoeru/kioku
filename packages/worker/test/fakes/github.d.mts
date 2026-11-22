@@ -2,7 +2,6 @@ import type { WorkerEntrypoint } from 'cloudflare:workers'
 
 export interface FakePush {
   branch?: string
-  // path -> new content, or null to remove the file
   files?: Record<string, string | Uint8Array | null>
   message?: string
   parent?: string

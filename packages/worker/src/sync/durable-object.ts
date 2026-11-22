@@ -44,10 +44,9 @@ const PULL_COST = 6
 // Each read file costs a blob fetch and a vault call. A removed file costs a vault call.
 const FILE_COST = 2
 const REMOVE_COST = 1
-// The notes, the token (2), the parent commit, the tree, the commit and the ref update.
 const PUSH_COST = 8
 const CATCH_UP_COST = 1
-// A failed alarm schedules the next one itself, because Cloudflare stops retrying a throwing alarm after 6 attempts.
+// A failed alarm schedules the next one itself, because Cloudflare stops retrying a throwing alarm after 6 retries.
 const RETRY_FIRST_MS = 10_000
 const RETRY_MAX_MS = 30 * 60_000
 // One vault call reads the notes of one outbound commit (vault exportNotes accepts up to 100 IDs).
@@ -75,13 +74,11 @@ interface PendingRow extends Record<string, SqlStorageValue> {
   force: number
 }
 
-// A file that the next outbound commit sets to a blob already in the repository (a conflict copy) or deletes (blob_sha null).
 interface ExtraRow extends Record<string, SqlStorageValue> {
   path: string
   blob_sha: string | null
 }
 
-// The outbound catch-up in progress: the last note ID it compared, and how many notes it found behind so far.
 interface CatchUp {
   after: string | null
   enqueued: number
@@ -136,7 +133,6 @@ export class GitSync extends DurableObject<Env> {
     sql.exec('CREATE TABLE IF NOT EXISTS extra_files (path TEXT PRIMARY KEY, blob_sha TEXT)')
   }
 
-  // Inbound runs, outbound commits and the seed run one after the other, never two at once.
   private serial<T>(work: () => Promise<T>): Promise<T> {
     const run = this.queue.then(work, work)
     this.queue = run.catch(() => undefined)
@@ -204,7 +200,6 @@ export class GitSync extends DurableObject<Env> {
     })
   }
 
-  // Takes `cost` from the subrequests left in this invocation, and keeps `reserve` for the work after it.
   private spend(cost: number, reserve = 0): boolean {
     if (this.subrequests < cost + reserve)
       return false

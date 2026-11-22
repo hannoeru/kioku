@@ -59,7 +59,6 @@ export interface SyncedVault {
   sync: DurableObjectStub<GitSync>
 }
 
-// A vault with Git sync on, and its repository in the fake GitHub with one commit that holds `files`.
 export async function syncedVault({ files = { '.gitignore': '.obsidian/workspace*.json\n' }, empty = false, vault = testVaultName() }: { files?: Record<string, string>, empty?: boolean, vault?: string } = {}): Promise<SyncedVault> {
   privateKey ??= pkcs8Pem()
   const repo = `kioku-${vault}`

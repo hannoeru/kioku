@@ -25,8 +25,6 @@ function notePathOf(file: string): string {
   return file.replace(NOTE_FILE, '')
 }
 
-// `<path>.conflict-<UTC yyyymmddThhmmss>.md` next to the file, with `-2`, `-3` and so on when a path in `taken` has that name.
-// Inbound sync ignores it.
 export function conflictCopyPath(file: string, at: Date, taken: ReadonlySet<string>): string {
   const stamp = at.toISOString().replace(/[-:]/gu, '').slice(0, 15)
   const base = `${notePathOf(file)}.conflict-${stamp}`

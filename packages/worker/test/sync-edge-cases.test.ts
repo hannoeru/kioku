@@ -21,7 +21,6 @@ async function readNote(synced: SyncedVault, ref: string) {
   })).notes[0]
 }
 
-// A note made in Kioku after the seed and written to Git by one outbound commit, with the file text as Git has it.
 async function syncedNote(synced: SyncedVault, title: string, body: string, path: string) {
   const made = await created(synced.notes, note(title, body, { path }))
   await runAlarms(synced)
@@ -37,7 +36,6 @@ function conflictCopies(files: Record<string, string>): string[] {
   return Object.keys(files).filter(file => file.includes('.conflict-'))
 }
 
-// Makes GitHub calls from the Durable Objects go through `wrap`, for this test only.
 function wrapFetch(wrap: (real: typeof fetch, input: RequestInfo | URL, init?: RequestInit) => Promise<Response>): void {
   const real = globalThis.fetch
   globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => wrap(real, input, init)) as typeof fetch

@@ -15,7 +15,6 @@ async function seededVault(): Promise<SyncedVault> {
   return synced
 }
 
-// The vault's Git sync notify fails after each commit, as when the GitSync object is unreachable. Returns a function that ends it.
 async function dropNotifies(synced: SyncedVault): Promise<() => Promise<void>> {
   return runInDurableObject(synced.notes, (instance: VaultDurableObject) => {
     const namespace = (instance as unknown as { env: Env }).env.GIT_SYNC

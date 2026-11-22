@@ -70,7 +70,6 @@ export function editOps(base: NoteFields, draft: NoteFields): EditOp[] {
   return ops
 }
 
-// Puts the owner's changes since `original` on top of `current`, so fields that only someone else changed keep their new values.
 export function rebaseDraft(original: NoteFields, draft: NoteFields, current: NoteFields): NoteFields {
   const mine = Object.fromEntries(changedFields(original, draft).map(field => [field, draft[field]]))
   return {

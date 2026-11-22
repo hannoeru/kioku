@@ -42,7 +42,6 @@ async function refUpdates(): Promise<number> {
   return (await fakeGitHub().stats()).requests.filter(line => line.startsWith('PATCH ') && line.includes('/git/refs/heads/')).length
 }
 
-// A note made in Kioku after the seed and already written to Git by one outbound commit.
 async function syncedNote(synced: SyncedVault, title: string, body: string, path?: string) {
   const made = await created(synced.notes, note(title, body, path === undefined
     ? {}
