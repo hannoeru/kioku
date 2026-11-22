@@ -23,25 +23,12 @@ export function githubAppManifest(name: string, origin: string, redirectUrl: str
   return {
     name,
     url: PROJECT_URL,
-    description: 'Sign-in for a self-hosted Kioku memory server. No permissions.',
-    hook_attributes: { url: origin, active: false },
+    description: 'Sign-in and Git sync for a self-hosted Kioku memory server. Contents write only on the repositories where you install it.',
+    hook_attributes: { url: `${origin}/api/sync/github`, active: true },
     redirect_url: redirectUrl,
     callback_urls: [`${origin}/oauth/github/callback`, LOCAL_CALLBACK],
     public: false,
     request_oauth_on_install: false,
-    default_permissions: {},
-    default_events: [],
-  }
-}
-
-export function syncAppManifest(name: string, origin: string, redirectUrl: string): GitHubAppManifest {
-  return {
-    name,
-    url: PROJECT_URL,
-    description: 'Git sync for a self-hosted Kioku memory server. Contents write on the repositories where you install it.',
-    hook_attributes: { url: `${origin}/api/sync/github`, active: true },
-    redirect_url: redirectUrl,
-    public: false,
     default_permissions: { contents: 'write' },
     default_events: ['push'],
   }
@@ -49,34 +36,15 @@ export function syncAppManifest(name: string, origin: string, redirectUrl: strin
 
 export type ConvertedApp = Record<string, unknown>
 
-export interface GitHubAppCredentials {
-  clientId: string
-  clientSecret: string
-  slug?: string
-  htmlUrl?: string
-}
-
-function optionalString(value: unknown): string | undefined {
-  return typeof value === 'string'
-    ? value
-    : undefined
-}
-
-export function readSignInApp(app: ConvertedApp): GitHubAppCredentials | undefined {
-  if (typeof app.client_id !== 'string' || typeof app.client_secret !== 'string')
-    return undefined
-  return {
-    clientId: app.client_id,
-    clientSecret: app.client_secret,
-    slug: optionalString(app.slug),
-    htmlUrl: optionalString(app.html_url),
-  }
-}
-
-export interface SyncAppCredentials {
+export interface SyncApp {
   id: string
   slug: string
   privateKey: string
+}
+
+export interface GitHubAppCredentials extends SyncApp {
+  clientId: string
+  clientSecret: string
   webhookSecret: string
   htmlUrl?: string
 }
@@ -85,15 +53,21 @@ export function toPkcs8(pem: string): string {
   return createPrivateKey(pem).export({ type: 'pkcs8', format: 'pem' }) as string
 }
 
-export function readSyncApp(app: ConvertedApp): SyncAppCredentials | undefined {
-  if (typeof app.id !== 'number' || typeof app.slug !== 'string' || typeof app.pem !== 'string' || typeof app.webhook_secret !== 'string')
+export function readApp(app: ConvertedApp): GitHubAppCredentials | undefined {
+  if (typeof app.client_id !== 'string' || typeof app.client_secret !== 'string' || typeof app.id !== 'number'
+    || typeof app.slug !== 'string' || typeof app.pem !== 'string' || typeof app.webhook_secret !== 'string') {
     return undefined
+  }
   return {
+    clientId: app.client_id,
+    clientSecret: app.client_secret,
     id: String(app.id),
     slug: app.slug,
     privateKey: toPkcs8(app.pem),
     webhookSecret: app.webhook_secret,
-    htmlUrl: optionalString(app.html_url),
+    htmlUrl: typeof app.html_url === 'string'
+      ? app.html_url
+      : undefined,
   }
 }
 

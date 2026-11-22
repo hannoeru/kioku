@@ -1,4 +1,5 @@
 import type { Io, RunOptions, RunResult, Session } from '../src/session.ts'
+import { generateKeyPairSync } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { createSession } from '../src/session.ts'
 
@@ -179,6 +180,7 @@ export function existingAccount(f: Fake): void {
     'ALLOWED_GITHUB_IDS',
   ].map(name => ({ name, type: 'secret_text' })))
   f.cf('deploy', ok(''))
+  f.cf('workers secrets bulk-edit', ok('{}'))
   f.command('gh', 'api user', ok('16288797\toctocat'))
   healthy(f)
 }
@@ -194,6 +196,26 @@ export function freshAccount(f: Fake): void {
   f.cf('vectorize metadata-index create', ok('{}'))
   f.cf('workers secrets list', apiError(10007, 'This Worker does not exist on your account.'))
   f.cf('deploy', ok(''))
+  f.cf('workers secrets bulk-edit', ok('{}'))
   f.command('gh', 'api user', ok('16288797\toctocat'))
   healthy(f)
+}
+
+export const { privateKey: PKCS1_PEM, publicKey: PUBLIC_PEM } = generateKeyPairSync('rsa', {
+  modulusLength: 2048,
+  privateKeyEncoding: { type: 'pkcs1', format: 'pem' },
+  publicKeyEncoding: { type: 'spki', format: 'pem' },
+})
+
+export function convertedApp(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: 4242,
+    slug: 'kioku-octocat',
+    html_url: 'https://github.com/apps/kioku-octocat',
+    client_id: 'Iv1.client',
+    client_secret: 'github-client-secret',
+    pem: PKCS1_PEM,
+    webhook_secret: 'github-made-webhook-secret',
+    ...overrides,
+  }
 }

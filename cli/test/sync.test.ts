@@ -1,20 +1,18 @@
 import type { SyncInitOptions } from '../src/sync.ts'
 import type { Call, Fake } from './fakes.ts'
 import { Buffer } from 'node:buffer'
-import { createPublicKey, generateKeyPairSync, verify } from 'node:crypto'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { createPublicKey, verify } from 'node:crypto'
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { readSyncApp, syncAppManifest } from '../src/github-app.ts'
+import { toPkcs8 } from '../src/github-app.ts'
 import { appJwt, ensureRepository, GITIGNORE, seed, syncInit } from '../src/sync.ts'
-import { ACCOUNT, fake, ok, REPO_ROOT } from './fakes.ts'
+import { ACCOUNT, fake, ok, PKCS1_PEM, PUBLIC_PEM, REPO_ROOT } from './fakes.ts'
 
 const ORIGIN = 'https://kioku.example.com'
-const { privateKey: PKCS1_PEM, publicKey: PUBLIC_PEM } = generateKeyPairSync('rsa', {
-  modulusLength: 2048,
-  privateKeyEncoding: { type: 'pkcs1', format: 'pem' },
-  publicKeyEncoding: { type: 'spki', format: 'pem' },
-})
-const WEBHOOK_SECRET = 'github-made-webhook-secret'
+const APP_SECRETS = ['GITHUB_SYNC_APP_ID', 'GITHUB_SYNC_PRIVATE_KEY', 'GITHUB_SYNC_WEBHOOK_SECRET']
+const ALL_SECRETS = [...APP_SECRETS, 'GITHUB_SYNC_REPOS']
 const TOKEN = 'kioku_pat_secret-token'
 
 const baseOptions: SyncInitOptions = {
@@ -38,7 +36,6 @@ function account(f: Fake, secrets: string[]) {
     accounts: [ACCOUNT],
   })
   f.cf('workers secrets list', secrets.map(name => ({ name, type: 'secret_text' })))
-  f.command('gh', 'api user', ok('16288797\toctocat'))
 }
 
 function existingRepo(f: Fake) {
@@ -71,69 +68,53 @@ function seedReplies(f: Fake, replies: SeedReply[]) {
 
 const seedCalls = (f: Fake) => f.requests.filter(r => r.url.includes('/api/sync/seed?'))
 
-function githubCompletesManifest(f: Fake) {
-  f.http('app-manifests/', () => Response.json({
-    id: 4242,
-    slug: 'kioku-sync-octocat',
-    html_url: 'https://github.com/apps/kioku-sync-octocat',
-    client_id: 'Iv1.sync',
-    client_secret: 'unused-client-secret',
-    pem: PKCS1_PEM,
-    webhook_secret: WEBHOOK_SECRET,
-  }, { status: 201 }))
-  f.listen((message) => {
-    const base = message.match(/^Open (http:\/\/127\.0\.0\.1:\d+\/) to create/)?.[1]
-    if (!base)
-      return
-    void (async () => {
-      const page = await (await fetch(base)).text()
-      const state = page.match(/state=([0-9a-f]+)/)![1]!
-      await fetch(`${base}created?state=${state}&code=manifest-code`)
-    })()
-  })
+function jwtClaims(init?: RequestInit): { iss: string } {
+  const jwt = new Headers(init?.headers).get('authorization')!.replace(/^Bearer /, '')
+  const [header, payload, signature] = jwt.split('.') as [string, string, string]
+  expect(verify('sha256', Buffer.from(`${header}.${payload}`), createPublicKey(PUBLIC_PEM), Buffer.from(signature, 'base64url'))).toBe(true)
+  return JSON.parse(Buffer.from(payload, 'base64url').toString()) as { iss: string }
 }
 
-describe('the sync GitHub App', () => {
-  it('asks for contents write and push events, with an active webhook at /api/sync/github', () => {
-    expect(syncAppManifest('kioku-sync-octocat', ORIGIN, 'http://127.0.0.1:1/created')).toMatchObject({
-      public: false,
-      default_permissions: { contents: 'write' },
-      default_events: ['push'],
-      hook_attributes: { url: `${ORIGIN}/api/sync/github`, active: true },
+function keyFile(): string {
+  const path = join(mkdtempSync(join(tmpdir(), 'kioku-test-')), 'app.pem')
+  writeFileSync(path, PKCS1_PEM)
+  return path
+}
+
+interface SignInApp {
+  hooks: { url: string, content_type: string, secret: string }[]
+}
+
+function signInAppOnGitHub(f: Fake, app: Record<string, unknown> = {}): SignInApp {
+  const seen: SignInApp = { hooks: [] }
+  f.http(`${ORIGIN}/login`, () => new Response(null, {
+    status: 302,
+    headers: { location: 'https://github.com/login/oauth/authorize?client_id=Iv1.signin&redirect_uri=x&state=s' },
+  }))
+  f.http('https://api.github.com/app', (_url, init) => {
+    expect(jwtClaims(init).iss).toBe('Iv1.signin')
+    return Response.json({
+      id: 4242,
+      slug: 'kioku-octocat',
+      client_id: 'Iv1.signin',
+      permissions: { contents: 'write', metadata: 'read' },
+      events: ['push'],
+      ...app,
     })
   })
-
-  it('keeps the App ID, the webhook secret and the private key converted from PKCS#1 to PKCS#8', () => {
-    const app = readSyncApp({
-      id: 7,
-      slug: 's',
-      pem: PKCS1_PEM,
-      webhook_secret: 'w',
-      client_secret: 'c',
-    })!
-    expect(PKCS1_PEM).toContain('BEGIN RSA PRIVATE KEY')
-    expect(app.privateKey).toMatch(/^-----BEGIN PRIVATE KEY-----\n/)
-    expect(app).toMatchObject({ id: '7', slug: 's', webhookSecret: 'w' })
-    expect(JSON.stringify(app)).not.toContain('"c"')
+  f.http('https://api.github.com/app/hook/config', (_url, init) => {
+    expect(init?.method).toBe('PATCH')
+    expect(jwtClaims(init).iss).toBe('Iv1.signin')
+    seen.hooks.push(JSON.parse(String(init?.body)))
+    return Response.json({})
   })
+  return seen
+}
 
-  it('refuses a conversion without a private key or webhook secret', () => {
-    expect(readSyncApp({
-      id: 7,
-      slug: 's',
-      pem: PKCS1_PEM,
-      webhook_secret: null,
-    })).toBeUndefined()
-  })
-
+describe('the App JWT', () => {
   it('signs an RS256 App JWT that the App public key verifies, valid for less than 10 minutes', () => {
     const now = Date.UTC(2026, 10, 22)
-    const jwt = appJwt('4242', readSyncApp({
-      id: 4242,
-      slug: 's',
-      pem: PKCS1_PEM,
-      webhook_secret: 'w',
-    })!.privateKey, now)
+    const jwt = appJwt('4242', toPkcs8(PKCS1_PEM), now)
     const [header, payload, signature] = jwt.split('.') as [string, string, string]
     expect(JSON.parse(Buffer.from(header, 'base64url').toString())).toEqual({ alg: 'RS256', typ: 'JWT' })
     const claims = JSON.parse(Buffer.from(payload, 'base64url').toString()) as { iat: number, exp: number, iss: string }
@@ -198,65 +179,136 @@ describe('ensureRepository', () => {
 })
 
 describe('syncInit', () => {
-  it('on a first run creates the App, waits for the install, uploads the four secrets from a 0600 file, then seeds', async () => {
+  it('after kioku init, uploads only GITHUB_SYNC_REPOS, reads the App slug when the Worker reports it, prints the install URL and seeds', async () => {
     const f = fake()
-    account(f, ['GITHUB_CLIENT_ID', 'COOKIE_SECRET'])
-    f.command('gh', 'repo view', MISSING_REPO)
-    f.command('gh', 'repo create', ok(''))
-    f.command('gh', 'api --method PUT', ok('{}'))
-    githubCompletesManifest(f)
-    const installs = [404, 404, 200]
-    f.http('/installation', (_url, init) => {
-      expect(new Headers(init?.headers).get('authorization')).toMatch(/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/)
-      const status = installs.shift()!
-      return status === 200
-        ? Response.json({ id: 99 })
-        : Response.json({ message: 'Not Found' }, { status })
+    account(f, APP_SECRETS)
+    existingRepo(f)
+    const reports = [
+      null,
+      null,
+      { id: 4242, slug: 'kioku-octocat' },
+    ]
+    f.http('/api/sync', () => {
+      const app = reports.shift()!
+      return Response.json({
+        app,
+        remotes: app
+          ? { personal: 'octocat/kioku-vault@main' }
+          : {},
+      })
     })
     const upload = recordUpload(f)
-    seedReplies(f, ['disabled', 'seeded'])
+    seedReplies(f, ['not_installed', 'seeded'])
 
     await syncInit(f.session, baseOptions)
 
     expect(upload.mode).toBe(0o600)
     expect(existsSync(upload.path!)).toBe(false)
-    const secrets = upload.body!.secrets
-    expect(Object.keys(secrets).sort()).toEqual([
-      'GITHUB_SYNC_APP_ID',
-      'GITHUB_SYNC_PRIVATE_KEY',
-      'GITHUB_SYNC_REPOS',
-      'GITHUB_SYNC_WEBHOOK_SECRET',
-    ])
-    expect(secrets.GITHUB_SYNC_APP_ID).toEqual({ type: 'secret_text', name: 'GITHUB_SYNC_APP_ID', text: '4242' })
-    expect(secrets.GITHUB_SYNC_PRIVATE_KEY!.text).toMatch(/^-----BEGIN PRIVATE KEY-----/)
-    expect(secrets.GITHUB_SYNC_WEBHOOK_SECRET!.text).toBe(WEBHOOK_SECRET)
-    expect(JSON.parse(secrets.GITHUB_SYNC_REPOS!.text)).toEqual({ personal: 'octocat/kioku-vault@main' })
-
-    const cfLines = f.cfCalls()
-    expect(cfLines.find(l => l.startsWith('workers secrets bulk-edit'))).toMatch(/^workers secrets bulk-edit --worker kioku --file \S+$/)
-    expect(f.calls.flatMap(c => c.args).join(' ')).not.toContain(WEBHOOK_SECRET)
-    const seeds = seedCalls(f)
-    expect(seeds).toHaveLength(2)
-    expect(seeds[0]!.url).toBe(`${ORIGIN}/api/sync/seed?vault=personal`)
-    expect(new Headers(seeds[0]!.init?.headers).get('authorization')).toBe(`Bearer ${TOKEN}`)
+    expect(Object.keys(upload.body!.secrets)).toEqual(['GITHUB_SYNC_REPOS'])
+    expect(JSON.parse(upload.body!.secrets.GITHUB_SYNC_REPOS!.text)).toEqual({ personal: 'octocat/kioku-vault@main' })
+    expect(f.requests.some(r => r.url.includes('api.github.com'))).toBe(false)
     const output = f.output.join('\n')
+    expect(output).toContain('https://github.com/apps/kioku-octocat/installations/new')
     expect(output).toContain('seed commit abc123, 12 notes')
-    expect(output).not.toContain(WEBHOOK_SECRET)
     expect(output).not.toContain(TOKEN)
+    expect(seedCalls(f)).toHaveLength(2)
+    expect(new Headers(seedCalls(f)[0]!.init?.headers).get('authorization')).toBe(`Bearer ${TOKEN}`)
+  })
+
+  it('for a Kioku set up before the one App, prints the App settings steps and stops without --private-key-file, changing nothing', async () => {
+    const f = fake()
+    account(f, [])
+    existingRepo(f)
+    const upload = recordUpload(f)
+
+    await expect(syncInit(f.session, baseOptions)).rejects.toThrow(/--private-key-file/)
+
+    expect(upload.path).toBeUndefined()
+    expect(f.requests).toEqual([])
+    const output = f.output.join('\n')
+    expect(output).toContain('set Contents to "Read and write"')
+    expect(output).toContain('Subscribe to events: select Push')
+    expect(output).toContain(`select Active and set the Webhook URL to ${ORIGIN}/api/sync/github`)
+    expect(output).toContain('Generate a private key')
+  })
+
+  it('with --private-key-file connects the sign-in App: checks the key with GET /app, sets a new webhook secret, uploads the four secrets, waits for the install and seeds', async () => {
+    const f = fake()
+    account(f, [])
+    existingRepo(f)
+    const github = signInAppOnGitHub(f)
+    const installs = [404, 200]
+    f.http('/installation', (_url, init) => {
+      expect(jwtClaims(init).iss).toBe('4242')
+      return installs.shift() === 200
+        ? Response.json({ id: 99 })
+        : Response.json({ message: 'Not Found' }, { status: 404 })
+    })
+    const upload = recordUpload(f)
+    seedReplies(f, ['disabled', 'seeded'])
+
+    await syncInit(f.session, {
+      ...baseOptions,
+      privateKeyFile: keyFile(),
+    })
+
+    expect(github.hooks).toHaveLength(1)
+    const hook = github.hooks[0]!
+    expect(hook).toMatchObject({ url: `${ORIGIN}/api/sync/github`, content_type: 'json' })
+    expect(hook.secret).toMatch(/^[0-9a-f]{64}$/)
+    const secrets = upload.body!.secrets
+    expect(Object.keys(secrets).sort()).toEqual([...ALL_SECRETS].sort())
+    expect(secrets.GITHUB_SYNC_APP_ID!.text).toBe('4242')
+    expect(secrets.GITHUB_SYNC_PRIVATE_KEY!.text).toBe(toPkcs8(PKCS1_PEM))
+    expect(secrets.GITHUB_SYNC_WEBHOOK_SECRET!.text).toBe(hook.secret)
+    expect(JSON.parse(secrets.GITHUB_SYNC_REPOS!.text)).toEqual({ personal: 'octocat/kioku-vault@main' })
+    expect(f.calls.flatMap(c => c.args).join(' ')).not.toContain(hook.secret)
+    const output = f.output.join('\n')
+    expect(output).toContain('https://github.com/apps/kioku-octocat/installations/new')
+    expect(output).toContain('seed commit abc123')
+    expect(output).not.toContain(hook.secret)
     expect(output).not.toContain('PRIVATE KEY')
+  })
+
+  it('refuses a key whose App lacks contents write or the push event, before it changes the webhook or the Worker', async () => {
+    const f = fake()
+    account(f, [])
+    existingRepo(f)
+    const github = signInAppOnGitHub(f, {
+      permissions: { metadata: 'read' },
+      events: [],
+    })
+    const upload = recordUpload(f)
+
+    await expect(syncInit(f.session, {
+      ...baseOptions,
+      privateKeyFile: keyFile(),
+    }))
+      .rejects
+      .toThrow('does not have step 1 (Contents: Read and write) and step 2 (the Push event)')
+    expect(github.hooks).toEqual([])
+    expect(upload.path).toBeUndefined()
+  })
+
+  it('refuses a key of another App than the sign-in App', async () => {
+    const f = fake()
+    account(f, [])
+    existingRepo(f)
+    const github = signInAppOnGitHub(f, { client_id: 'Iv1.other', slug: 'other-app' })
+
+    await expect(syncInit(f.session, {
+      ...baseOptions,
+      privateKeyFile: keyFile(),
+    })).rejects.toThrow(/belongs to the App other-app, not to the sign-in App Iv1\.signin/)
+    expect(github.hooks).toEqual([])
   })
 
   it('on a rerun with the same repository keeps the App and every secret and only calls the seed again', async () => {
     const f = fake()
-    account(f, [
-      'GITHUB_SYNC_APP_ID',
-      'GITHUB_SYNC_PRIVATE_KEY',
-      'GITHUB_SYNC_WEBHOOK_SECRET',
-      'GITHUB_SYNC_REPOS',
-    ])
+    account(f, ALL_SECRETS)
     existingRepo(f)
     f.http('/api/sync', () => Response.json({
-      app: { id: 4242, slug: 'kioku-sync-octocat' },
+      app: { id: 4242, slug: 'kioku-octocat' },
       remotes: { personal: 'octocat/kioku-vault@main' },
     }))
     seedReplies(f, ['not_installed', 'seeded'])
@@ -272,15 +324,10 @@ describe('syncInit', () => {
 
   it('for a second vault keeps the App, merges GITHUB_SYNC_REPOS and uploads only that secret', async () => {
     const f = fake()
-    account(f, [
-      'GITHUB_SYNC_APP_ID',
-      'GITHUB_SYNC_PRIVATE_KEY',
-      'GITHUB_SYNC_WEBHOOK_SECRET',
-      'GITHUB_SYNC_REPOS',
-    ])
+    account(f, ALL_SECRETS)
     existingRepo(f)
     f.http('/api/sync', () => Response.json({
-      app: { id: 4242, slug: 'kioku-sync-octocat' },
+      app: { id: 4242, slug: 'kioku-octocat' },
       remotes: { personal: 'octocat/notes@main' },
     }))
     const upload = recordUpload(f)
@@ -290,21 +337,16 @@ describe('syncInit', () => {
 
     expect(Object.keys(upload.body!.secrets)).toEqual(['GITHUB_SYNC_REPOS'])
     expect(JSON.parse(upload.body!.secrets.GITHUB_SYNC_REPOS!.text)).toEqual({ personal: 'octocat/notes@main', work: 'octocat/kioku-vault@main' })
-    expect(f.output.join('\n')).toContain('https://github.com/apps/kioku-sync-octocat/installations/new')
+    expect(f.output.join('\n')).toContain('https://github.com/apps/kioku-octocat/installations/new')
     expect(seedCalls(f).map(r => r.url)).toEqual(Array.from({ length: 3 }).fill(`${ORIGIN}/api/sync/seed?vault=work`))
   })
 
   it('does not replace the repository of a vault without a yes from the user', async () => {
     const f = fake()
-    account(f, [
-      'GITHUB_SYNC_APP_ID',
-      'GITHUB_SYNC_PRIVATE_KEY',
-      'GITHUB_SYNC_WEBHOOK_SECRET',
-      'GITHUB_SYNC_REPOS',
-    ])
+    account(f, ALL_SECRETS)
     existingRepo(f)
     f.http('/api/sync', () => Response.json({
-      app: { id: 4242, slug: 'kioku-sync-octocat' },
+      app: { id: 4242, slug: 'kioku-octocat' },
       remotes: { personal: 'octocat/old@main' },
     }))
     const upload = recordUpload(f)
@@ -340,7 +382,7 @@ describe('syncInit', () => {
       .toThrow(/\(disabled\)/)
   })
 
-  it('in a dry run creates no repository, App or secret, passes --dry-run to cf and sends no seed', async () => {
+  it('in a dry run creates no repository or secret, changes no App, passes --dry-run to cf and sends no seed', async () => {
     const f = fake({ dryRun: true })
     account(f, [])
     f.command('gh', 'repo view', MISSING_REPO)
@@ -349,11 +391,12 @@ describe('syncInit', () => {
 
     await syncInit(f.session, { ...baseOptions, token: undefined })
 
-    expect(f.calls.filter(c => c.command === 'gh').map(c => c.args.slice(0, 2).join(' '))).toEqual(['repo view', 'api user'])
+    expect(f.calls.filter(c => c.command === 'gh').map(c => c.args.slice(0, 2).join(' '))).toEqual(['repo view'])
     expect(f.cfCalls().find(l => l.includes('bulk-edit'))).toMatch(/ --dry-run$/)
     expect(f.requests).toEqual([])
     const output = f.output.join('\n')
-    expect(output).toContain('"default_permissions": {\n    "contents": "write"\n  }')
+    expect(output).toContain('set Contents to "Read and write"')
+    expect(output).toContain('Would PATCH https://api.github.com/app/hook/config')
     expect(output).toContain('Would run: gh repo create octocat/kioku-vault --private')
     expect(output).toContain('Dry run complete. Nothing changed.')
   })

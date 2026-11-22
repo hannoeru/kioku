@@ -2,7 +2,7 @@
 
 Git sync connects one vault to one private GitHub repository. You open the repository as an Obsidian vault, edit notes in Obsidian, and the Obsidian Git plugin pushes your edits. GitHub sends each push to Kioku, and Kioku applies the changed notes through the same write path as an agent. An agent can read the edit as soon as Kioku has applied the push.
 
-Sync uses a second GitHub App, which is not the sign-in App. The sync App has `contents: write` and the `push` event, and you install it only on the vault repository. The sign-in App keeps no permissions.
+Sync uses the same GitHub App as sign-in. `kioku init` makes the App with the repository permission `contents: write`, the `push` event and an active webhook at `<origin>/api/sync/github`. You install the App only on the vault repositories, so the write access reaches only those repositories. Sign-in does not use the permission: the Worker drops your GitHub user token right after `GET /user`.
 
 ## What sync does in this release
 
@@ -32,6 +32,7 @@ KIOKU_TOKEN=kioku_pat_... pnpm kioku sync init --vault personal --repo <you>/kio
 | `--branch <name>` | The branch to sync. The default is `main`. |
 | `--origin <origin>` | The public origin of Kioku. Without it, the command asks and offers the `workers.dev` URL. |
 | `--account <id>` | The Cloudflare account. Without it, the command asks when `cf` can reach more than one account. |
+| `--private-key-file <path>` | A private key (`.pem`) of the sign-in App. You need it only when the Worker does not have the App secrets, which is the case for a Kioku that `kioku init` set up before sign-in and sync used one App. See step 3. |
 | `--dry-run` | Runs only the read-only commands. Each command that changes something is printed or runs with `cf --dry-run`. No secret is printed. |
 | `--yes` | Uses the default answers and asks no questions. With `--yes`, the command creates a missing repository, and it does not replace the repository of a vault that syncs already. |
 
@@ -39,9 +40,18 @@ The steps:
 
 1. **Account.** The same as `kioku init`: `cf auth whoami`, then the public origin.
 2. **Repository.** `gh repo view` checks the repository. If it does not exist, the command asks, then runs `gh repo create --private`. A public repository stops the command. A new or empty repository gets one commit with a `.gitignore` that excludes `.obsidian/workspace*.json`. In a repository that has commits, the branch must exist.
-3. **Sync GitHub App.** If the Worker has the sync App secrets, the command keeps that App and gets its name from `GET <origin>/api/sync`. If not, it starts a page on `http://127.0.0.1:<random port>/` that sends a [GitHub App manifest](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest) to GitHub: private, `contents: write`, the `push` event, and an active webhook at `<origin>/api/sync/github`. You click **Create GitHub App** once. The command keeps the App ID, the private key and the webhook secret that GitHub makes. GitHub gives the key in PKCS#1 format, and the Worker can import only PKCS#8, so the command converts the key with `node:crypto`.
-4. **Install.** The command prints `https://github.com/apps/<app>/installations/new`. Choose **Only select repositories** and select the vault repository. For a new App, the command signs an App JWT and requests `GET /repos/<owner>/<name>/installation` every 3 seconds until GitHub answers. It stops after 15 minutes.
-5. **Secrets.** The command uploads `GITHUB_SYNC_APP_ID`, `GITHUB_SYNC_PRIVATE_KEY`, `GITHUB_SYNC_WEBHOOK_SECRET` and `GITHUB_SYNC_REPOS` with `cf workers secrets bulk-edit --file <file>`. `GITHUB_SYNC_REPOS` is a JSON object from vault to `<owner>/<name>@<branch>`. The command adds the new vault to the vaults that `GET <origin>/api/sync` reports, so other vaults keep syncing. It uploads only the secrets that change. The upload is a JSON Merge Patch, so the other secrets on the Worker, such as `GITHUB_CLIENT_ID` and `COOKIE_SECRET`, stay as they are.
+3. **GitHub App.** The command reads the secret names with `cf workers secrets list` and the sync setup with `GET <origin>/api/sync`. It does not make a new App.
+   - **The Worker has the App secrets** `GITHUB_SYNC_APP_ID`, `GITHUB_SYNC_PRIVATE_KEY` and `GITHUB_SYNC_WEBHOOK_SECRET` (`kioku init` uploads them). The command uses that App. `GET <origin>/api/sync` names the App only when `GITHUB_SYNC_REPOS` is set too, so on the first run the command reads the App name after step 4.
+   - **The Worker does not have the App secrets.** The sign-in App was made before it had sync permissions. The command prints these steps and stops. On GitHub, open **Settings**, **Developer settings**, **GitHub Apps**, select the App and select **Edit**:
+     1. Page **Permissions & events**, **Repository permissions**: set **Contents** to **Read and write**.
+     2. Same page, **Subscribe to events**: select **Push**. Select **Save changes**.
+     3. Page **General**, **Webhook**: select **Active** and set the **Webhook URL** to `<origin>/api/sync/github`. Leave the secret empty. Select **Save changes**.
+     4. Page **General**, **Private keys**: select **Generate a private key**. GitHub downloads a `.pem` file.
+     5. If the App is installed somewhere already, accept the new permissions on the installation.
+
+     Then run the command again with `--private-key-file <path of the .pem file>`. The command gets the client ID of the sign-in App from the redirect of `GET <origin>/login`. It signs an App JWT with that client ID as the issuer and requests `GET /app`. GitHub accepts the JWT only when the key belongs to the App. The answer gives the App ID and the name, and the command checks the `contents: write` permission and the `push` event. Then it makes a new random webhook secret and sets it, with the webhook URL, through `PATCH /app/hook/config`. The command converts the key to PKCS#8 with `node:crypto`, because the Worker can import only PKCS#8. After the upload, delete the `.pem` file.
+4. **Secrets.** The command uploads the secrets that change with `cf workers secrets bulk-edit --file <file>`. `GITHUB_SYNC_REPOS` is a JSON object from vault to `<owner>/<name>@<branch>`. The command adds the new vault to the vaults that `GET <origin>/api/sync` reports, so other vaults keep syncing. With `--private-key-file`, it also uploads the three App secrets. The upload is a JSON Merge Patch, so the other secrets on the Worker, such as `GITHUB_CLIENT_ID` and `COOKIE_SECRET`, stay as they are.
+5. **Install.** The command prints `https://github.com/apps/<app>/installations/new`. Choose **Only select repositories** and select the vault repository. With `--private-key-file`, the command signs an App JWT and requests `GET /repos/<owner>/<name>/installation` every 3 seconds until GitHub answers. It stops after 15 minutes. Without it, the seed step waits for the installation.
 6. **Seed.** `POST <origin>/api/sync/seed?vault=<vault>` writes the seed commit. While the Worker answers `503`, or `409` with the status `disabled` or `not_installed` (the new secrets are not live yet, or the installation is not visible yet), the command tries again every 3 seconds. A repeated seed answers the same `seeded` result, so a rerun succeeds. `not_empty` stops the command with the message from the Worker.
 
 You can run the command again after an error. Each step checks what exists and skips it. The seed is safe to run again.
@@ -50,13 +60,13 @@ To sync a second vault, run the command with the other vault and a second reposi
 
 ### Where secrets go
 
-No secret goes in a command argument. The command writes the secrets to a JSON file with mode `0600` in a new temporary directory. `cf workers secrets bulk-edit --file` sends the file as the request body. The command deletes the directory after the upload, also when the upload fails. All four secrets go into one new Worker version. The command replaces each secret in its output with `***`. `KIOKU_TOKEN` goes only into the `Authorization` header.
+No secret goes in a command argument. The command writes the secrets to a JSON file with mode `0600` in a new temporary directory. `cf workers secrets bulk-edit --file` sends the file as the request body. The command deletes the directory after the upload, also when the upload fails. The secrets of one upload go into one new Worker version. The command replaces each secret in its output with `***`. `KIOKU_TOKEN` goes only into the `Authorization` header.
 
-When one of the four secrets is missing on the Worker, sync is off. To stop sync, delete the secrets with `cf workers secrets delete <name> --worker kioku`, and uninstall or delete the App on GitHub.
+When one of the four secrets is missing on the Worker, sync is off. To stop sync, delete `GITHUB_SYNC_REPOS` with `cf workers secrets delete GITHUB_SYNC_REPOS --worker kioku`, and uninstall the App from the vault repositories on GitHub. Do not delete the App, because sign-in uses it too.
 
 ## Set up Obsidian
 
-1. Clone the repository. The repository root is the vault folder: `git clone https://github.com/<you>/kioku-vault-personal.git`. Use your own GitHub credential for Git. It is separate from the Kioku sync App.
+1. Clone the repository. The repository root is the vault folder: `git clone https://github.com/<you>/kioku-vault-personal.git`. Use your own GitHub credential for Git. It is separate from the Kioku GitHub App.
 2. In Obsidian, select **Open folder as vault** and select the clone.
 3. Install the community plugin **Git** (Obsidian Git) and turn it on.
 4. In the plugin settings, page **Automatic**, set **Auto commit-and-sync interval (minutes)** to `1` and **Auto pull interval (minutes)** to `1`.

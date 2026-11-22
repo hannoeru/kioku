@@ -1,5 +1,7 @@
 # Spike M4: Git sync with Obsidian
 
+> **Decision changed (2026-11-22).** The owner chose one GitHub App for sign-in and for Git sync. This replaces the fixed decision "the sign-in App has no permissions" and the "second GitHub App" recommendation below. The one App has the repository permission `contents: write`, the `push` event and an active webhook at `<origin>/api/sync/github`. It is installed only on the vault repositories, so the write access reaches only those. The Worker still drops the GitHub user token right after `GET /user`. The Worker secret names do not change. `kioku init` uploads the App ID, the private key and the webhook secret, and `kioku sync init` makes no App. [docs/sync.md](../sync.md) describes the current setup. The rest of this page is the research as it was done.
+
 The M4 exit criterion is: edit a note in Obsidian, and an agent sees the change within a minute. The design says that Kioku pushes Markdown to a Git remote (Cloudflare Artifacts or GitHub), a webhook imports the changed files through the same write path with version checks, and Kioku changes go back out. This spike decides how to do that.
 
 Each claim has a source link or a label. **Measured** means that this spike observed it. **Inferred** means that it follows from cited sources but nobody observed it. **Guess** means that no source supports it yet. The research ran on 2026-11-22.

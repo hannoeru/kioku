@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { githubAppManifest, readSignInApp, runManifestFlow } from '../src/github-app.ts'
-import { fake } from './fakes.ts'
+import { githubAppManifest, readApp, runManifestFlow } from '../src/github-app.ts'
+import { convertedApp, fake, PKCS1_PEM } from './fakes.ts'
 
 function start(f: ReturnType<typeof fake>, timeoutMs = 5000) {
   let ready!: (url: string) => void
   const url = new Promise<string>(resolve => ready = resolve)
   const flow = runManifestFlow(f.session, {
     manifest: redirectUrl => githubAppManifest('kioku-octocat', 'https://kioku.example.com', redirectUrl),
-    read: readSignInApp,
+    read: readApp,
     timeoutMs,
     onReady: async u => ready(u),
   })
@@ -19,7 +19,7 @@ async function stateOf(url: string): Promise<string> {
 }
 
 describe('runManifestFlow', () => {
-  it('serves a page that auto-posts a private, permission-free manifest with both callback URLs to GitHub', async () => {
+  it('serves a page that auto-posts a private manifest with contents write, the push event, an active webhook at /api/sync/github and both callback URLs', async () => {
     const f = fake()
     const { url, flow } = start(f)
     const page = await (await fetch(await url)).text()
@@ -29,20 +29,20 @@ describe('runManifestFlow', () => {
     expect(manifest).toMatchObject({
       name: 'kioku-octocat',
       public: false,
-      default_permissions: {},
-      default_events: [],
-      hook_attributes: { url: 'https://kioku.example.com', active: false },
+      default_permissions: { contents: 'write' },
+      default_events: ['push'],
+      hook_attributes: { url: 'https://kioku.example.com/api/sync/github', active: true },
       callback_urls: ['https://kioku.example.com/oauth/github/callback', 'http://localhost:8788/oauth/github/callback'],
     })
     expect(manifest.redirect_url).toBe(`${await url}created`)
-    f.http('api.github.com', () => Response.json({ client_id: 'id', client_secret: 'secret' }))
+    f.http('api.github.com', () => Response.json(convertedApp(), { status: 201 }))
     await fetch(`${await url}created?state=${await stateOf(await url)}&code=c`)
     await flow
   })
 
   it('rejects a redirect with the wrong state and keeps waiting for the right one', async () => {
     const f = fake()
-    f.http('api.github.com', () => Response.json({ client_id: 'id', client_secret: 'secret' }))
+    f.http('api.github.com', () => Response.json(convertedApp(), { status: 201 }))
     const { url, flow } = start(f)
     const base = await url
     const wrong = await fetch(`${base}created?state=forged&code=attacker-code`)
@@ -55,28 +55,28 @@ describe('runManifestFlow', () => {
     expect(f.requests[0]!.init?.method).toBe('POST')
   })
 
-  it('keeps only the client ID and client secret and drops the private key and webhook secret', async () => {
+  it('keeps the sign-in and sync credentials and converts the private key from PKCS#1 to PKCS#8', async () => {
     const f = fake()
-    f.http('api.github.com', () => Response.json({
-      id: 7,
-      slug: 'kioku-octocat',
-      html_url: 'https://github.com/apps/kioku-octocat',
-      client_id: 'Iv1.abc',
-      client_secret: 'shh',
-      pem: '-----BEGIN RSA PRIVATE KEY-----',
-      webhook_secret: 'hook',
-    }, { status: 201 }))
+    f.http('api.github.com', () => Response.json(convertedApp(), { status: 201 }))
     const { url, flow } = start(f)
     const base = await url
     await fetch(`${base}created?state=${await stateOf(base)}&code=c`)
     const credentials = await flow
+    expect(PKCS1_PEM).toContain('BEGIN RSA PRIVATE KEY')
     expect(credentials).toEqual({
-      clientId: 'Iv1.abc',
-      clientSecret: 'shh',
+      clientId: 'Iv1.client',
+      clientSecret: 'github-client-secret',
+      id: '4242',
       slug: 'kioku-octocat',
+      privateKey: expect.stringMatching(/^-----BEGIN PRIVATE KEY-----\n/),
+      webhookSecret: 'github-made-webhook-secret',
       htmlUrl: 'https://github.com/apps/kioku-octocat',
     })
-    expect(JSON.stringify(credentials)).not.toMatch(/PRIVATE KEY|hook/)
+  })
+
+  it('refuses a conversion without a private key or webhook secret', () => {
+    expect(readApp(convertedApp({ pem: undefined }))).toBeUndefined()
+    expect(readApp(convertedApp({ webhook_secret: null }))).toBeUndefined()
   })
 
   it('fails when GitHub does not return credentials', async () => {

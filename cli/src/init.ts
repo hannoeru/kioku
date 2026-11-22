@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import process from 'node:process'
 import { connectBuilds } from './builds.ts'
 import { createCf, isApiError } from './cf.ts'
-import { GITHUB_NEW_APP_URL, githubAppManifest, LOCAL_CALLBACK, readSignInApp, runManifestFlow } from './github-app.ts'
+import { GITHUB_NEW_APP_URL, githubAppManifest, LOCAL_CALLBACK, readApp, runManifestFlow } from './github-app.ts'
 import { parsePublicOrigin } from './origin.ts'
 import { withSecretFile } from './secret-file.ts'
 import { CommandError } from './session.ts'
@@ -22,6 +22,12 @@ export const SECRET_NAMES = [
   'ALLOWED_GITHUB_IDS',
 ] as const
 export type SecretName = typeof SECRET_NAMES[number]
+export const APP_SYNC_SECRET_NAMES = [
+  'GITHUB_SYNC_APP_ID',
+  'GITHUB_SYNC_PRIVATE_KEY',
+  'GITHUB_SYNC_WEBHOOK_SECRET',
+] as const
+export type AppSyncSecretName = typeof APP_SYNC_SECRET_NAMES[number]
 
 export interface InitOptions {
   cwd: string
@@ -253,12 +259,19 @@ export async function createGitHubApp(session: Session, options: { origin: strin
   if (session.dryRun) {
     session.say(`Would serve a loopback page that posts this manifest to ${GITHUB_NEW_APP_URL}?state=<random>:`)
     session.say(JSON.stringify(githubAppManifest(appName, options.origin, 'http://127.0.0.1:<port>/created'), null, 2))
-    session.say('Would then POST https://api.github.com/app-manifests/<code>/conversions and keep only client_id and client_secret.')
-    return { clientId: '<GitHub App client ID>', clientSecret: '<GitHub App client secret>' }
+    session.say('Would then POST https://api.github.com/app-manifests/<code>/conversions and keep the client ID, the client secret, the App ID, the private key (converted to PKCS#8) and the webhook secret.')
+    return {
+      clientId: '<GitHub App client ID>',
+      clientSecret: '<GitHub App client secret>',
+      id: '<GitHub App ID>',
+      slug: appName,
+      privateKey: '<GitHub App private key>',
+      webhookSecret: '<GitHub App webhook secret>',
+    }
   }
   const app = await runManifestFlow(session, {
     manifest: redirectUrl => githubAppManifest(appName, options.origin, redirectUrl),
-    read: readSignInApp,
+    read: readApp,
     timeoutMs: options.timeoutMs,
     onReady: async (url) => {
       session.io.info(`Open ${url} to create the GitHub App ${appName}. GitHub asks you to confirm once.`)
@@ -267,9 +280,10 @@ export async function createGitHubApp(session: Session, options: { origin: strin
       session.io.info('Waiting for GitHub...')
     },
   })
-  session.say(`Created the GitHub App ${app.slug ?? appName}${app.htmlUrl
-    ? ` (${app.htmlUrl})`
-    : ''}. Kioku keeps only its client ID and client secret.`)
+  session.masker.add(app.privateKey)
+  session.say(`Created the GitHub App ${app.slug} (ID ${app.id}${app.htmlUrl
+    ? `, ${app.htmlUrl}`
+    : ''}). Kioku keeps its client ID, client secret, private key in PKCS#8 and webhook secret.`)
   return app
 }
 
@@ -292,6 +306,40 @@ export async function collectSecrets(session: Session, options: { existing: Set<
       session.say(`Secret ${name} exists on the Worker. kioku init keeps it.`)
   }
   return secrets
+}
+
+export function appSyncSecrets(app: GitHubAppCredentials): Record<AppSyncSecretName, string> {
+  return {
+    GITHUB_SYNC_APP_ID: app.id,
+    GITHUB_SYNC_PRIVATE_KEY: app.privateKey,
+    GITHUB_SYNC_WEBHOOK_SECRET: app.webhookSecret,
+  }
+}
+
+export async function uploadSecrets(session: Session, cf: Cf, secrets: Record<string, string>): Promise<void> {
+  const names = Object.keys(secrets)
+  if (names.length === 0) {
+    session.say('The Worker has every sync secret with the right value. Nothing to upload.')
+    return
+  }
+  const body = {
+    secrets: Object.fromEntries(names.map(name => [
+      name,
+      { type: 'secret_text', name, text: secrets[name] },
+    ])),
+  }
+  await withSecretFile('sync-secrets.json', JSON.stringify(body), async (path) => {
+    session.say(`Wrote ${names.join(', ')} to ${path} (mode 0600). It is deleted after the upload.`)
+    await cf.change([
+      'workers',
+      'secrets',
+      'bulk-edit',
+      '--worker',
+      WORKER_NAME,
+      '--file',
+      path,
+    ])
+  })
 }
 
 export async function deploy(session: Session, cf: Cf, origin: string, secrets: Partial<Record<SecretName, string>>): Promise<void> {
@@ -352,6 +400,7 @@ Next steps:
   - claude.ai: Settings, Connectors, Add custom connector, URL ${origin}/mcp
   - Claude Code and scripts: create a personal access token at ${origin}/settings/tokens, then follow docs/tokens.md
   - Local development can use the same GitHub App (callback ${LOCAL_CALLBACK}). Put its client ID and a new client secret from the app page in worker/.dev.vars.
+  - Edit notes in Obsidian with Git sync: KIOKU_TOKEN=<token> pnpm kioku sync init --vault personal --repo <you>/<repository> (docs/sync.md)
   - Export your memory at any time: KIOKU_TOKEN=<token> pnpm kioku export --origin ${origin}`
 }
 
@@ -394,13 +443,19 @@ export async function init(session: Session, options: InitOptions): Promise<void
   for (;;) {
     try {
       await deploy(session, cf, origin, secrets)
+      // cf deploy --secrets-file uploads only declared keys, and the production config does not declare the optional GITHUB_SYNC_* secrets.
+      if (github)
+        await uploadSecrets(session, cf, appSyncSecrets(github))
       break
     }
     catch (error) {
-      if (!(error instanceof CommandError) || options.yes || !await session.io.confirm('cf deploy failed. Retry with the same secrets?', true))
+      if (!(error instanceof CommandError) || options.yes || !await session.io.confirm('cf failed. Retry with the same secrets?', true))
         throw error
     }
   }
+
+  if (github && existing.has('GITHUB_SYNC_REPOS'))
+    session.io.info(`The new GitHub App is not installed on the vault repositories yet. Install it at https://github.com/apps/${github.slug}/installations/new and select each repository in GITHUB_SYNC_REPOS.`)
 
   session.say('6. Check')
   await checkDeploy(session, origin, poll)
