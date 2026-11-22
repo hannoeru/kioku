@@ -122,6 +122,57 @@ Each row is the best weight set for that floor. Kioku uses 0.4, the highest floo
 
 **Dedup.** The highest labeled non-duplicate scores 0.662 (a farewell lunch for a person with a note of their own), and the lowest duplicate scores 0.665. A false positive stops a write, so the threshold leaves a margin above the highest non-duplicate. `SIMILAR_MEANING_MIN` is 0.75: precision 1.000, recall 0.600. At 0.80 the recall is 0.400, and at 0.70 it is 0.933 with a margin of only 0.04.
 
+## Rerank experiment (M4)
+
+The design allows an optional rerank of the top 20 with a Workers AI reranker, behind a flag, if the eval shows a gain. The eval shows no gain, so Kioku does not rerank. Commit `76516d4` (branch `feat/m4-rerank`, kept outside `main`) holds the reference implementation that gave these numbers.
+
+**The model.** The Workers AI catalog has one reranker, `@cf/baai/bge-reranker-base` (checked with `cf ai models list --search rerank` in November 2026; `@cf/qwen/qwen3-embedding-0.6b` is an embedding model). The input is `query`, `contexts: [{ text }]` and an optional `top_k`. The output is `response: [{ id, score }]`, sorted by score, where `id` is the index of the context and `score` is a sigmoid relevance in [0, 1]. The generated `Ai_Cf_Baai_Bge_Reranker_Base_Input` type leaves out `query`, but the model page and the API need it. The model was trained on English and Chinese. On a Japanese passage it gives very low scores: for an English question, the Japanese statement of the answer scored 0.0002 and the English statement scored 0.076.
+
+**Method.** `hybridSearch` asked the vault for `max(limit, 20)` fused results, sent the first 20 to the reranker in one call, and ordered all results by one blended score:
+
+`blended = (1 - weight) × fused / topFused + weight × relevance`
+
+`fused` is the fused score after the pinned and recency boosts, `topFused` is the highest fused score of the query, and `relevance` is the reranker score (0 for results after the first 20). The passage for each result was the title and the snippet lines. The eval cached the real score of each query and passage pair (about 1,200 pairs) and the fake AI returned them, so the runs needed no network. A tune test swept the weight on the tune set (69 queries) and checked it on the held-out third (33 queries), with the same split and the same rule for the keyword-strong kinds as the fusion weights.
+
+**Weight sweep.** Weight 0 is the hybrid ranking that Kioku ships.
+
+| Rerank weight | Tune R@5 | Tune MRR | Held-out R@5 | Held-out MRR | Held-out exact R@5 / MRR | Held-out paraphrase R@5 / MRR | Held-out cross_lingual R@5 / MRR | Held-out short_ja R@5 / MRR |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | 0.951 | 0.915 | 0.897 | 0.907 | 1.000 / 1.000 | 0.875 / 0.775 | 0.833 / 0.901 | 0.875 / 1.000 |
+| 0.1 | 0.951 | 0.915 | 0.897 | 0.908 | 1.000 / 1.000 | 0.875 / 0.775 | 0.833 / 0.903 | 0.875 / 1.000 |
+| 0.2 | 0.951 | 0.907 | 0.897 | 0.908 | 1.000 / 1.000 | 0.875 / 0.775 | 0.833 / 0.903 | 0.875 / 1.000 |
+| 0.3 | 0.951 | 0.915 | 0.897 | 0.908 | 1.000 / 1.000 | 0.875 / 0.775 | 0.833 / 0.903 | 0.875 / 1.000 |
+| 0.5 | 0.951 | 0.921 | 0.897 | 0.891 | 1.000 / 1.000 | 0.875 / 0.775 | 0.833 / 0.849 | 0.875 / 1.000 |
+| 0.7 | 0.951 | 0.915 | 0.897 | 0.891 | 1.000 / 1.000 | 0.875 / 0.775 | 0.833 / 0.849 | 0.875 / 1.000 |
+| 1 | 0.926 | 0.870 | 0.897 | 0.845 | 1.000 / 1.000 | 0.875 / 0.775 | 0.944 / 0.796 | 0.625 / 0.786 |
+
+No weight raises held-out recall@5. The best weight on the tune set is 0.5 (tune MRR 0.921 against 0.915), but on the held-out queries it lowers MRR from 0.907 to 0.891, through the cross-lingual queries. Weights 0.1 to 0.3 add 0.001 held-out MRR, which is one query moving by one rank. Pure rerank (weight 1) loses the short Japanese queries (held-out recall@5 0.875 to 0.625).
+
+On all 102 queries through `memory_search`, weight 0.5 gave:
+
+| Query kind | Queries | hybrid R@5 | hybrid MRR | rerank R@5 | rerank MRR |
+| --- | --- | --- | --- | --- | --- |
+| exact | 25 | 1.000 | 1.000 | 1.000 | 1.000 |
+| paraphrase | 26 | 0.923 | 0.854 | 0.923 | 0.828 |
+| cross_lingual | 27 | 0.907 | 0.868 | 0.907 | 0.888 |
+| short_ja | 12 | 0.875 | 0.958 | 0.875 | 0.958 |
+| all positive | 90 | 0.933 | 0.913 | 0.933 | 0.911 |
+
+Negative queries kept the same 4.7 mean false hits in the top 5.
+
+**Longer passages do not help.** A one-time run sent the title and the full note body instead of the snippet (316 more pairs). Every weight below 1 gave the same held-out numbers as the snippet passage, and pure rerank was worse: held-out recall@5 0.862 and MRR 0.863. The snippet passage is not what limits the reranker.
+
+**Latency.** The reranker is one more AI call after the vault search, so it adds its full time to each search. Timed with `cf ai run` from a laptop, five runs each: a call with 1 context took 839 to 1,757 ms (median 956 ms), and a call with 20 long contexts (10,240 input tokens, 512 for each context, 2.9 neurons) took 1,162 to 1,836 ms (median 1,319 ms). Most of each time is the CLI and the network path to the API. The difference, about 360 ms median, is the best estimate of the added time for each search. It was not timed in a Worker. Snippet passages are shorter, so the real cost is likely lower (a guess).
+
+**Conclusion.** The gate was that held-out recall@5 and MRR both improve and no keyword-strong kind drops. Recall@5 does not improve, and MRR drops at the weight that the tune set picks. A rerank would add a second AI call and about 360 ms to each search for no gain, so Kioku does not ship it.
+
+**Repeat the experiment.** Do this when Workers AI adds a new reranker, preferably one that handles many languages:
+
+1. Start a branch from `main` and port the reference implementation from `76516d4` (`git show 76516d4`): `worker/src/search/rerank.ts`, the `RANKING.rerank` flag in `worker/src/search/fuse.ts`, the call in `worker/src/search/hybrid.ts`, the reranker in `worker/test/fakes/semantic.mjs`, the rerank score cache (`worker/test/eval/rerank-scores.json`, `harness.ts`, `scripts/eval`), the `rerank` column in `eval.test.ts` and the weight sweep in `tune.test.ts`.
+2. Set `RERANK_MODEL` to the new model in `rerank.ts`, `scripts/eval/src/cache.ts` and the fake, and check its input and output on its model page.
+3. Run `pnpm eval`. After the embeddings are current, it scores the missing pairs with `cf ai run`, one call for each query. A full refill is about 1,200 pairs in about 100 calls, at most about 170 neurons for `bge-reranker-base`.
+4. Run `pnpm eval:tune` and read the held-out rows. Ship the rerank only if held-out recall@5 and MRR both improve and no keyword-strong kind drops. Otherwise update this section with the new numbers.
+
 ## Results
 
 <!-- eval:results -->
