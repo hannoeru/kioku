@@ -50,7 +50,7 @@ One Worker does all the work. `@cloudflare/workers-oauth-provider` wraps it. `/m
    - Callback URL: `http://localhost:8788/oauth/github/callback`. Add the production callback to the same app when you deploy.
    - Webhook and permissions: as in [Manual steps](#manual-steps), step 3. Sign-in works without them, and Git sync needs them.
 
-3. Copy `worker/.dev.vars.example` to `worker/.dev.vars` and fill it in:
+3. Copy `packages/worker/.dev.vars.example` to `packages/worker/.dev.vars` and fill it in:
    - `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` from the GitHub App.
    - `COOKIE_SECRET`: 32 or more random characters, for example from `openssl rand -base64 48`.
    - `ALLOWED_GITHUB_IDS`: your numeric GitHub user ID (`gh api user --jq .id`). Separate more IDs with commas.
@@ -58,7 +58,7 @@ One Worker does all the work. `@cloudflare/workers-oauth-provider` wraps it. `/m
 4. Start the dev server:
 
    ```sh
-   cd worker
+   cd packages/worker
    pnpm dev
    ```
 
@@ -89,7 +89,7 @@ pnpm kioku init
 
 ### Manual steps
 
-Use these steps if you cannot use `kioku init`, or to see what it does. Kioku uses the [`cf` CLI](https://developers.cloudflare.com/cf/) and `worker/cloudflare.config.ts`. Run the commands in `worker/`. Sign in once with `pnpm exec cf auth login`.
+Use these steps if you cannot use `kioku init`, or to see what it does. Kioku uses the [`cf` CLI](https://developers.cloudflare.com/cf/) and `packages/worker/cloudflare.config.ts`. Run the commands in `packages/worker/`. Sign in once with `pnpm exec cf auth login`.
 
 1. **Choose the public origin.** Use your `workers.dev` URL (`https://kioku.<subdomain>.workers.dev`) or a custom domain, for example `https://kioku.example.com`. `cf build` and `cf deploy` read it from the `KIOKU_PUBLIC_ORIGIN` environment variable. They stop with an error when it is missing or is not an `https` origin with no path, so a build never ships `localhost`. `cf` does not read this variable from `.env` files, so set it in your shell. `pnpm dev` and the tests use `http://localhost:8788` and do not need it.
 
@@ -170,17 +170,17 @@ Use the dashboard to review and correct memory:
 - **Session.** Sign out from the menu under your name. If the session ends before you save, the dashboard keeps the page and your changes, and shows a link that opens the sign-in in a new tab. Then save again.
 - **Settings** has four pages: Vaults (`/settings/vaults`) lists the vaults, creates one and sets the default (a vault cannot be deleted yet), Tokens (`/settings/tokens`) creates and revokes personal access tokens and shows a new token only once, Connected clients (`/settings/clients`) revokes an app such as Claude or ChatGPT, and Export (`/settings/export`) downloads a vault as a zip.
 
-The dashboard treats note text as untrusted. It builds the page from the Markdown syntax tree and never from an HTML string. It shows raw HTML as text, opens only web and mail links, and never loads images from notes. `dashboard/public/_headers` sets a Content-Security-Policy that allows scripts, styles, images, fonts and requests only from your origin. The dashboard bundles its icons and uses system fonts, so it loads nothing from another host.
+The dashboard treats note text as untrusted. It builds the page from the Markdown syntax tree and never from an HTML string. It shows raw HTML as text, opens only web and mail links, and never loads images from notes. `packages/dashboard/public/_headers` sets a Content-Security-Policy that allows scripts, styles, images, fonts and requests only from your origin. The dashboard bundles its icons and uses system fonts, so it loads nothing from another host.
 
-These paths always go to the Worker: `/api/*`, `/mcp`, `/oauth/*`, `/authorize`, `/login` and `/.well-known/*` (`assets.runWorkerFirst` in `worker/cloudflare.config.ts`). Every other page address gets the dashboard.
+These paths always go to the Worker: `/api/*`, `/mcp`, `/oauth/*`, `/authorize`, `/login` and `/.well-known/*` (`assets.runWorkerFirst` in `packages/worker/cloudflare.config.ts`). Every other page address gets the dashboard.
 
 ### Work on the dashboard
 
-- The dashboard is Vue 3 with [Nuxt UI](https://ui.nuxt.com) 4 on Tailwind CSS 4, laid out like the Nuxt UI dashboard template. The theme uses teal as the primary color, neutral grays, a 2 px radius and Pixelarticons icons (`dashboard/plugins.ts`, `dashboard/src/main.css`).
-- `pnpm dev` in `worker/` serves the Worker and the dashboard from one Vite server on http://localhost:8788, with hot reload for `dashboard/`. Sign in at http://localhost:8788/ as in [Run locally](#run-locally). The session cookie has the `__Host-` prefix, so it needs a secure context. Chrome and Firefox treat `http://localhost` as secure, so use one of them.
-- Vite builds the Worker and its assets from `worker/`. So `worker/vite.config.ts` adds the dashboard plugins from `dashboard/plugins.ts`, and `worker/index.html` loads `dashboard/src/main.ts`. `pnpm build` puts the dashboard in the assets of the Build Output, and Workers Builds needs no extra step.
-- Nuxt UI creates some `<style>` elements at runtime, and the Content-Security-Policy blocks them. `dashboard/plugins.ts` turns these off at build time, and `src/main.css` defines the color variables instead. If a Nuxt UI update changes that code, the build stops with a message that names the patch to update.
-- `pnpm --filter @kioku/dashboard typecheck` first writes declarations of the worker to `worker/.cloudflare/dashboard-types/` for the API types from `worker/src/api/v1/contract.ts`. Then a build without output writes `dashboard/auto-imports.d.ts` and `dashboard/components.d.ts` for the Nuxt UI components and composables, and `vue-tsc` runs. Git ignores these files. Run the typecheck once so that your editor finds the types.
+- The dashboard is Vue 3 with [Nuxt UI](https://ui.nuxt.com) 4 on Tailwind CSS 4, laid out like the Nuxt UI dashboard template. The theme uses teal as the primary color, neutral grays, a 2 px radius and Pixelarticons icons (`packages/dashboard/plugins.ts`, `packages/dashboard/src/main.css`).
+- `pnpm dev` in `packages/worker/` serves the Worker and the dashboard from one Vite server on http://localhost:8788, with hot reload for `packages/dashboard/`. Sign in at http://localhost:8788/ as in [Run locally](#run-locally). The session cookie has the `__Host-` prefix, so it needs a secure context. Chrome and Firefox treat `http://localhost` as secure, so use one of them.
+- Vite builds the Worker and its assets from `packages/worker/`. So `packages/worker/vite.config.ts` adds the dashboard plugins from `packages/dashboard/plugins.ts`, and `packages/worker/index.html` loads `packages/dashboard/src/main.ts`. `pnpm build` puts the dashboard in the assets of the Build Output, and Workers Builds needs no extra step.
+- Nuxt UI creates some `<style>` elements at runtime, and the Content-Security-Policy blocks them. `packages/dashboard/plugins.ts` turns these off at build time, and `src/main.css` defines the color variables instead. If a Nuxt UI update changes that code, the build stops with a message that names the patch to update.
+- `pnpm --filter @kioku/dashboard typecheck` first writes declarations of the worker to `packages/worker/.cloudflare/dashboard-types/` for the API types from `packages/worker/src/api/v1/contract.ts`. Then a build without output writes `packages/dashboard/auto-imports.d.ts` and `packages/dashboard/components.d.ts` for the Nuxt UI components and composables, and `vue-tsc` runs. Git ignores these files. Run the typecheck once so that your editor finds the types.
 - `pnpm --filter @kioku/dashboard test` runs the component tests in happy-dom against a fake API.
 
 ## Abuse limits

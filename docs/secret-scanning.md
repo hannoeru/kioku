@@ -1,6 +1,6 @@
 # Secret scanning
 
-Kioku does not store secrets. The vault Durable Object calls `scanForSecrets(text)` from `worker/src/secrets/scan.ts` on each write, edit, restore, import and Git sync file. The scan covers every field that the change writes: the title, the body, the path, the topic key, the tags, the source and the extra frontmatter. Each of them goes to the R2 mirror, and with Git sync on, to the Git history. The scan also covers the `reason` of an archive, a delete and an un-archive, because Kioku keeps it in the audit summary and in the tombstone. If the scan returns findings, the change fails, and `describeSecretFindings(findings)` gives the reason that goes back to the agent. The reason names the rule, the line and the first characters of each secret. It never contains the full secret.
+Kioku does not store secrets. The vault Durable Object calls `scanForSecrets(text)` from `packages/worker/src/secrets/scan.ts` on each write, edit, restore, import and Git sync file. The scan covers every field that the change writes: the title, the body, the path, the topic key, the tags, the source and the extra frontmatter. Each of them goes to the R2 mirror, and with Git sync on, to the Git history. The scan also covers the `reason` of an archive, a delete and an un-archive, because Kioku keeps it in the audit summary and in the tombstone. If the scan returns findings, the change fails, and `describeSecretFindings(findings)` gives the reason that goes back to the agent. The reason names the rule, the line and the first characters of each secret. It never contains the full secret.
 
 ```ts
 interface SecretFinding {
@@ -15,7 +15,7 @@ A preview shows the first 4 characters of the secret, or half of the secret if i
 
 ## How the scan works
 
-The rules are data in `worker/src/secrets/rules.ts`. A rule has one of two kinds.
+The rules are data in `packages/worker/src/secrets/rules.ts`. A rule has one of two kinds.
 
 - A **token** rule has a regular expression that finds a secret by its own shape, such as `ghp_` followed by 36 characters. Capture group 1 is the secret.
 - An **assignment** rule finds a secret by its context: a key such as `DB_PASSWORD` or `api_key`, a separator (`=`, `:`, `:=`, `=>`, `?=`) and a value. One shared regular expression finds all `key = value` pairs. Then each assignment rule tests the key and the value.
@@ -96,12 +96,12 @@ Source: gitleaks `config/gitleaks.toml` at commit `5f6ec56cfa6f8c67648d863582c7a
 ## Add a rule
 
 1. Find the rule in the current gitleaks `config/gitleaks.toml` if it has one. Copy its regular expression, keywords and entropy, and record the gitleaks rule id in `source`. If gitleaks has no rule, use `source: 'kioku'`.
-2. Add the rule to `SECRET_RULES` in `worker/src/secrets/rules.ts`. Put it before the generic assignment rules, so that it wins when both match.
+2. Add the rule to `SECRET_RULES` in `packages/worker/src/secrets/rules.ts`. Put it before the generic assignment rules, so that it wins when both match.
    - Use a token rule when the secret has its own prefix or shape. Put the secret in capture group 1. Use `(?![\w-])` instead of the gitleaks end group.
    - Use an assignment rule when only the key tells you that the value is a secret. Give a `key` expression and a `value` expression for the full value.
    - Write the keywords in lowercase.
    - Give each quantifier an upper limit, and do not put a quantified class next to a class that matches the same characters.
-3. Add a case to `cases` in `worker/test/secrets.test.ts`, with at least one text that the rule must find and one near miss that it must not find, such as a placeholder or a sentence about the token type. Build test secrets with the `random` helper. Do not put real-looking secrets in the source. The test `has a test case for every rule` fails until the case exists.
+3. Add a case to `cases` in `packages/worker/test/secrets.test.ts`, with at least one text that the rule must find and one near miss that it must not find, such as a placeholder or a sentence about the token type. Build test secrets with the `random` helper. Do not put real-looking secrets in the source. The test `has a test case for every rule` fails until the case exists.
 4. Add an input that targets the new expression to the `performance` test if it can backtrack.
 5. Add a row to the table in this file.
 6. Run `pnpm check`.

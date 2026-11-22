@@ -27,7 +27,7 @@ const kioku = defineWorker({
   },
   triggers: [
     triggers.queue({ name: 'kioku-index', maxBatchSize: 10, maxRetries: 5 }),
-    // 03:00 in Asia/Tokyo: the nightly snapshot and reconcile (worker/src/ops/).
+    // 03:00 in Asia/Tokyo: the nightly snapshot and reconcile (src/ops/).
     triggers.scheduled({ schedule: '0 18 * * *' }),
   ],
 })

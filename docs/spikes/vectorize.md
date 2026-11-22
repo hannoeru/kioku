@@ -2,7 +2,7 @@
 
 This spike checks two things before M2. First, that one Vectorize index with one namespace for each vault and metadata indexes on `type`, `status` and `path_prefix` gives the isolation and filters that semantic search needs. Second, what Vectorize costs for about 5,000 vectors at 1,024 dimensions (`@cf/baai/bge-m3`).
 
-The probe is in `scripts/vectorize-probe/`. It has not run against Cloudflare yet. The owner runs it once, as described below.
+The probe is in `packages/vectorize-probe/`. It has not run against Cloudflare yet. The owner runs it once, as described below.
 
 ## Run the probe
 
@@ -39,7 +39,7 @@ The probe is in `scripts/vectorize-probe/`. It has not run against Cloudflare ye
    pnpm probe:vectorize cleanup kioku-probe-<…> --run
    ```
 
-   `pnpm exec cf vectorize list` (in `worker/`) shows any leftover probe indexes.
+   `pnpm exec cf vectorize list` (in `packages/worker/`) shows any leftover probe indexes.
 
 To run the probe again, run step 3 again. Each run makes a new index name and deletes only that index.
 
@@ -89,7 +89,7 @@ Recommendation: store the note's folder as one normalized string, with no leadin
 { "path_prefix": { "$gte": "projects/kioku/", "$lt": "projects/kioku0" } }
 ```
 
-The upper bound is the prefix with its last character raised by one code point (`/` becomes `0`). `prefixRange()` in `scripts/vectorize-probe/src/filters.ts` builds it.
+The upper bound is the prefix with its last character raised by one code point (`/` becomes `0`). `prefixRange()` in `packages/vectorize-probe/src/filters.ts` builds it.
 
 Evidence:
 
@@ -125,7 +125,7 @@ Kioku sends one Vectorize query for each `memory_search` in each vault it search
 
 ### 5,000 vectors at 1,024 dimensions
 
-Assumption: 20 writes a day, so 20 dedup queries a day, added to the searches. `topK` does not change the cost. The table comes from `pnpm probe:vectorize cost`, and the calculator in `scripts/vectorize-probe/src/cost.ts` reproduces the worked example and the "Production" row on the pricing page (see `test/cost.test.ts`).
+Assumption: 20 writes a day, so 20 dedup queries a day, added to the searches. `topK` does not change the cost. The table comes from `pnpm probe:vectorize cost`, and the calculator in `packages/vectorize-probe/src/cost.ts` reproduces the worked example and the "Production" row on the pricing page (see `test/cost.test.ts`).
 
 | Searches / day | Dedup queries / day | Queries / month | Queried dimensions | Stored dimensions | Free: queried fits | Free: stored fits | List price, no allowance | Paid overage / month |
 | ---: | ---: | ---: | ---: | ---: | :---: | :---: | ---: | ---: |

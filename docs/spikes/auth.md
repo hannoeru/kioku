@@ -2,7 +2,7 @@
 
 ## Result
 
-One Worker serves OAuth 2.1, the `/mcp` endpoint and the consent page. `OAuthProvider` from `@cloudflare/workers-oauth-provider` is the outermost wrapper. An MCP client registers through a Client ID Metadata Document (CIMD) or Dynamic Client Registration (DCR), passes the consent page, signs in with GitHub, passes the allowlist and calls the `whoami` tool. `worker/test/auth.test.ts` and `worker/test/mcp.test.ts` prove each step in workerd, with no network.
+One Worker serves OAuth 2.1, the `/mcp` endpoint and the consent page. `OAuthProvider` from `@cloudflare/workers-oauth-provider` is the outermost wrapper. An MCP client registers through a Client ID Metadata Document (CIMD) or Dynamic Client Registration (DCR), passes the consent page, signs in with GitHub, passes the allowlist and calls the `whoami` tool. `packages/worker/test/auth.test.ts` and `packages/worker/test/mcp.test.ts` prove each step in workerd, with no network.
 
 Still open: the owner must connect claude.ai, ChatGPT and Grok to a deployed Worker and record what each client does. The steps are below.
 
@@ -87,16 +87,16 @@ The issuer is the origin of the request (`OAuthProvider` derives it). Use only t
    - Where can this app be installed: only on this account.
 2. Copy the Client ID. Generate a client secret.
 3. Get your numeric GitHub user ID: `gh api user --jq .id`.
-4. Create `worker/.dev.vars` from `worker/.dev.vars.example`:
+4. Create `packages/worker/.dev.vars` from `packages/worker/.dev.vars.example`:
    - `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` from step 2.
    - `COOKIE_SECRET`: 32 or more characters, for example from `openssl rand -base64 48`.
    - `ALLOWED_GITHUB_IDS`: your numeric ID. Separate more IDs with commas.
-5. Run `pnpm dev` in `worker/`.
+5. Run `pnpm dev` in `packages/worker/`.
 6. Connect a client to `http://localhost:8788/mcp`. For example, run `npx @modelcontextprotocol/inspector`, choose Streamable HTTP and use the OAuth flow. Or add the URL to Claude Code with `claude mcp add --transport http kioku http://localhost:8788/mcp`.
 
 ## Deploy and connect hosted clients
 
-The owner does these steps. The other M0 spikes cover the remaining bindings in `worker/cloudflare.config.ts`. [README.md](../../README.md), "Deploy", has the current commands. The client menu names below can change; I did not check them against the live apps.
+The owner does these steps. The other M0 spikes cover the remaining bindings in `packages/worker/cloudflare.config.ts`. [README.md](../../README.md), "Deploy", has the current commands. The client menu names below can change; I did not check them against the live apps.
 
 1. Deploy as [README.md](../../README.md), "Deploy", describes. One GitHub App holds both the local and the production callback URL.
 2. claude.ai: Settings, Connectors, Add custom connector. URL `https://<your-host>/mcp`. Then ask Claude to call `whoami`.

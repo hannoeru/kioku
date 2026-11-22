@@ -47,7 +47,7 @@ export function dashboard(): PluginOption[] {
         if (!patch.find)
           return patch.replace
         if (!code.includes(patch.find))
-          this.error(`@nuxt/ui changed ${patch.file}: "${patch.find}" is gone. Update cspPatches in dashboard/plugins.ts.`)
+          this.error(`@nuxt/ui changed ${patch.file}: "${patch.find}" is gone. Update cspPatches in packages/dashboard/plugins.ts.`)
         return code.replaceAll(patch.find, patch.replace)
       },
       // The dev server and Vitest load modules on demand, so only a full build proves that every target file is still in use.
@@ -56,7 +56,7 @@ export function dashboard(): PluginOption[] {
           return
         const missing = cspPatches.filter(patch => !patched.has(patch.file)).map(patch => patch.file)
         if (missing.length > 0)
-          this.error(`@nuxt/ui no longer loads ${missing.join(', ')}. Update cspPatches in dashboard/plugins.ts.`)
+          this.error(`@nuxt/ui no longer loads ${missing.join(', ')}. Update cspPatches in packages/dashboard/plugins.ts.`)
       },
     },
     vue(),

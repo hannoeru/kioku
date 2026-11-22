@@ -2,7 +2,7 @@
 
 Kioku serves its tools at `/mcp` (Streamable HTTP, MCP SDK v2, stateless). An agent signs in with OAuth or sends a personal access token (PAT) as a bearer token. Every connection needs `memory:read`. The server answers a token without it with HTTP 403 `insufficient_scope`.
 
-The code is in `worker/src/mcp/`:
+The code is in `packages/worker/src/mcp/`:
 
 - `server.ts` builds one `McpServer` per request and registers `whoami`, the tools and the note resources.
 - `tools.ts` holds the 7 memory tools.
@@ -57,9 +57,9 @@ Finds notes by keywords and by meaning, and returns snippets. Annotations: read-
   - `semantic`: vector hits only. The vault Durable Object still applies every filter.
 - If the embedding or the Vectorize query fails or takes more than 2 seconds, Kioku uses keyword search. Then `mode_used` is `keyword` and `notice` gives the reason.
 - Vectorize gets the `type` and `status` filters and the folder part of `path_prefix` (at most 64 bytes, the part that Vectorize indexes). The vault Durable Object checks the full path, `tags` and `since` for each hit, and it also checks `status` again, because vector metadata can be a few seconds old.
-- Keyword search drops common English stopwords (68 words such as `the`, `what`, `I` and `do`, `ENGLISH_STOPWORDS` in `worker/src/search/query.ts`) from the query terms, so that a question in plain English does not match every note through those words. A query of stopwords only keeps all its terms.
+- Keyword search drops common English stopwords (68 words such as `the`, `what`, `I` and `do`, `ENGLISH_STOPWORDS` in `packages/worker/src/search/query.ts`) from the query terms, so that a question in plain English does not match every note through those words. A query of stopwords only keeps all its terms.
 - Vector hits with a cosine score below 0.4 (`vectorMinScore`) are dropped in `auto` and `semantic` mode.
-- Ranking uses Reciprocal Rank Fusion (k = 5) with one weight for each list. All weights are in the table `RANKING` in `worker/src/search/fuse.ts`, and the retrieval eval (`docs/eval.md`) sets them:
+- Ranking uses Reciprocal Rank Fusion (k = 5) with one weight for each list. All weights are in the table `RANKING` in `packages/worker/src/search/fuse.ts`, and the retrieval eval (`docs/eval.md`) sets them:
   - A note whose title or `topic_key` is the same as the query (case-insensitive) comes first.
   - Each keyword list (English BM25, trigram BM25, and the title `LIKE` list for terms shorter than 3 characters) has weight 1. The vector list has weight 4.
   - Pinned notes get a factor of 1.2. Notes of type `event` and `task` lose score with age: a half-life of 30 days, but never below half. Other types do not decay.
@@ -94,7 +94,7 @@ Creates a note, or supersedes one. Annotations: not read-only, not destructive, 
   - `duplicates`: nothing is written. `duplicates` lists the candidates with `score` and `reason` (`topic_key`, `title`, `similar_title` or `similar_meaning`).
 - Dedup has two parts:
   - Keyword dedup finds the same `topic_key`, the same title (case-insensitive), or a title with trigram similarity of 0.6 or more. It does not catch short Japanese title variants such as 東京の天気 and 東京の天気予報.
-  - Semantic dedup catches them. Before the write, the Worker embeds the title and the first paragraph of the body and asks Vectorize for the nearest active notes. The vault Durable Object adds each active note with a cosine score of 0.75 or more (`SIMILAR_MEANING_MIN` in `worker/src/vault/store.ts`) with reason `similar_meaning`.
+  - Semantic dedup catches them. Before the write, the Worker embeds the title and the first paragraph of the body and asks Vectorize for the nearest active notes. The vault Durable Object adds each active note with a cosine score of 0.75 or more (`SIMILAR_MEANING_MIN` in `packages/worker/src/vault/store.ts`) with reason `similar_meaning`.
 - If the embedding or the Vectorize query fails, the write continues with keyword dedup only, and `message` says so.
 - Vectorize shows a note a few seconds after its write. If two writes of near-duplicate notes come in that time, only keyword dedup can catch the second one.
   - `tombstoned`: nothing is written, because the user deleted the same content before.
@@ -142,7 +142,7 @@ The server publishes the resource template `memory://{vault}/{+path}` (MIME type
 
 ## Server instructions
 
-The server sends this text as `instructions` at `initialize`. Change it in `worker/src/mcp/instructions.ts`.
+The server sends this text as `instructions` at `initialize`. Change it in `packages/worker/src/mcp/instructions.ts`.
 
 ```text
 Kioku is the user's long-term memory, shared by all their AI tools. Follow this protocol.
@@ -164,8 +164,8 @@ Kioku is the user's long-term memory, shared by all their AI tools. Follow this 
 
 MCP Inspector is not a dependency. Run it with `npx`.
 
-1. Put the local secrets in `worker/.dev.vars` (see `worker/.dev.vars.example`), with a GitHub app for `http://localhost:8788/oauth/github/callback`.
-2. Start the Worker: `pnpm dev` in `worker/`. It listens on http://localhost:8788.
+1. Put the local secrets in `packages/worker/.dev.vars` (see `packages/worker/.dev.vars.example`), with a GitHub app for `http://localhost:8788/oauth/github/callback`.
+2. Start the Worker: `pnpm dev` in `packages/worker/`. It listens on http://localhost:8788.
 3. To use a PAT, sign in at http://localhost:8788/settings/tokens and create a token with the scopes that you want to test.
 4. List the tools with the Inspector CLI:
 

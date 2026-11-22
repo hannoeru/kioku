@@ -1,6 +1,6 @@
 # Mirror format
 
-The mirror is the Markdown copy of each note in R2. The Queue consumer (`worker/src/indexer/`) writes it after each committed change. The vault Durable Object is the source of truth. You can rebuild a vault from its mirror alone, with the limits in [What the mirror does not keep](#what-the-mirror-does-not-keep).
+The mirror is the Markdown copy of each note in R2. The Queue consumer (`packages/worker/src/indexer/`) writes it after each committed change. The vault Durable Object is the source of truth. You can rebuild a vault from its mirror alone, with the limits in [What the mirror does not keep](#what-the-mirror-does-not-keep).
 
 ## Note file
 
@@ -29,7 +29,7 @@ One SQLite Durable Object per vault holds notes, FTS and links.
 - relates_to [[Cloudflare Vectorize]]
 ```
 
-`renderNote` writes the file and `parseNoteFile` reads it (`worker/src/markdown/note.ts`). `parseNoteFile(renderNote(note))` returns the same note. A test checks this for 500 generated notes and for each awkward value: Japanese text, YAML special characters, empty tags, multiline values, control characters and bodies that start with `---`.
+`renderNote` writes the file and `parseNoteFile` reads it (`packages/worker/src/markdown/note.ts`). `parseNoteFile(renderNote(note))` returns the same note. A test checks this for 500 generated notes and for each awkward value: Japanese text, YAML special characters, empty tags, multiline values, control characters and bodies that start with `---`.
 
 ### Frontmatter fields
 
@@ -62,7 +62,7 @@ Rules for readers and writers:
 
 ### Body syntax
 
-The body is plain Markdown with GitHub extensions. `extractDerived` (`worker/src/markdown/derived.ts`) reads observations and links from it. The syntax follows [basic-memory's note format](https://github.com/basicmachines-co/basic-memory/blob/main/NOTE-FORMAT.md) and its parser, so basic-memory notes import with the same observations and relations.
+The body is plain Markdown with GitHub extensions. `extractDerived` (`packages/worker/src/markdown/derived.ts`) reads observations and links from it. The syntax follows [basic-memory's note format](https://github.com/basicmachines-co/basic-memory/blob/main/NOTE-FORMAT.md) and its parser, so basic-memory notes import with the same observations and relations.
 
 - **Observation.** A list item that starts with `[category]`, then a space and text: `- [reason] Serialized writes #concurrency (from M0)`. `text` is everything after the category, tags and `(context)` included. `tags` are the words that start with `#`, and `#a#b` gives `a` and `b`.
 - **Relation.** A list item of the form `relation [[Target]]` with an optional `(context)` at the end. A relation type with spaces needs quotes: `- "pairs well with" [[Dark Chocolate]]`.
@@ -78,7 +78,7 @@ The parser ignores:
 
 Each pair of relation type and target is kept once. The first one wins.
 
-The parser keeps at most 10,000 observations, 10,000 links and 10,000 tags for each observation. It skips a category, tag, relation type or link target longer than 1,000 characters. These are the limits that the vault accepts in `applyDerived` (`DERIVED_LIMITS` in `worker/src/markdown/derived.ts`), so each valid body gives derived data that the vault accepts.
+The parser keeps at most 10,000 observations, 10,000 links and 10,000 tags for each observation. It skips a category, tag, relation type or link target longer than 1,000 characters. These are the limits that the vault accepts in `applyDerived` (`DERIVED_LIMITS` in `packages/worker/src/markdown/derived.ts`), so each valid body gives derived data that the vault accepts.
 
 Differences from basic-memory:
 

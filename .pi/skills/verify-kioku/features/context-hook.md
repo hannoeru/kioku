@@ -39,5 +39,5 @@ Preconditions:
 
 ## Gotchas
 
-- An OAuth access token needs the GitHub sign-in, so this harness cannot show its 401. `worker/test/api.test.ts` covers it. Report it as unverified here.
+- An OAuth access token needs the GitHub sign-in, so this harness cannot show its 401. `packages/worker/test/api.test.ts` covers it. Report it as unverified here.
 - Claude Code itself is not driven here. The hook contract is plain stdout and exit 0, which the script runs prove.

@@ -4,7 +4,7 @@ The retrieval eval measures how well `memory_search` finds the notes that answer
 
 ## What runs
 
-`worker/test/eval/eval.test.ts` runs in Vitest in workerd, like the other Worker tests, and needs no network:
+`packages/worker/test/eval/eval.test.ts` runs in Vitest in workerd, like the other Worker tests, and needs no network:
 
 1. Write the corpus into a new vault through the vault Durable Object `write` method, with `on_duplicate: "create"`. This is the commit path with supersession. The Worker-side lookup for similar meaning does not run here, because every corpus note must be written.
 2. Run the real Queue consumer (`worker.queue`) on the index jobs that the writes sent. It cuts the notes into chunks, embeds them and writes the vectors.
@@ -27,7 +27,7 @@ The run takes about 5 seconds.
 
 ## The data
 
-All data is in `worker/test/eval/`:
+All data is in `packages/worker/test/eval/`:
 
 | File | Content |
 | --- | --- |
@@ -52,11 +52,11 @@ Queries refer to notes by path, because a path is unique and stays the same in a
 
 - The same agent wrote the notes and the queries. It tried not to copy note wording into the queries, but the set still has the bias of one author. Real questions are better evidence.
 - Notes of type `task` get no vectors (see `docs/vectors.md`), so vector-only search cannot find them. Nine queries expect a task note.
-- The fake Vectorize in `worker/test/fakes/semantic.mjs` ranks by exact cosine similarity over all vectors. Production Vectorize uses approximate nearest-neighbor search. For a few hundred vectors the two give almost the same order, but not always the same scores.
+- The fake Vectorize in `packages/worker/test/fakes/semantic.mjs` ranks by exact cosine similarity over all vectors. Production Vectorize uses approximate nearest-neighbor search. For a few hundred vectors the two give almost the same order, but not always the same scores.
 
 ## Embedding cache
 
-The tests have no Workers AI. The fake AI in `worker/test/fakes/semantic.mjs` gives hashed trigram vectors to all other tests. The eval loads `embeddings.json` into the fake first (`useEmbeddingCache`). Then the fake returns the real bge-m3 vector for each text in the cache.
+The tests have no Workers AI. The fake AI in `packages/worker/test/fakes/semantic.mjs` gives hashed trigram vectors to all other tests. The eval loads `embeddings.json` into the fake first (`useEmbeddingCache`). Then the fake returns the real bge-m3 vector for each text in the cache.
 
 - The key is the SHA-256 of the exact text that the Worker sends, for example `embeddingText(title, chunk)` from the indexer, or the query text from search. The value is the vector as little-endian float32, in base64.
 - A text that is not in the cache is a cache miss. The fake records it and returns a hashed trigram vector, and the eval then fails with `the embedding cache is stale`. The fake records misses instead of failing at once, so one run finds every missing text, from the indexer, the search and the duplicate check.
@@ -69,7 +69,7 @@ Run from the repository root:
 pnpm eval
 ```
 
-`scripts/eval` runs the eval test and reads the texts that the cache did not have. It embeds them with `cf ai run @cf/baai/bge-m3` on the account of your `cf` sign-in (`cf auth login`), 50 texts for each call. Then it runs the eval again. When nothing is missing, it removes the vectors that the run did not use, writes `embeddings.json`, and writes the result tables below. Commit `embeddings.json` and this file together.
+`packages/eval` runs the eval test and reads the texts that the cache did not have. It embeds them with `cf ai run @cf/baai/bge-m3` on the account of your `cf` sign-in (`cf auth login`), 50 texts for each call. Then it runs the eval again. When nothing is missing, it removes the vectors that the run did not use, writes `embeddings.json`, and writes the result tables below. Commit `embeddings.json` and this file together.
 
 Workers AI bills the embedding calls in neurons: bge-m3 costs 1,075 neurons for each million input tokens. A full refill of about 260 texts is less than 40,000 tokens, so less than 45 neurons, far below the free 10,000 neurons a day. A run with a current cache makes no AI call.
 
@@ -77,7 +77,7 @@ Workers AI bills the embedding calls in neurons: bge-m3 costs 1,075 neurons for 
 
 ## Tune the ranking
 
-`worker/test/eval/tune.test.ts` searches the fusion weights. It runs only on request:
+`packages/worker/test/eval/tune.test.ts` searches the fusion weights. It runs only on request:
 
 ```sh
 pnpm eval:tune
@@ -90,7 +90,7 @@ It loads the same vault, gets the vector hits of each query once, and then calls
 The owner's own notes and questions are better evidence than the synthetic set:
 
 1. Export the vault with `pnpm kioku export`. Each file in `notes/<vault>/` has its path and its text.
-2. Add the notes to a new file in `worker/test/eval/corpus/` and add it to `corpus/index.ts`. Remove secrets and private data first, because the files go into Git.
+2. Add the notes to a new file in `packages/worker/test/eval/corpus/` and add it to `corpus/index.ts`. Remove secrets and private data first, because the files go into Git.
 3. Add one entry to `queries.ts` for each question: its kind, the question as you would ask an agent, and the paths of the notes that answer it.
 4. Run `pnpm eval`, check the new tables, and commit.
 
@@ -98,7 +98,7 @@ The owner's own notes and questions are better evidence than the synthetic set:
 
 These numbers were measured with real bge-m3 vectors and the fake Vectorize. They set the constants on main.
 
-**Stopwords.** With the first weights (keyword 1, vector 0.8, k = 60), plain English questions matched unrelated notes through words such as `the`, `what` and `I`. A short word such as `I` or `do` also went to the title `LIKE` list, which matches almost every title. Dropping English stopwords from the keyword terms (`keywordTerms` in `worker/src/search/query.ts`) changed these results:
+**Stopwords.** With the first weights (keyword 1, vector 0.8, k = 60), plain English questions matched unrelated notes through words such as `the`, `what` and `I`. A short word such as `I` or `do` also went to the title `LIKE` list, which matches almost every title. Dropping English stopwords from the keyword terms (`keywordTerms` in `packages/worker/src/search/query.ts`) changed these results:
 
 | Ranking | All R@5 | All MRR | Held-out R@5 | Held-out MRR |
 | --- | --- | --- | --- | --- |
@@ -168,8 +168,8 @@ Negative queries kept the same 4.7 mean false hits in the top 5.
 
 **Repeat the experiment.** Do this when Workers AI adds a new reranker, preferably one that handles many languages:
 
-1. Start a branch from `main` and port the reference implementation from `76516d4 (branch `experiments/rerank`)` (`git show 76516d4`): `worker/src/search/rerank.ts`, the `RANKING.rerank` flag in `worker/src/search/fuse.ts`, the call in `worker/src/search/hybrid.ts`, the reranker in `worker/test/fakes/semantic.mjs`, the rerank score cache (`worker/test/eval/rerank-scores.json`, `harness.ts`, `scripts/eval`), the `rerank` column in `eval.test.ts` and the weight sweep in `tune.test.ts`.
-2. Set `RERANK_MODEL` to the new model in `rerank.ts`, `scripts/eval/src/cache.ts` and the fake, and check its input and output on its model page.
+1. Start a branch from `main` and port the reference implementation from `76516d4 (branch `experiments/rerank`)` (`git show 76516d4`): `packages/worker/src/search/rerank.ts`, the `RANKING.rerank` flag in `packages/worker/src/search/fuse.ts`, the call in `packages/worker/src/search/hybrid.ts`, the reranker in `packages/worker/test/fakes/semantic.mjs`, the rerank score cache (`packages/worker/test/eval/rerank-scores.json`, `harness.ts`, `packages/eval`), the `rerank` column in `eval.test.ts` and the weight sweep in `tune.test.ts`.
+2. Set `RERANK_MODEL` to the new model in `rerank.ts`, `packages/eval/src/cache.ts` and the fake, and check its input and output on its model page.
 3. Run `pnpm eval`. After the embeddings are current, it scores the missing pairs with `cf ai run`, one call for each query. A full refill is about 1,200 pairs in about 100 calls, at most about 170 neurons for `bge-reranker-base`.
 4. Run `pnpm eval:tune` and read the held-out rows. Ship the rerank only if held-out recall@5 and MRR both improve and no keyword-strong kind drops. Otherwise update this section with the new numbers.
 

@@ -38,6 +38,6 @@ Preconditions:
 
 ## Gotchas
 
-- An OAuth access token needs the GitHub sign-in, so this harness cannot show its 401. `worker/test/export.test.ts` covers it. Report it as unverified here.
+- An OAuth access token needs the GitHub sign-in, so this harness cannot show its 401. `packages/worker/test/export.test.ts` covers it. Report it as unverified here.
 - An empty vault gives a zip with only `manifest.json`. Seed first.
 - Write your own logs with a name that does not end in `.txt`. The helper numbers evidence files by counting the `.txt` files in `evidence/`.

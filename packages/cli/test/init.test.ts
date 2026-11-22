@@ -64,7 +64,7 @@ function approveManifest(f: Fake) {
 
 describe('findCheckout', () => {
   it('finds the Kioku checkout from a subdirectory', () => {
-    expect(findCheckout(`${REPO_ROOT}cli/src`).root).toBe(REPO_ROOT.replace(/\/$/, ''))
+    expect(findCheckout(`${REPO_ROOT}packages/cli/src`).root).toBe(REPO_ROOT.replace(/\/$/, ''))
   })
 
   it('says that it must run in a Kioku checkout', () => {

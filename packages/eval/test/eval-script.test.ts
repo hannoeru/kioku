@@ -97,7 +97,7 @@ describe('workers AI output', () => {
 
 describe('eval script', () => {
   it('leaves the embedding cache unchanged when the eval run prints no markers', async () => {
-    const cachePath = resolve(import.meta.dirname, '../../../worker/test/eval/embeddings.json')
+    const cachePath = resolve(import.meta.dirname, '../../worker/test/eval/embeddings.json')
     const before = await readFile(cachePath)
     const bin = await mkdtemp(join(tmpdir(), 'kioku-eval-'))
     try {

@@ -21,7 +21,7 @@
     "eval": "pnpm --filter @kioku/eval eval",
     "eval:tune": "pnpm --filter @kioku/worker exec vitest run test/eval/tune.test.ts --mode tune --silent=false",
     "build": "pnpm -r build",
-    "kioku": "node cli/src/index.ts"
+    "kioku": "node packages/cli/src/index.ts"
   },
   "devDependencies": {
     "@antfu/eslint-config": "10.0.0",

@@ -14,6 +14,6 @@ Kioku has no releases yet. Only the latest commit on `main` gets fixes.
 
 ## Scope
 
-In scope: the Worker in `worker/`, including OAuth, sign-in, personal access tokens, the MCP tools, secret scanning and the R2 mirror.
+In scope: the Worker in `packages/worker/`, including OAuth, sign-in, personal access tokens, the MCP tools, secret scanning and the R2 mirror.
 
 Out of scope: problems in your own Cloudflare or GitHub configuration, and problems in dependencies that have their own security process. Report those upstream.

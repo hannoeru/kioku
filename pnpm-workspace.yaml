@@ -10,11 +10,7 @@ trustPolicy: no-downgrade
 shellEmulator: true
 
 packages:
-  - worker
-  - dashboard
-  - cli
-  - scripts/vectorize-probe
-  - scripts/eval
+  - packages/*
 
 allowBuilds:
   core-js-pure: false

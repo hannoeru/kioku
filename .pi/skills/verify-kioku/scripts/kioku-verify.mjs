@@ -9,7 +9,7 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
-const worker = join(repo, 'worker')
+const worker = join(repo, 'packages/worker')
 const cf = join(worker, 'node_modules/.bin/cf')
 const runsDir = join(repo, '.verify-runs')
 const verifyGithubId = 1
@@ -152,7 +152,7 @@ function headRevision() {
 
 function viteConfig({ dir, port, origin }) {
   return `import { cloudflare } from ${JSON.stringify(join(worker, 'node_modules/@cloudflare/vite-plugin'))}
-import { dashboard } from ${JSON.stringify(join(repo, 'dashboard/plugins.ts'))}
+import { dashboard } from ${JSON.stringify(join(repo, 'packages/dashboard/plugins.ts'))}
 
 export default {
   root: ${JSON.stringify(worker)},
@@ -398,7 +398,7 @@ function devVar(dir, name) {
   return line.slice(name.length + 1)
 }
 
-// Signs the cookie the same way sessionCookie in worker/src/auth/session.ts does (Hono signed cookie, HMAC-SHA256).
+// Signs the cookie the same way sessionCookie in packages/worker/src/auth/session.ts does (Hono signed cookie, HMAC-SHA256).
 function session(run) {
   const { dir } = runPaths(run)
   const value = JSON.stringify({

@@ -1,12 +1,12 @@
 # Operations
 
-Each night a cron trigger runs three jobs for each vault: a snapshot, a reconcile and a Git sync catch-up. The code is in `worker/src/ops/`.
+Each night a cron trigger runs three jobs for each vault: a snapshot, a reconcile and a Git sync catch-up. The code is in `packages/worker/src/ops/`.
 
 ## Schedule
 
-The cron trigger in `worker/cloudflare.config.ts` is `0 18 * * *`. Workers cron uses UTC, so the jobs start at 03:00 in Asia/Tokyo.
+The cron trigger in `packages/worker/cloudflare.config.ts` is `0 18 * * *`. Workers cron uses UTC, so the jobs start at 03:00 in Asia/Tokyo.
 
-The `scheduled` handler in `worker/src/index.ts` reads the vault registry and calls `runNightly` for each registered vault. For each vault it writes the snapshot first, then runs the reconcile, and then runs the Git sync catch-up. The catch-up runs only for a vault with a sync remote. It pulls the branch head when it is not the synced commit, and then commits the pending Kioku changes ([sync.md](sync.md)). When one step fails, the other steps still run. The handler logs each failure (`nightly snapshot failed`, `nightly reconcile failed` or `nightly sync failed`, with the vault) and then throws, so Workers Logs shows the invocation as failed.
+The `scheduled` handler in `packages/worker/src/index.ts` reads the vault registry and calls `runNightly` for each registered vault. For each vault it writes the snapshot first, then runs the reconcile, and then runs the Git sync catch-up. The catch-up runs only for a vault with a sync remote. It pulls the branch head when it is not the synced commit, and then commits the pending Kioku changes ([sync.md](sync.md)). When one step fails, the other steps still run. The handler logs each failure (`nightly snapshot failed`, `nightly reconcile failed` or `nightly sync failed`, with the vault) and then throws, so Workers Logs shows the invocation as failed.
 
 A daily cron on Workers Paid gets up to 15 minutes of CPU time. Workers Free gives a cron 10 ms of CPU time, which is not enough for these jobs.
 
@@ -32,7 +32,7 @@ The date is the UTC date of the scheduled time. A second run on the same date wr
 
 Each JSONL line is one table row as a JSON object. The keys are the SQLite column names, and the values are the stored values without change. Thus `frontmatter_json`, `actor` and `tags_json` stay JSON text inside the JSON line. The order is the SQLite `rowid` order. The snapshot does not include `chunks`, because the indexer makes them again from the bodies.
 
-The Worker reads the vault in pages through Durable Object RPC. Each page is at most about 4 MiB, the same as the export. The zip uses the STORE method of `worker/src/api/zip.ts`.
+The Worker reads the vault in pages through Durable Object RPC. Each page is at most about 4 MiB, the same as the export. The zip uses the STORE method of `packages/worker/src/api/zip.ts`.
 
 ### Memory and upload size
 
@@ -122,7 +122,7 @@ The migration cannot name an old ID that no chunk row holds. An archive, a `task
 
 ### Drift report
 
-The job stores the last report in the vault Durable Object. The dashboard shows it on the Health page (`/vaults/<vault>/health`). It reads it from `GET /api/v1/vaults/<vault>/drift` (the `DriftReport` type in `worker/src/api/v1/contract.ts`). Before the first run, `checked_at` is `null` and the lists are empty.
+The job stores the last report in the vault Durable Object. The dashboard shows it on the Health page (`/vaults/<vault>/health`). It reads it from `GET /api/v1/vaults/<vault>/drift` (the `DriftReport` type in `packages/worker/src/api/v1/contract.ts`). Before the first run, `checked_at` is `null` and the lists are empty.
 
 | Field | Content |
 | --- | --- |
@@ -152,7 +152,7 @@ The answer is `{"outcome":"ok"}` or `{"outcome":"exception"}`, and the log shows
 
 ## Recovery
 
-GitHub sign-in can stop. For example, someone deletes the GitHub App, GitHub is down, or the client secret is lost. Then `/login` does not work, and you cannot open the dashboard to revoke clients, manage tokens or export. The break-glass sign-in at `/recover` gives you a dashboard session without GitHub. The code is in `worker/src/auth/recover.ts`.
+GitHub sign-in can stop. For example, someone deletes the GitHub App, GitHub is down, or the client secret is lost. Then `/login` does not work, and you cannot open the dashboard to revoke clients, manage tokens or export. The break-glass sign-in at `/recover` gives you a dashboard session without GitHub. The code is in `packages/worker/src/auth/recover.ts`.
 
 ### How it works
 
@@ -162,11 +162,11 @@ GitHub sign-in can stop. For example, someone deletes the GitHub App, GitHub is 
 - The burst limit (10 requests for each address and minute) applies to `POST /recover`. The daily sign-in cap does not, so strangers who use up the cap with `/login` cannot block recovery.
 - Each attempt writes a log line `break-glass sign-in` with `result` (`success`, `wrong_token` or `foreign_origin`) and the client address. The token is never logged. A success also writes an audit row with the op `break_glass_sign_in` in the `personal` vault.
 
-The production config does not declare `BREAK_GLASS_TOKEN` (`worker/cloudflare.config.ts`). A declared secret must exist before `cf deploy`, so a declaration would make the secret required. A secret that you set with `cf workers secrets update` stays on the Worker after later deploys. Local `cf dev` declares it, so that `.dev.vars` can load it. When it is not in `.dev.vars`, `cf dev` prints a warning about a missing secret, and `/recover` stays off.
+The production config does not declare `BREAK_GLASS_TOKEN` (`packages/worker/cloudflare.config.ts`). A declared secret must exist before `cf deploy`, so a declaration would make the secret required. A secret that you set with `cf workers secrets update` stays on the Worker after later deploys. Local `cf dev` declares it, so that `.dev.vars` can load it. When it is not in `.dev.vars`, `cf dev` prints a warning about a missing secret, and `/recover` stays off.
 
 ### Set or rotate the token
 
-Set the token before you need it. Run these commands from `worker/`:
+Set the token before you need it. Run these commands from `packages/worker/`:
 
 ```sh
 TOKEN=$(openssl rand -base64 48)

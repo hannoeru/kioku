@@ -23,7 +23,7 @@ Tested build:
 
 ## Table DDL
 
-The source is the custom Drizzle migration `worker/drizzle/0001_fts.sql`. The constructor of `VaultDurableObject` applies all migrations inside `ctx.blockConcurrencyWhile`.
+The source is the custom Drizzle migration `packages/worker/drizzle/0001_fts.sql`. The constructor of `VaultDurableObject` applies all migrations inside `ctx.blockConcurrencyWhile`.
 
 ```sql
 CREATE TABLE IF NOT EXISTS notes (
@@ -58,7 +58,7 @@ Each FTS table has three triggers on `notes` (`AFTER INSERT`, `AFTER DELETE`, `A
 
 ## Query building
 
-The source is `worker/src/search/query.ts` and `worker/src/search/search.ts`.
+The source is `packages/worker/src/search/query.ts` and `packages/worker/src/search/search.ts`.
 
 1. Replace control characters (`\p{Cc}`) with spaces, then trim. A NUL character cuts a bound SQLite string. Before this step, the query `"\0x"` became the LIKE pattern `%` and matched every note.
 2. Count Unicode code points (`[...query].length`), not UTF-16 units.

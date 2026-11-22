@@ -1,6 +1,6 @@
 ---
 name: verify-kioku
-description: Drive a real, isolated Kioku Worker the way an MCP client and the owner's browser do (HTTP, OAuth discovery, PAT-authenticated MCP tool calls, the dashboard with a signed session, Queue to R2 mirror) and capture evidence. Use to prove a change to worker/ or dashboard/ works end to end, beyond pnpm check.
+description: Drive a real, isolated Kioku Worker the way an MCP client and the owner's browser do (HTTP, OAuth discovery, PAT-authenticated MCP tool calls, the dashboard with a signed session, Queue to R2 mirror) and capture evidence. Use to prove a change to packages/worker/ or packages/dashboard/ works end to end, beyond pnpm check.
 ---
 
 # Verify Kioku
@@ -18,12 +18,12 @@ Run `$V` with no arguments for the full command list.
 1. Run `mise install` and `pnpm install` once.
 2. Run `RUN=$($V up)`. Each shell call is new, so keep the printed run id and pass it to every later command.
 
-`up` picks a free port and writes the run to `.verify-runs/<run>/`, which Git ignores. It writes a Vite config for the run to `vite.config.mjs` and starts `cf dev -- --config <run>/vite.config.mjs`. That config loads the same `worker/cloudflare.config.ts` through `@cloudflare/vite-plugin` and the same dashboard plugins as `worker/vite.config.ts` (`dashboard()` from `dashboard/plugins.ts`), so the run serves the dashboard from source. It has these changes:
+`up` picks a free port and writes the run to `.verify-runs/<run>/`, which Git ignores. It writes a Vite config for the run to `vite.config.mjs` and starts `cf dev -- --config <run>/vite.config.mjs`. That config loads the same `packages/worker/cloudflare.config.ts` through `@cloudflare/vite-plugin` and the same dashboard plugins as `packages/worker/vite.config.ts` (`dashboard()` from `packages/dashboard/plugins.ts`), so the run serves the dashboard from source. It has these changes:
 
 - `persistState` is the run's `state/` directory. The vault, KV, Queue and R2 start empty, and the migrations run on first use.
-- `envDir` is the run directory. Its generated `.dev.vars` holds the secrets, with allowlist ID `1`. Your `worker/.dev.vars` and `worker/.cloudflare/state` are not used.
+- `envDir` is the run directory. Its generated `.dev.vars` holds the secrets, with allowlist ID `1`. Your `packages/worker/.dev.vars` and `packages/worker/.cloudflare/state` are not used.
 - The plugin's `config` hook sets `PUBLIC_ORIGIN` to `http://localhost:<port>`.
-- The server listens on `127.0.0.1:<port>` with `strictPort`. The Vite cache is in the run's `vite-cache/`, and type generation is off, so the run writes nothing in `worker/`.
+- The server listens on `127.0.0.1:<port>` with `strictPort`. The Vite cache is in the run's `vite-cache/`, and type generation is off, so the run writes nothing in `packages/worker/`.
 
 It prints the run id only when `/api/health` returns `ok: true`, with `fts` and `trigram` true for every vault. That means the vaults are migrated and usable. Then it records the process groups of the port listener in `run.json`, because Vite runs in a process group of its own. If `cf dev` exits or 120 s pass, it fails, names `dev.log` and gives the `down` command to run.
 

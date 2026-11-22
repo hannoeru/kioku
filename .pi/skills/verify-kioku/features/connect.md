@@ -42,6 +42,6 @@ Preconditions:
 
 ## Gotchas
 
-- The GitHub step after Allow cannot run locally, because it needs a real GitHub App. Report Allow, the GitHub callback and `/login` as unverified here. `worker/test/auth.test.ts` and `pat.test.ts` cover them with mocked GitHub. The token page is the dashboard's `/settings/tokens`; drive it with the [dashboard](./dashboard.md) recipe.
+- The GitHub step after Allow cannot run locally, because it needs a real GitHub App. Report Allow, the GitHub callback and `/login` as unverified here. `packages/worker/test/auth.test.ts` and `pat.test.ts` cover them with mocked GitHub. The token page is the dashboard's `/settings/tokens`; drive it with the [dashboard](./dashboard.md) recipe.
 - Requests must use the run's `localhost:<port>` origin. Another host gets a different OAuth issuer, and `/mcp` refuses it.
 - `token` writes to local KV while the server runs. Use a token right after minting it. If you get a 401, mint it again only after `doctor` passes.

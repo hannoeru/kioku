@@ -25,4 +25,4 @@ Preconditions:
 ## Gotchas
 
 - `cf dev` serves source modules through the Vite dev server. Production uses the bundle from `cf build`. A bundling difference shows up only in a deployed Worker or in `pnpm build`.
-- The local Queue delivers batches by itself. Never run the consumer by hand here. That path belongs to `worker/test/e2e.test.ts`.
+- The local Queue delivers batches by itself. Never run the consumer by hand here. That path belongs to `packages/worker/test/e2e.test.ts`.

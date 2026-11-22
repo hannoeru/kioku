@@ -50,14 +50,14 @@ export interface Checkout {
 export function findCheckout(start: string): Checkout {
   for (let directory = start; ; directory = dirname(directory)) {
     const packageFile = join(directory, 'package.json')
-    if (existsSync(join(directory, 'worker', 'cloudflare.config.ts')) && existsSync(packageFile)
+    if (existsSync(join(directory, 'packages', 'worker', 'cloudflare.config.ts')) && existsSync(packageFile)
       && (JSON.parse(readFileSync(packageFile, 'utf8')) as { name?: string }).name === 'kioku') {
-      const cfBin = join(directory, 'worker', 'node_modules', '.bin', 'cf')
+      const cfBin = join(directory, 'packages', 'worker', 'node_modules', '.bin', 'cf')
       if (!existsSync(cfBin))
-        throw new Error(`The cf CLI is not installed in ${join(directory, 'worker')}. Run pnpm install in ${directory}, then run kioku init again.`)
+        throw new Error(`The cf CLI is not installed in ${join(directory, 'packages', 'worker')}. Run pnpm install in ${directory}, then run kioku init again.`)
       return {
         root: directory,
-        worker: join(directory, 'worker'),
+        worker: join(directory, 'packages', 'worker'),
         cfBin,
       }
     }

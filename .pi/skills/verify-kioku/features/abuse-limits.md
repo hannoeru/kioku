@@ -29,10 +29,10 @@ Let `REG='{"client_name":"Verify limits","redirect_uris":["http://127.0.0.1:9999
 - **Registration cap.** Send registrations 11 to 20 from the addresses `198.51.100.11` to `198.51.100.20`. All are 201. The 21st, from `198.51.100.21`, is 429 with `This server accepts 20 new client registrations per UTC day.`
 - **Existing client.** Open `/authorize` for the first `client_id` (the consent recipe in [connect.md](./connect.md)) from a new address. The status is 200 and the page title is `Allow Verify limits to use Kioku?`. Then `$V mcp $RUN whoami` still answers 200.
 - **Sign-in cap.** Send `GET /login?return_to=%2Ftokens` from a new address each time until the first 429. Count the 302 answers. The 302 answers plus the earlier `/login` and `/authorize` requests of the run add up to 100. The 429 has `Retry-After` with the seconds until 00:00 UTC and the body `This server accepts 100 new sign-in attempts per UTC day. Try again after 00:00 UTC.`
-- **Owner exempt.** Sign a session cookie with `generateSignedCookie` from `hono/cookie` (run node in `worker/`), the run's `COOKIE_SECRET` from `.verify-runs/<run>/.dev.vars`, the name `kioku_session` with `prefix: 'host'`, and the value `{"sid":"verify-session","githubId":1,"login":"verify","expiresAt":<now + 3600>}`. Do not print the secret. `GET /login?return_to=%2Fsettings%2Ftokens` with that cookie is 302 to `/settings/tokens`. Replace the cookie value in the evidence file with `<signed session cookie>`.
+- **Owner exempt.** Sign a session cookie with `generateSignedCookie` from `hono/cookie` (run node in `packages/worker/`), the run's `COOKIE_SECRET` from `.verify-runs/<run>/.dev.vars`, the name `kioku_session` with `prefix: 'host'`, and the value `{"sid":"verify-session","githubId":1,"login":"verify","expiresAt":<now + 3600>}`. Do not print the secret. `GET /login?return_to=%2Fsettings%2Ftokens` with that cookie is 302 to `/settings/tokens`. Replace the cookie value in the evidence file with `<signed session cookie>`.
 
 ## Gotchas
 
-- The reset at 00:00 UTC cannot be shown on a live run. `worker/test/limits.test.ts` covers it with a fake clock. Report it as unverified here.
+- The reset at 00:00 UTC cannot be shown on a live run. `packages/worker/test/limits.test.ts` covers it with a fake clock. Report it as unverified here.
 - The burst limit counts per minute. After a burst check, use another address, or wait for the next minute.
 - A request with no `CF-Connecting-IP` header skips the burst limit. Only local and test requests have no header.

@@ -10,9 +10,9 @@ import { cfEmbed, embedAll } from './workers-ai.ts'
 const MAX_ROUNDS = 3
 
 const root = resolve(import.meta.dirname, '../../..')
-const cachePath = join(root, 'worker/test/eval/embeddings.json')
+const cachePath = join(root, 'packages/worker/test/eval/embeddings.json')
 const docPath = join(root, 'docs/eval.md')
-const cfBinary = join(root, 'worker/node_modules/.bin/cf')
+const cfBinary = join(root, 'packages/worker/node_modules/.bin/cf')
 
 function runEval(): { status: number, stdout: string } {
   const run = spawnSync('pnpm', [

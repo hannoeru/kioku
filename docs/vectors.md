@@ -1,6 +1,6 @@
 # Vectors
 
-The Queue consumer (`worker/src/indexer/`) keeps Vectorize in step with the vault. After each committed change it writes the mirror, then cuts the note into chunks, embeds the changed chunks with `@cf/baai/bge-m3`, and writes one vector per chunk. Keyword search sees a note at once. Vectorize shows it a few seconds later.
+The Queue consumer (`packages/worker/src/indexer/`) keeps Vectorize in step with the vault. After each committed change it writes the mirror, then cuts the note into chunks, embeds the changed chunks with `@cf/baai/bge-m3`, and writes one vector per chunk. Keyword search sees a note at once. Vectorize shows it a few seconds later.
 
 ## Which notes get vectors
 
@@ -14,7 +14,7 @@ The Queue consumer (`worker/src/indexer/`) keeps Vectorize in step with the vaul
 
 ## Chunks
 
-`chunkBody` in `worker/src/semantic/chunk.ts` cuts the body. It gives the same chunks for the same body every time.
+`chunkBody` in `packages/worker/src/semantic/chunk.ts` cuts the body. It gives the same chunks for the same body every time.
 
 1. Cut the body at Markdown headings (`#` to `######`). Headings in fenced code blocks do not count.
 2. If a section is longer than 800 tokens, cut it at blank lines (paragraphs). If a paragraph is still longer than 800 tokens, cut it after a sentence end: `。`, `！`, `？`, `!`, `?`, or `.` followed by a space or the end of the text. Closing quotes and brackets stay with the sentence. A run of text with no sentence end is cut at 800 tokens.
