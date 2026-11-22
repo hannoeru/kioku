@@ -2,3 +2,5 @@ GITHUB_CLIENT_ID=
 GITHUB_CLIENT_SECRET=
 COOKIE_SECRET=
 ALLOWED_GITHUB_IDS=
+# Optional: turns on the break-glass sign-in at /recover (docs/operations.md, Recovery). At least 32 characters.
+# BREAK_GLASS_TOKEN=

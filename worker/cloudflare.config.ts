@@ -15,6 +15,7 @@ const kioku = defineWorker({
       '/oauth/*',
       '/authorize',
       '/login',
+      '/recover',
       '/.well-known/*',
     ],
   },
@@ -62,6 +63,8 @@ export default defineConfig(({ mode }) => {
         GITHUB_CLIENT_SECRET: bindings.secret(),
         COOKIE_SECRET: bindings.secret(),
         ALLOWED_GITHUB_IDS: bindings.secret(),
+        // Optional, so production declares nothing: a declared secret must exist before cf deploy, and an undeclared one is not loaded from .dev.vars.
+        BREAK_GLASS_TOKEN: mode !== 'production' && bindings.secret(),
         VAULT: bindings.durableObject({ worker: kioku, exportName: 'VaultDurableObject' as const }),
         DAILY_LIMITS: bindings.durableObject({ worker: kioku, exportName: 'DailyLimits' as const }),
         BURST_LIMITER: bindings.rateLimit({

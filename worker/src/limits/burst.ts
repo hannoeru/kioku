@@ -1,6 +1,11 @@
 import { tooManyRequests } from './response'
 
-const burstRoutes = new Set(['/oauth/register', '/authorize', '/login'])
+const burstRoutes = new Set([
+  '/oauth/register',
+  '/authorize',
+  '/login',
+  '/recover',
+])
 const periodSeconds = 60
 
 export async function burstLimit(request: Request, env: Env): Promise<Response | undefined> {

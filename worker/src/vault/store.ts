@@ -229,6 +229,10 @@ export class VaultStore {
     this.audit(actor, `${op}_rejected`, noteId, `secret scan: ${rules.join(',')}`, new Date().toISOString())
   }
 
+  breakGlassSignIn(actor: Actor): void {
+    this.audit(actor, 'break_glass_sign_in', null, `dashboard session for GitHub ID ${actor.githubId} from /recover`, new Date().toISOString())
+  }
+
   private audit(actor: Actor, op: string, noteId: string | null, summary: string, at: string): void {
     this.db.insert(audit).values({
       at,

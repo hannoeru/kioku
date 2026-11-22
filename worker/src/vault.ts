@@ -387,6 +387,10 @@ export class VaultDurableObject extends DurableObject<Env> {
     }
   }
 
+  breakGlassSignIn(actor: Actor): void {
+    this.store.breakGlassSignIn(parse(actorSchema, actor))
+  }
+
   audit(input: AuditInput): { items: AuditEntry[], next_cursor: string | null } {
     return auditPage(this.ctx.storage.sql, parse(auditInputSchema, input))
   }
