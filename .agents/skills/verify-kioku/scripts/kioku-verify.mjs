@@ -122,16 +122,6 @@ function listenerGroups(port) {
   ]
 }
 
-function groupAlive(group) {
-  try {
-    process.kill(-group, 0)
-    return true
-  }
-  catch {
-    return false
-  }
-}
-
 function descendsFrom(pid, ancestor) {
   for (let current = pid; current > 1;) {
     if (current === ancestor)
@@ -242,7 +232,7 @@ function isReady(body) {
 }
 
 async function doctor(run) {
-  const { meta } = runPaths(run)
+  const { dir, meta } = runPaths(run)
   const problems = []
   if (!alive(meta.pid))
     problems.push(`process ${meta.pid} is not running`)
@@ -252,7 +242,7 @@ async function doctor(run) {
   const revision = headRevision()
   if (revision !== meta.revision)
     problems.push(`HEAD moved from ${meta.revision.slice(0, 7)} to ${revision.slice(0, 7)}; Vite reloads source changes, but restart if you switched branches`)
-  if (!readFileSync(join(runPaths(run).dir, 'dev.log'), 'utf8').includes(`Delegating to '${join(worker, 'node_modules/vite/bin/vite.js')}' dev`))
+  if (!readFileSync(join(dir, 'dev.log'), 'utf8').includes(`Delegating to '${join(worker, 'node_modules/vite/bin/vite.js')}' dev`))
     problems.push('cf dev did not start the Vite dev server of this checkout; restart with kioku-verify up')
   const { status, body } = await health(meta.origin)
   if (status !== 200)
@@ -314,6 +304,8 @@ async function token(run, scopes = 'memory:read,memory:write,memory:admin', vaul
 }
 
 function tokenFor(run, dir) {
+  if (process.env.KIOKU_VERIFY_TOKEN !== undefined)
+    return process.env.KIOKU_VERIFY_TOKEN
   const path = join(dir, 'tokens')
   const first = existsSync(path)
     ? readFileSync(path, 'utf8').split('\n')[0]
@@ -323,7 +315,7 @@ function tokenFor(run, dir) {
   return first.split(' ')[1]
 }
 
-async function rpc(run, method, params = '{}', bearer) {
+async function rpc(run, method, params = '{}') {
   const { dir, meta } = runPaths(run)
   const request = {
     jsonrpc: '2.0',
@@ -334,7 +326,7 @@ async function rpc(run, method, params = '{}', bearer) {
   const response = await fetch(`${meta.origin}/mcp`, {
     method: 'POST',
     headers: {
-      'authorization': `Bearer ${bearer ?? process.env.KIOKU_VERIFY_TOKEN ?? tokenFor(run, dir)}`,
+      'authorization': `Bearer ${tokenFor(run, dir)}`,
       'content-type': 'application/json',
       'accept': 'application/json, text/event-stream',
     },
@@ -355,7 +347,7 @@ async function context(run, query = '') {
     ? `?${query}`
     : ''}`
   const response = await fetch(`${meta.origin}${path}`, {
-    headers: { authorization: `Bearer ${process.env.KIOKU_VERIFY_TOKEN ?? tokenFor(run, dir)}` },
+    headers: { authorization: `Bearer ${tokenFor(run, dir)}` },
   })
   const text = await response.text()
   const file = saveEvidence(run, `context-${query}`, `> GET ${path} (Authorization: Bearer <run PAT>)\n< HTTP ${response.status}\n< content-type: ${response.headers.get('content-type')}\n${text}\n`)
@@ -371,7 +363,7 @@ async function exportZip(run, query = '') {
     ? `?${query}`
     : ''}`
   const response = await fetch(`${meta.origin}${path}`, {
-    headers: { authorization: `Bearer ${process.env.KIOKU_VERIFY_TOKEN ?? tokenFor(run, dir)}` },
+    headers: { authorization: `Bearer ${tokenFor(run, dir)}` },
   })
   const headers = [...response.headers].map(([name, value]) => `< ${name}: ${value}`).join('\n')
   const body = Buffer.from(await response.arrayBuffer())
@@ -504,11 +496,11 @@ async function down(run) {
   const { dir, meta } = runPaths(run)
   const groups = [
     ...new Set([meta.pid, ...meta.groups]),
-  ].filter(groupAlive)
+  ].filter(group => alive(-group))
   for (const group of groups)
     process.kill(-group, 'SIGTERM')
   const deadline = Date.now() + 30_000
-  while (Date.now() < deadline && (groups.some(groupAlive) || listenerPids(meta.port).length > 0))
+  while (Date.now() < deadline && (groups.some(group => alive(-group)) || listenerPids(meta.port).length > 0))
     await new Promise(done => setTimeout(done, 250))
   if (listenerPids(meta.port).length > 0)
     fail(`port ${meta.port} still has a listener after 30 s; check it before you kill anything`)
