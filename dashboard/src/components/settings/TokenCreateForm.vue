@@ -51,7 +51,7 @@ function submit() {
       <USelect v-model="draft.expires" :items="expiryItems" class="w-40" />
     </UFormField>
     <div>
-      <UButton type="submit" label="Create token" icon="i-lucide-key-round" :loading="props.busy" />
+      <UButton type="submit" label="Create token" icon="i-pixelarticons-key" :loading="props.busy" />
     </div>
   </UForm>
 </template>

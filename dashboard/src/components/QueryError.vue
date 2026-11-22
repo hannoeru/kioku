@@ -17,7 +17,7 @@ const canRetry = computed(() => !(props.error instanceof ApiFailure) || props.er
   <UAlert
     color="error"
     variant="subtle"
-    icon="i-lucide-circle-alert"
+    icon="i-pixelarticons-alert"
     :title="message"
     role="alert"
     :actions="canRetry ? [{ label: 'Try again', color: 'error', variant: 'outline', onClick: () => emit('retry') }] : []"

@@ -51,9 +51,9 @@ const restore = useMutation({
   onSuccess: async (result) => {
     outcome.value = result
     if (result.status === 'updated')
-      toast.add({ title: `Restored. The note is now version ${result.version}.`, color: 'success', icon: 'i-lucide-circle-check' })
+      toast.add({ title: `Restored. The note is now version ${result.version}.`, color: 'success', icon: 'i-pixelarticons-check' })
     if (result.status === 'unchanged')
-      toast.add({ title: 'That version already matches the note. Nothing changed.', icon: 'i-lucide-info' })
+      toast.add({ title: 'That version already matches the note. Nothing changed.', icon: 'i-pixelarticons-info-box' })
     if (result.status === 'updated' || result.status === 'unchanged' || result.status === 'conflict')
       await noteChanged(props.vault, props.note.id)
   },
@@ -84,7 +84,7 @@ const compared = computed(() => before.data.value && after.data.value ? { before
         v-if="outcome?.status === 'conflict'"
         color="error"
         variant="subtle"
-        icon="i-lucide-git-compare"
+        icon="i-pixelarticons-git-branch"
         :title="`The note changed before the restore (it is now version ${outcome.current.version}).`"
         description="Check the list again, then restore."
         role="alert"
@@ -93,7 +93,7 @@ const compared = computed(() => before.data.value && after.data.value ? { before
         v-else-if="outcome?.status === 'rejected'"
         color="error"
         variant="subtle"
-        icon="i-lucide-shield-alert"
+        icon="i-pixelarticons-shield"
         :title="`Not restored: ${outcome.message}`"
         role="alert"
       />
@@ -132,7 +132,7 @@ const compared = computed(() => before.data.value && after.data.value ? { before
             <UButton
               v-if="row.original.version !== props.note.version"
               label="Restore"
-              icon="i-lucide-rotate-ccw"
+              icon="i-pixelarticons-undo"
               color="neutral"
               variant="outline"
               size="sm"

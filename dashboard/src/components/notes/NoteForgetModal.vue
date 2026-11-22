@@ -43,7 +43,7 @@ const forget = useMutation({
   onSuccess: async (result, body) => {
     if (body.mode === 'archive') {
       const outcome = result.results[0]?.result
-      toast.add({ title: outcome === 'archived' ? 'Archived.' : 'This note was already archived.', color: 'success', icon: 'i-lucide-archive' })
+      toast.add({ title: outcome === 'archived' ? 'Archived.' : 'This note was already archived.', color: 'success', icon: 'i-pixelarticons-archive' })
       open.value = false
       await noteChanged(props.vault, props.note.id)
       return
@@ -118,7 +118,7 @@ async function onOpenChange(value: boolean) {
             <UInput v-model="archive.reason" maxlength="500" :disabled="archived" class="w-full" data-field="archive-reason" />
           </UFormField>
           <div class="flex flex-wrap items-center gap-3">
-            <UButton type="submit" label="Archive this note" icon="i-lucide-archive" color="neutral" variant="outline" :loading="forget.isPending.value && forget.variables.value?.mode === 'archive'" :disabled="archived || !archive.reason.trim()" />
+            <UButton type="submit" label="Archive this note" icon="i-pixelarticons-archive" color="neutral" variant="outline" :loading="forget.isPending.value && forget.variables.value?.mode === 'archive'" :disabled="archived || !archive.reason.trim()" />
             <span v-if="archived" class="text-sm text-muted">This note is archived.</span>
           </div>
         </UForm>
@@ -149,7 +149,7 @@ async function onOpenChange(value: boolean) {
             <UInput v-model="remove.confirm" autocomplete="off" spellcheck="false" autocapitalize="off" class="w-full max-w-64" data-field="delete-confirm" />
           </UFormField>
           <div>
-            <UButton type="submit" label="Delete this note" icon="i-lucide-trash-2" color="error" :loading="forget.isPending.value && forget.variables.value?.mode === 'delete'" :disabled="!canDelete" />
+            <UButton type="submit" label="Delete this note" icon="i-pixelarticons-trash" color="error" :loading="forget.isPending.value && forget.variables.value?.mode === 'delete'" :disabled="!canDelete" />
           </div>
         </UForm>
       </div>

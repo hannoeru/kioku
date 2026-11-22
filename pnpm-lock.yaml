@@ -194,9 +194,9 @@ importers:
 
   dashboard:
     dependencies:
-      '@iconify-json/lucide':
-        specifier: 1.2.157
-        version: 1.2.157
+      '@iconify-json/pixelarticons':
+        specifier: 1.2.10
+        version: 1.2.10
       '@nuxt/ui':
         specifier: 4.13.0
         version: 4.13.0(65c5a34ce707cb5d9ee55fed82f4781d)
@@ -1296,8 +1296,8 @@ packages:
     resolution: {integrity: sha512-bV0Tgo9K4hfPCek+aMAn81RppFKv2ySDQeMoSZuvTASywNTnVJCArCZE2FWqpvIatKu7VMRLWlR1EazvVhDyhQ==}
     engines: {node: '>=18.18'}
 
-  '@iconify-json/lucide@1.2.157':
-    resolution: {integrity: sha512-hFOoLrhzbDkDfWdLhrEWHTyUXUkBxV5jrY00XgtI6zDKrwh5jANu0BLXb6xfCS/FeQ6A/9XDvEk4aJovNbOslg==}
+  '@iconify-json/pixelarticons@1.2.10':
+    resolution: {integrity: sha512-bGUjTf8BRz0Abr5VNdy2rEB8eUB0evlaVtD4YlHSC16T7Yj70X8CRhEoetgHJJEbFu61veDWPcg71lp1H1NSSg==}
 
   '@iconify/collections@1.0.767':
     resolution: {integrity: sha512-5FPp/ZWedzBBNPNSaU+nFm6YfGDqaJ3FQ1p1EEnK5LPli5AKmujBZg49ICRtyoxk1k3HulmjkToVouO8fd4lwA==}
@@ -6107,7 +6107,7 @@ snapshots:
 
   '@humanwhocodes/retry@0.4.3': {}
 
-  '@iconify-json/lucide@1.2.157':
+  '@iconify-json/pixelarticons@1.2.10':
     dependencies:
       '@iconify/types': 2.0.0
 

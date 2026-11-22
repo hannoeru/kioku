@@ -19,10 +19,10 @@ const notReady = computed(() => drift.error.value instanceof ApiFailure && drift
 const report = computed(() => drift.data.value)
 const groups = computed(() => report.value
   ? [
-      { key: 'missing_vectors', label: 'Notes without meaning-search vectors', icon: 'i-lucide-scan-search', ids: report.value.missing_vectors, linked: true },
-      { key: 'orphan_vectors', label: 'Vectors of notes that no longer exist', icon: 'i-lucide-unlink', ids: report.value.orphan_vectors, linked: false },
-      { key: 'stale_mirrors', label: 'Markdown copies behind the note', icon: 'i-lucide-file-clock', ids: report.value.stale_mirrors, linked: true },
-      { key: 'orphan_mirrors', label: 'Markdown copies of notes that no longer exist', icon: 'i-lucide-file-x', ids: report.value.orphan_mirrors, linked: false },
+      { key: 'missing_vectors', label: 'Notes without meaning-search vectors', icon: 'i-pixelarticons-zoom-in', ids: report.value.missing_vectors, linked: true },
+      { key: 'orphan_vectors', label: 'Vectors of notes that no longer exist', icon: 'i-pixelarticons-unlink', ids: report.value.orphan_vectors, linked: false },
+      { key: 'stale_mirrors', label: 'Markdown copies behind the note', icon: 'i-pixelarticons-files', ids: report.value.stale_mirrors, linked: true },
+      { key: 'orphan_mirrors', label: 'Markdown copies of notes that no longer exist', icon: 'i-pixelarticons-file-delete', ids: report.value.orphan_mirrors, linked: false },
     ]
   : [])
 const clean = computed(() => groups.value.every(group => group.ids.length === 0))
@@ -46,7 +46,7 @@ const clean = computed(() => groups.value.every(group => group.ids.length === 0)
 
         <UEmpty
           v-if="notReady || (report && !report.checked_at)"
-          icon="i-lucide-calendar-clock"
+          icon="i-pixelarticons-calendar"
           title="No reconcile report exists yet."
           description="The first one appears after the nightly job runs."
           variant="naked"
@@ -65,7 +65,7 @@ const clean = computed(() => groups.value.every(group => group.ids.length === 0)
             v-if="clean"
             color="success"
             variant="subtle"
-            icon="i-lucide-circle-check"
+            icon="i-pixelarticons-check"
             title="Everything matches."
             description="The vectors and the Markdown copies agree with the vault."
           />

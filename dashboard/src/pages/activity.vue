@@ -60,7 +60,7 @@ function opColor(op: string) {
         v-if="noteId"
         color="neutral"
         variant="subtle"
-        icon="i-lucide-filter"
+        icon="i-pixelarticons-filter"
         title="Showing one note only."
         :actions="[{ label: 'Show all notes', color: 'neutral', variant: 'outline', to: { name: 'activity', params: { vault } } }]"
         orientation="horizontal"
@@ -105,7 +105,7 @@ function opColor(op: string) {
             <span v-if="row.original.token_id" class="block text-xs text-muted">access token</span>
           </template>
           <template #empty>
-            <UEmpty icon="i-lucide-activity" title="Nothing is in the audit log yet." variant="naked" />
+            <UEmpty icon="i-pixelarticons-checklist" title="Nothing is in the audit log yet." variant="naked" />
           </template>
         </UTable>
         <div v-if="items.length" class="flex flex-wrap items-center gap-3">

@@ -19,7 +19,7 @@ const confirmOpen = shallowRef(false)
 const revoke = useMutation({
   mutationFn: (client: ClientSummary) => api.revokeClient(client.clientId),
   onSuccess: async (_result, client) => {
-    toast.add({ title: `Revoked ${nameOf(client)}.`, color: 'success', icon: 'i-lucide-circle-check' })
+    toast.add({ title: `Revoked ${nameOf(client)}.`, color: 'success', icon: 'i-pixelarticons-check' })
     await queryClient.invalidateQueries({ queryKey: keys.clients })
   },
 })
@@ -51,7 +51,7 @@ function askRevoke(client: ClientSummary) {
     </div>
     <UEmpty
       v-else-if="clients.data.value?.length === 0"
-      icon="i-lucide-plug"
+      icon="i-pixelarticons-plug"
       title="No app is connected."
       description="Connect one from its MCP settings with the address of this server and /mcp."
       variant="naked"

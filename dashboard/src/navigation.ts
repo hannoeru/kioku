@@ -8,22 +8,22 @@ export interface DashboardLinks {
 export const settingsLinks = [
   {
     label: 'Vaults',
-    icon: 'i-lucide-database',
+    icon: 'i-pixelarticons-database',
     to: { name: 'vaults' },
   },
   {
     label: 'Tokens',
-    icon: 'i-lucide-key-round',
+    icon: 'i-pixelarticons-key',
     to: { name: 'tokens' },
   },
   {
     label: 'Connected clients',
-    icon: 'i-lucide-plug',
+    icon: 'i-pixelarticons-plug',
     to: { name: 'clients' },
   },
   {
     label: 'Export',
-    icon: 'i-lucide-download',
+    icon: 'i-pixelarticons-download',
     to: { name: 'export' },
   },
 ] satisfies NavigationMenuItem[]
@@ -34,25 +34,25 @@ export function dashboardLinks(vault: string, onSelect: () => void): DashboardLi
     main: [
       {
         label: 'Notes',
-        icon: 'i-lucide-notebook-text',
+        icon: 'i-pixelarticons-notebook',
         to: { name: 'notes', params },
         onSelect,
       },
       {
         label: 'Search',
-        icon: 'i-lucide-search',
+        icon: 'i-pixelarticons-search',
         to: { name: 'search', params },
         onSelect,
       },
       {
         label: 'Activity',
-        icon: 'i-lucide-activity',
+        icon: 'i-pixelarticons-checklist',
         to: { name: 'activity', params },
         onSelect,
       },
       {
         label: 'Health',
-        icon: 'i-lucide-heart-pulse',
+        icon: 'i-pixelarticons-heart',
         to: { name: 'health', params },
         onSelect,
       },
@@ -60,7 +60,7 @@ export function dashboardLinks(vault: string, onSelect: () => void): DashboardLi
     settings: [
       {
         label: 'Settings',
-        icon: 'i-lucide-settings',
+        icon: 'i-pixelarticons-settings-cog',
         to: '/settings',
         type: 'trigger',
         defaultOpen: true,

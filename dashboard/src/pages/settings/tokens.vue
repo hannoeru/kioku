@@ -33,7 +33,7 @@ const create = useMutation({
 const revoke = useMutation({
   mutationFn: (token: TokenSummary) => api.revokeToken(token.id),
   onSuccess: async (_result, token) => {
-    toast.add({ title: `Revoked “${token.name}”.`, color: 'success', icon: 'i-lucide-circle-check' })
+    toast.add({ title: `Revoked “${token.name}”.`, color: 'success', icon: 'i-pixelarticons-check' })
     await queryClient.invalidateQueries({ queryKey: keys.tokens })
   },
 })
@@ -87,7 +87,7 @@ function dismiss() {
     <div v-if="tokens.isPending.value" class="grid gap-2 p-4 sm:px-6" role="status" aria-label="Loading tokens">
       <USkeleton v-for="index in 2" :key="index" class="h-14 w-full" />
     </div>
-    <UEmpty v-else-if="tokens.data.value?.length === 0" icon="i-lucide-key-round" title="No tokens yet." variant="naked" class="py-8" />
+    <UEmpty v-else-if="tokens.data.value?.length === 0" icon="i-pixelarticons-key" title="No tokens yet." variant="naked" class="py-8" />
     <ul v-else-if="tokens.data.value" class="divide-y divide-default">
       <li v-for="token in tokens.data.value" :key="token.id" class="flex items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <div class="min-w-0 text-sm">

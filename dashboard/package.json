@@ -10,7 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@iconify-json/lucide": "1.2.157",
+    "@iconify-json/pixelarticons": "1.2.10",
     "@nuxt/ui": "4.13.0",
     "@tanstack/vue-query": "5.108.0",
     "diff": "9.0.0",

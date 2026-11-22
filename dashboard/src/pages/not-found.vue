@@ -15,10 +15,10 @@ const vault = useVault()
     </template>
     <template #body>
       <UEmpty
-        icon="i-lucide-file-question"
+        icon="i-pixelarticons-file-off"
         title="This page does not exist"
         description="Check the address, or go back to your notes."
-        :actions="vault ? [{ label: 'Open notes', icon: 'i-lucide-notebook-text', to: { name: 'notes', params: { vault } } }] : []"
+        :actions="vault ? [{ label: 'Open notes', icon: 'i-pixelarticons-notebook', to: { name: 'notes', params: { vault } } }] : []"
         variant="naked"
         class="py-16"
       />

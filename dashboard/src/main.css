@@ -8,34 +8,22 @@
   --font-serif:
     'Iowan Old Style', 'Palatino Linotype', Palatino, 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', serif;
   --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, 'Osaka-Mono', monospace;
-
-  --color-ai-50: #eef8fb;
-  --color-ai-100: #d4edf4;
-  --color-ai-200: #ade0eb;
-  --color-ai-300: #74c9dc;
-  --color-ai-400: #36aac4;
-  --color-ai-500: #1a8eaa;
-  --color-ai-600: #18728f;
-  --color-ai-700: #1a5d75;
-  --color-ai-800: #1c4e61;
-  --color-ai-900: #1b4253;
-  --color-ai-950: #0d2a37;
 }
 
 @layer theme {
   :root,
   :host {
-    --ui-color-primary-50: var(--color-ai-50);
-    --ui-color-primary-100: var(--color-ai-100);
-    --ui-color-primary-200: var(--color-ai-200);
-    --ui-color-primary-300: var(--color-ai-300);
-    --ui-color-primary-400: var(--color-ai-400);
-    --ui-color-primary-500: var(--color-ai-500);
-    --ui-color-primary-600: var(--color-ai-600);
-    --ui-color-primary-700: var(--color-ai-700);
-    --ui-color-primary-800: var(--color-ai-800);
-    --ui-color-primary-900: var(--color-ai-900);
-    --ui-color-primary-950: var(--color-ai-950);
+    --ui-color-primary-50: var(--color-teal-50);
+    --ui-color-primary-100: var(--color-teal-100);
+    --ui-color-primary-200: var(--color-teal-200);
+    --ui-color-primary-300: var(--color-teal-300);
+    --ui-color-primary-400: var(--color-teal-400);
+    --ui-color-primary-500: var(--color-teal-500);
+    --ui-color-primary-600: var(--color-teal-600);
+    --ui-color-primary-700: var(--color-teal-700);
+    --ui-color-primary-800: var(--color-teal-800);
+    --ui-color-primary-900: var(--color-teal-900);
+    --ui-color-primary-950: var(--color-teal-950);
     --ui-color-success-50: var(--color-green-50);
     --ui-color-success-100: var(--color-green-100);
     --ui-color-success-200: var(--color-green-200);
@@ -69,23 +57,24 @@
     --ui-color-error-800: var(--color-red-800);
     --ui-color-error-900: var(--color-red-900);
     --ui-color-error-950: var(--color-red-950);
-    --ui-color-neutral-50: var(--color-slate-50);
-    --ui-color-neutral-100: var(--color-slate-100);
-    --ui-color-neutral-200: var(--color-slate-200);
-    --ui-color-neutral-300: var(--color-slate-300);
-    --ui-color-neutral-400: var(--color-slate-400);
-    --ui-color-neutral-500: var(--color-slate-500);
-    --ui-color-neutral-600: var(--color-slate-600);
-    --ui-color-neutral-700: var(--color-slate-700);
-    --ui-color-neutral-800: var(--color-slate-800);
-    --ui-color-neutral-900: var(--color-slate-900);
-    --ui-color-neutral-950: var(--color-slate-950);
+    /* Nuxt UI takes over --color-neutral-* and keeps Tailwind's neutral palette as --color-old-neutral-*. */
+    --ui-color-neutral-50: var(--color-old-neutral-50);
+    --ui-color-neutral-100: var(--color-old-neutral-100);
+    --ui-color-neutral-200: var(--color-old-neutral-200);
+    --ui-color-neutral-300: var(--color-old-neutral-300);
+    --ui-color-neutral-400: var(--color-old-neutral-400);
+    --ui-color-neutral-500: var(--color-old-neutral-500);
+    --ui-color-neutral-600: var(--color-old-neutral-600);
+    --ui-color-neutral-700: var(--color-old-neutral-700);
+    --ui-color-neutral-800: var(--color-old-neutral-800);
+    --ui-color-neutral-900: var(--color-old-neutral-900);
+    --ui-color-neutral-950: var(--color-old-neutral-950);
   }
 
   :root,
   :host,
   .light {
-    --ui-primary: var(--ui-color-primary-600);
+    --ui-primary: var(--ui-color-primary-700);
     --ui-success: var(--ui-color-success-700);
     --ui-warning: var(--ui-color-warning-700);
     --ui-error: var(--ui-color-error-600);
@@ -97,6 +86,26 @@
     --ui-warning: var(--ui-color-warning-400);
     --ui-error: var(--ui-color-error-400);
   }
+}
+
+:root {
+  --ui-radius: 0.125rem;
+}
+
+:root,
+.light {
+  --ui-bg: var(--ui-color-neutral-50);
+  --ui-bg-muted: var(--ui-color-neutral-100);
+  --ui-text-inverted: var(--ui-color-neutral-50);
+}
+
+.dark {
+  --ui-bg-inverted: var(--ui-color-neutral-50);
+  --ui-text-highlighted: var(--ui-color-neutral-50);
+  --ui-border-inverted: var(--ui-color-neutral-50);
+  --ui-bg: var(--ui-color-neutral-900);
+  --ui-bg-muted: var(--ui-color-neutral-800);
+  --ui-text-inverted: var(--ui-color-neutral-900);
 }
 
 @layer base {

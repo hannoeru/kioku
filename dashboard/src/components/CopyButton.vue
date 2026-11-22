@@ -12,12 +12,12 @@ async function copy() {
     await navigator.clipboard.writeText(props.text)
   }
   catch {
-    toast.add({ title: 'Copy failed', description: 'Select the text and copy it by hand.', color: 'error', icon: 'i-lucide-circle-alert' })
+    toast.add({ title: 'Copy failed', description: 'Select the text and copy it by hand.', color: 'error', icon: 'i-pixelarticons-alert' })
     return
   }
   clearTimeout(timer)
   copied.value = true
-  toast.add({ title: 'Copied', color: 'success', icon: 'i-lucide-check' })
+  toast.add({ title: 'Copied', color: 'success', icon: 'i-pixelarticons-check' })
   timer = setTimeout(() => {
     copied.value = false
   }, 2500)
@@ -29,7 +29,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 <template>
   <UButton
     :label="copied ? 'Copied' : 'Copy'"
-    :icon="copied ? 'i-lucide-check' : 'i-lucide-copy'"
+    :icon="copied ? 'i-pixelarticons-check' : 'i-pixelarticons-copy'"
     :color="copied ? 'success' : 'neutral'"
     variant="outline"
     :aria-label="props.label"

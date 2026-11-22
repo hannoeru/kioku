@@ -22,7 +22,7 @@ const create = useMutation({
   mutationFn: (name: string) => api.createVault({ name }),
   onSuccess: async ({ vault }) => {
     draft.name = ''
-    toast.add({ title: `Created the vault ${vault.name}.`, color: 'success', icon: 'i-lucide-circle-check' })
+    toast.add({ title: `Created the vault ${vault.name}.`, color: 'success', icon: 'i-pixelarticons-check' })
     await vaultsChanged()
   },
 })
@@ -30,7 +30,7 @@ const create = useMutation({
 const setDefault = useMutation({
   mutationFn: (vault: VaultInfo) => api.setDefaultVault(vault.name),
   onSuccess: async (_result, vault) => {
-    toast.add({ title: `${vault.name} is now the default vault.`, color: 'success', icon: 'i-lucide-circle-check' })
+    toast.add({ title: `${vault.name} is now the default vault.`, color: 'success', icon: 'i-pixelarticons-check' })
     await vaultsChanged()
   },
 })
@@ -48,7 +48,7 @@ const setDefault = useMutation({
       <UFormField label="Name" name="name" required class="min-w-56 flex-1">
         <UInput v-model="draft.name" maxlength="32" placeholder="work" autocomplete="off" class="w-full" />
       </UFormField>
-      <UButton type="submit" label="Create vault" icon="i-lucide-plus" :loading="create.isPending.value" class="mt-6" />
+      <UButton type="submit" label="Create vault" icon="i-pixelarticons-plus" :loading="create.isPending.value" class="mt-6" />
     </UForm>
     <QueryError v-if="create.error.value" :error="create.error.value" />
   </UPageCard>
@@ -67,7 +67,7 @@ const setDefault = useMutation({
       <li v-for="vault in vaults.data.value" :key="vault.name" class="flex items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <div class="min-w-0 text-sm">
           <p class="flex items-center gap-2 font-medium text-highlighted">
-            <UIcon name="i-lucide-database" class="size-4 text-muted" />
+            <UIcon name="i-pixelarticons-database" class="size-4 text-muted" />
             {{ vault.name }}
             <UBadge v-if="vault.default" label="Default" color="primary" variant="subtle" size="sm" />
           </p>

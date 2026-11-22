@@ -76,9 +76,9 @@ const save = useMutation({
       return
     }
     if (result.status === 'updated')
-      toast.add({ title: `Saved. This is now version ${result.version}.`, color: 'success', icon: 'i-lucide-circle-check' })
+      toast.add({ title: `Saved. This is now version ${result.version}.`, color: 'success', icon: 'i-pixelarticons-check' })
     if (result.status === 'unchanged')
-      toast.add({ title: 'The server already had this text. Nothing changed.', icon: 'i-lucide-info' })
+      toast.add({ title: 'The server already had this text. Nothing changed.', icon: 'i-pixelarticons-info-box' })
     if (result.status === 'updated' || result.status === 'unchanged')
       await noteChanged(props.vault, props.note.id)
   },
@@ -146,7 +146,7 @@ function discard() {
     />
 
     <div class="flex flex-wrap items-center gap-3">
-      <UButton type="submit" label="Save changes" icon="i-lucide-save" :loading="save.isPending.value" :disabled="ops.length === 0 || !!conflict" />
+      <UButton type="submit" label="Save changes" icon="i-pixelarticons-save" :loading="save.isPending.value" :disabled="ops.length === 0 || !!conflict" />
       <UButton label="Discard changes" color="neutral" variant="outline" :disabled="ops.length === 0" @click="discard" />
       <span v-if="ops.length === 0" class="text-sm text-muted">No changes yet.</span>
     </div>
@@ -154,7 +154,7 @@ function discard() {
       v-if="outcome?.status === 'rejected'"
       color="error"
       variant="subtle"
-      icon="i-lucide-shield-alert"
+      icon="i-pixelarticons-shield"
       :title="`Not saved: ${outcome.message}`"
       :description="`Remove the secret from the text, then save again. Rules: ${outcome.rules.join(', ')}`"
       role="alert"

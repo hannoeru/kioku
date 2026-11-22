@@ -23,9 +23,9 @@ const note = useQuery(() => ({
 const forgetOpen = shallowRef(false)
 
 const tabs = computed<NavigationMenuItem[]>(() => [
-  { label: 'Read', icon: 'i-lucide-book-open', name: 'note' },
-  { label: 'Edit', icon: 'i-lucide-pencil', name: 'note-edit' },
-  { label: 'History', icon: 'i-lucide-history', name: 'note-history' },
+  { label: 'Read', icon: 'i-pixelarticons-book-open', name: 'note' },
+  { label: 'Edit', icon: 'i-pixelarticons-pencil', name: 'note-edit' },
+  { label: 'History', icon: 'i-pixelarticons-clock', name: 'note-history' },
 ].map(({ name, ...tab }) => ({
   ...tab,
   to: { name, params: { vault: vault.value, id: id.value }, query: route.query },
@@ -41,13 +41,13 @@ const listLink = computed(() => ({ name: 'notes', params: { vault: vault.value }
       <UDashboardNavbar :title="note.data.value?.title ?? 'Note'" :toggle="false" :ui="{ title: 'font-serif text-lg' }">
         <template #leading>
           <UTooltip text="Back to the list">
-            <UButton icon="i-lucide-x" color="neutral" variant="ghost" class="-ms-1.5" :to="listLink" aria-label="Close the note" />
+            <UButton icon="i-pixelarticons-close" color="neutral" variant="ghost" class="-ms-1.5" :to="listLink" aria-label="Close the note" />
           </UTooltip>
         </template>
         <template #right>
           <UTooltip text="Activity of this note">
             <UButton
-              icon="i-lucide-activity"
+              icon="i-pixelarticons-checklist"
               color="neutral"
               variant="ghost"
               :to="{ name: 'activity', params: { vault }, query: { note_id: id } }"
@@ -57,7 +57,7 @@ const listLink = computed(() => ({ name: 'notes', params: { vault: vault.value }
           <UButton
             v-if="note.data.value"
             label="Archive or delete"
-            icon="i-lucide-archive"
+            icon="i-pixelarticons-archive"
             color="neutral"
             variant="outline"
             :ui="{ label: 'max-sm:sr-only' }"
@@ -87,7 +87,7 @@ const listLink = computed(() => ({ name: 'notes', params: { vault: vault.value }
             v-if="note.data.value.superseded_by"
             color="warning"
             variant="subtle"
-            icon="i-lucide-replace"
+            icon="i-pixelarticons-sync"
             title="A newer note replaces this one."
             :actions="[{ label: 'Open the newer note', color: 'warning', variant: 'outline', to: { name: 'note', params: { vault, id: note.data.value.superseded_by } } }]"
             orientation="horizontal"

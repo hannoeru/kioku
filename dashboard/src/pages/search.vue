@@ -86,7 +86,7 @@ function onFilters(next: Filters) {
                 {{ search.data.value.results.length }} {{ search.data.value.results.length === 1 ? 'result' : 'results' }},
                 found by {{ modeNames[search.data.value.mode_used] }} search.
               </p>
-              <UAlert v-if="search.data.value.notice" color="neutral" variant="subtle" icon="i-lucide-info" :title="search.data.value.notice" />
+              <UAlert v-if="search.data.value.notice" color="neutral" variant="subtle" icon="i-pixelarticons-info-box" :title="search.data.value.notice" />
             </div>
             <ul v-if="search.data.value.results.length" class="divide-y divide-default overflow-hidden rounded-lg border border-default">
               <NoteListItem
@@ -96,12 +96,12 @@ function onFilters(next: Filters) {
                 :to="{ name: 'note', params: { vault, id: item.id } }"
               />
             </ul>
-            <UEmpty v-else icon="i-lucide-search-x" title="Nothing matched" description="Try other words, or switch to meaning search." variant="naked" />
+            <UEmpty v-else icon="i-pixelarticons-zoom-out" title="Nothing matched" description="Try other words, or switch to meaning search." variant="naked" />
           </template>
         </template>
         <UEmpty
           v-else
-          icon="i-lucide-search"
+          icon="i-pixelarticons-search"
           title="Search your memory"
           description="Type what you are looking for. Meaning search also finds notes in other languages. Press ⌘K (Ctrl+K) anywhere for a quick lookup."
           variant="naked"
