@@ -10,6 +10,7 @@ import { API_BASE } from './api/v1/contract'
 import { apiV1Routes } from './api/v1/routes'
 import { parsePublicOrigin } from './auth/config'
 import { defaultVaults } from './auth/props'
+import { recoverRoutes } from './auth/recover'
 import { authRoutes } from './auth/routes'
 import { memoryScopes } from './auth/scopes'
 import { burstLimit } from './limits/burst'
@@ -32,6 +33,7 @@ app.get('/api/health', async (c) => {
 app.use('/authorize', signInCap)
 app.use('/login', signInCap)
 app.route('/', authRoutes(publicOrigin))
+app.route('/', recoverRoutes(publicOrigin))
 app.route('/', exportRoutes())
 app.route('/', importRoutes())
 app.route('/', reindexRoutes())

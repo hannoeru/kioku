@@ -134,3 +134,57 @@ curl 'http://localhost:8788/cdn-cgi/local/scheduled?cron=0+18+*+*+*&format=json'
 ```
 
 The answer is `{"outcome":"ok"}` or `{"outcome":"exception"}`, and the log shows the failures. Local Vectorize and Workers AI need remote bindings. Without them, the reconcile fails when it must call Vectorize, but the snapshot still runs. The `verify-kioku` skill starts an isolated instance where you can do this.
+
+## Recovery
+
+GitHub sign-in can stop. For example, someone deletes the GitHub App, GitHub is down, or the client secret is lost. Then `/login` does not work, and you cannot open the dashboard to revoke clients, manage tokens or export. The break-glass sign-in at `/recover` gives you a dashboard session without GitHub. The code is in `worker/src/auth/recover.ts`.
+
+### How it works
+
+- `BREAK_GLASS_TOKEN` is an optional Worker secret of at least 32 characters. When it is not set, `/recover` answers 404 and the feature is off. A value shorter than 32 characters makes `/recover` fail with 500.
+- `GET /recover` shows a form with one password field. `POST /recover` compares the token in constant time. The request must have the same `Origin` as the server.
+- A correct token sets the normal `__Host-kioku_session` cookie for the first ID in `ALLOWED_GITHUB_IDS`, with the login `break-glass`, and redirects to `/`. The session lasts 12 hours, the same as after GitHub sign-in.
+- The burst limit (10 requests for each address and minute) and the daily sign-in cap (100 attempts for each UTC day, shared with `/login` and `/authorize`) apply to `POST /recover`.
+- Each attempt writes a log line `break-glass sign-in` with `result` (`success`, `wrong_token` or `foreign_origin`) and the client address. The token is never logged. A success also writes an audit row with the op `break_glass_sign_in` in the `personal` vault.
+
+The production config does not declare `BREAK_GLASS_TOKEN` (`worker/cloudflare.config.ts`). A declared secret must exist before `cf deploy`, so a declaration would make the secret required. A secret that you set with `cf workers secrets update` stays on the Worker after later deploys. Local `cf dev` declares it, so that `.dev.vars` can load it. When it is not in `.dev.vars`, `cf dev` prints a warning about a missing secret, and `/recover` stays off.
+
+### Set or rotate the token
+
+Set the token before you need it. Run these commands from `worker/`:
+
+```sh
+TOKEN=$(openssl rand -base64 48)
+printf '%s\n' "$TOKEN"
+pnpm exec cf workers secrets update BREAK_GLASS_TOKEN --worker kioku --type secret_text --text "$TOKEN"
+unset TOKEN
+```
+
+Write the printed token down and keep it offline, for example on paper in a safe place or in a password manager that does not depend on GitHub. Do not put it in the repository, in a shell history file or in a note in Kioku.
+
+To rotate the token, run the same commands again. The new value replaces the old one when the new Worker version is live. Sessions that exist stay valid until they expire. To end them as well, rotate `COOKIE_SECRET`.
+
+To turn the feature off, delete the secret:
+
+```sh
+pnpm exec cf workers secrets delete BREAK_GLASS_TOKEN --worker kioku
+```
+
+### Sign in with the token
+
+1. Open `<public origin>/recover`.
+2. Enter the token and select **Sign in**.
+3. In the dashboard, do the repair: revoke clients, manage tokens or export the vault.
+4. Look at the audit log of the `personal` vault. Each `break_glass_sign_in` row that you did not make means that someone else has the token. Rotate it at once.
+
+### Change the allowlist
+
+The Worker cannot change its own secrets. To change who can sign in, update `ALLOWED_GITHUB_IDS` from the terminal:
+
+```sh
+pnpm exec cf workers secrets update ALLOWED_GITHUB_IDS --worker kioku --type secret_text --text '<numeric GitHub user IDs, separated by commas>'
+```
+
+Get a numeric ID with `gh api users/<login> --jq .id`. The break-glass sign-in uses the first ID in the list. A session for an ID that is no longer in the list stops working at once.
+
+To repair GitHub sign-in itself, make a new GitHub App or a new client secret as in the README "Deploy" section. Then update `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` with the same command.
