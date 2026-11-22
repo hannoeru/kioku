@@ -1,17 +1,20 @@
 /// <reference types="vite/client" />
 import type { VaultDurableObject } from '../../src/vault'
 import type { VectorHitInput } from '../../src/vault/inputs'
+import type { SearchResult } from '../../src/vault/recall'
 import type { ModeReport, QueryRun } from './metrics'
 import type { EvalQuery, QueryKind } from './types'
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import { RANKING } from '../../src/search/fuse'
+import { rerank } from '../../src/search/rerank'
 import { nearestNotes, SEARCH_TOP_K, vectorFilter } from '../../src/search/semantic'
 import { actor } from '../fixtures/vault'
 import { expectCacheCurrent, loadEvalVault } from './harness'
 import { modeReport, modeTable } from './metrics'
 import { queries } from './queries'
+import { queryKinds } from './types'
 
 type Weights = Pick<typeof RANKING, 'keyword' | 'vector' | 'rrfK' | 'vectorMinScore'>
 
@@ -22,6 +25,7 @@ const GRID = {
   vectorMinScore: [0, 0.35, 0.4, 0.45, 0.5],
 }
 const KEYWORD_STRONG: QueryKind[] = ['exact', 'short_ja']
+const RERANK_WEIGHTS = [0, 0.1, 0.2, 0.3, 0.5, 0.7, 1]
 
 function holdOut(all: EvalQuery[]): { tune: EvalQuery[], heldOut: EvalQuery[] } {
   const seen = new Map<QueryKind, number>()
@@ -140,6 +144,65 @@ describe.runIf(import.meta.env.MODE === 'tune')('ranking weights', () => {
         vector: results.vector.all,
         current: results.current.all,
         best: best.all,
+      }),
+    ].join('\n'))
+    expect(best).toBeDefined()
+  })
+
+  it('sweeps the rerank weight on the fused top N and checks it on the held-out third', { timeout: 600_000 }, async () => {
+    const vault = await loadEvalVault()
+    const hits = new Map<string, VectorHitInput[]>()
+    for (const query of queries)
+      hits.set(query.id, await nearestNotes(env, vault.name, query.query, vectorFilter(), SEARCH_TOP_K))
+    const fused = await runInDurableObject(vault.stub, (instance: VaultDurableObject) => new Map(queries.map(query => [
+      query.id,
+      instance.search(actor, {
+        query: query.query,
+        limit: RANKING.rerank.topN,
+        mode: 'hybrid',
+        vector: hits.get(query.id)!,
+      }),
+    ])))
+    const { tune, heldOut } = holdOut(queries)
+    const shipped = RANKING.rerank.weight
+    const sweep: { weight: number, tune: ModeReport, heldOut: ModeReport, all: ModeReport }[] = []
+    try {
+      for (const weight of RERANK_WEIGHTS) {
+        RANKING.rerank.weight = weight
+        const ranked = new Map<string, SearchResult[]>()
+        for (const query of queries)
+          ranked.set(query.id, await rerank(env.AI, query.query, fused.get(query.id)!))
+        const runs = (set: EvalQuery[]): QueryRun[] => set.map(query => ({
+          query,
+          ranked: ranked.get(query.id)!.slice(0, 10).map(hit => hit.path),
+        }))
+        sweep.push({
+          weight,
+          tune: modeReport(runs(tune)),
+          heldOut: modeReport(runs(heldOut)),
+          all: modeReport(runs(queries)),
+        })
+      }
+    }
+    finally {
+      RANKING.rerank.weight = shipped
+    }
+    await expectCacheCurrent()
+
+    const fusedOnly = sweep.find(entry => entry.weight === 0)!
+    const allowed = sweep.filter(entry => keepsKeywordKinds(entry.tune, fusedOnly.tune))
+    const best = allowed.sort((a, b) => objective(b.tune) - objective(a.tune))[0]!
+    const kinds = queryKinds.filter(kind => kind !== 'negative')
+    console.warn([
+      `KIOKU_EVAL_TUNE rerank top ${RANKING.rerank.topN}, tune ${tune.length} queries, held out ${heldOut.length}; weight 0 is the fused order`,
+      `| Rerank weight | Tune R@5 | Tune MRR | Held-out R@5 | Held-out MRR | ${kinds.map(kind => `Held-out ${kind} R@5 / MRR`).join(' | ')} |`,
+      `| --- | --- | --- | --- | --- | ${kinds.map(() => '---').join(' | ')} |`,
+      ...sweep.map(entry => `| ${entry.weight} | ${entry.tune.overall.recallAt5.toFixed(3)} | ${entry.tune.overall.mrr.toFixed(3)} | ${entry.heldOut.overall.recallAt5.toFixed(3)} | ${entry.heldOut.overall.mrr.toFixed(3)} | ${kinds.map(kind => `${entry.heldOut.byKind[kind]!.recallAt5.toFixed(3)} / ${entry.heldOut.byKind[kind]!.mrr.toFixed(3)}`).join(' | ')} |`),
+      '',
+      `Best weight on the tune set that keeps the keyword-strong kinds: ${best.weight}. Full set by kind:`,
+      modeTable({
+        fused: fusedOnly.all,
+        [`rerank ${best.weight}`]: best.all,
       }),
     ].join('\n'))
     expect(best).toBeDefined()

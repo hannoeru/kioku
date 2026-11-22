@@ -5,6 +5,7 @@ import { z } from 'zod'
 
 export const MODEL = '@cf/baai/bge-m3'
 export const DIMENSIONS = 1024
+export const RERANK_MODEL = '@cf/baai/bge-reranker-base'
 
 const cacheSchema = z.object({
   model: z.literal(MODEL),
@@ -49,4 +50,29 @@ export function keepOnly(cache: EmbeddingCache, keys: Iterable<string>): Embeddi
       vectors[key] = vector
   }
   return { ...cache, vectors }
+}
+
+const rerankCacheSchema = z.object({
+  model: z.literal(RERANK_MODEL),
+  scores: z.record(z.string().regex(/^[0-9a-f]{64}$/), z.number()),
+})
+
+export type RerankCache = z.infer<typeof rerankCacheSchema>
+
+export function pairKey(query: string, text: string): string {
+  return textKey(JSON.stringify([query, text]))
+}
+
+export async function readRerankCache(path: string): Promise<RerankCache> {
+  return rerankCacheSchema.parse(JSON.parse(await readFile(path, 'utf8')))
+}
+
+export async function writeRerankCache(path: string, cache: RerankCache, used: Iterable<string>): Promise<void> {
+  const scores: Record<string, number> = {}
+  for (const key of [...used].sort()) {
+    const score = cache.scores[key]
+    if (score !== undefined)
+      scores[key] = score
+  }
+  await writeFile(path, `${JSON.stringify({ ...cache, scores }, null, 2)}\n`)
 }

@@ -9,12 +9,15 @@ import { patConnection, testEnv } from '../fixtures/mcp'
 import { actor, openVault } from '../fixtures/vault'
 import { corpus } from './corpus'
 import cache from './embeddings.json'
+import rerankCache from './rerank-scores.json'
 
 const QUEUE_BATCH = 10
 
 interface EmbeddingCache {
   useEmbeddingCache: (vectors: Record<string, string>) => Promise<void>
   embeddingCacheReport: () => Promise<{ used: string[], missing: string[] }>
+  useRerankCache: (scores: Record<string, number>) => Promise<void>
+  rerankCacheReport: () => Promise<{ used: string[], missing: [string, string][] }>
 }
 
 const ai = env.AI as unknown as EmbeddingCache
@@ -76,6 +79,7 @@ async function runIndexer(jobs: IndexJob[]): Promise<void> {
 
 export async function loadEvalVault(scopes: Parameters<typeof patConnection>[0] = ['memory:write']): Promise<EvalVault> {
   await ai.useEmbeddingCache(cache.vectors)
+  await ai.useRerankCache(rerankCache.scores)
   const connection = await patConnection(scopes)
   const name = connection.vaults[0]!
   const stub = openVault(name)
@@ -89,5 +93,10 @@ export async function expectCacheCurrent(): Promise<void> {
   console.warn(`KIOKU_EVAL_USED ${JSON.stringify(used)}`)
   for (const text of missing)
     console.warn(`KIOKU_EVAL_MISSING ${JSON.stringify(text)}`)
+  const rerank = await ai.rerankCacheReport()
+  console.warn(`KIOKU_EVAL_RERANK_USED ${JSON.stringify(rerank.used)}`)
+  for (const pair of rerank.missing)
+    console.warn(`KIOKU_EVAL_RERANK_MISSING ${JSON.stringify(pair)}`)
   expect(missing, 'the embedding cache is stale: run pnpm eval at the repository root').toEqual([])
+  expect(rerank.missing, 'the rerank score cache is stale: run pnpm eval at the repository root').toEqual([])
 }

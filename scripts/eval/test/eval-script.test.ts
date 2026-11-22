@@ -1,9 +1,9 @@
 import { Buffer } from 'node:buffer'
 import { describe, expect, it } from 'vitest'
-import { decodeVector, DIMENSIONS, encodeVector, keepOnly, MODEL, textKey } from '../src/cache.ts'
+import { decodeVector, DIMENSIONS, encodeVector, keepOnly, MODEL, pairKey, RERANK_MODEL, textKey } from '../src/cache.ts'
 import { replaceResults, RESULTS_END, RESULTS_START } from '../src/docs.ts'
 import { parseEvalOutput } from '../src/markers.ts'
-import { BATCH_SIZE, embedAll, parseEmbedOutput } from '../src/workers-ai.ts'
+import { BATCH_SIZE, embedAll, parseEmbedOutput, parseRerankOutput, RERANK_BATCH_SIZE, rerankAll } from '../src/workers-ai.ts'
 
 const vector = Array.from({ length: DIMENSIONS }, (_, index) => Math.fround(Math.sin(index)))
 
@@ -20,6 +20,10 @@ describe('embedding cache', () => {
 
   it('refuses a vector with the wrong dimensions', () => {
     expect(() => encodeVector([1, 2, 3])).toThrow(`expected ${DIMENSIONS} dimensions, got 3`)
+  })
+
+  it('keys a rerank pair by the SHA-256 of the JSON array of the query and the text', () => {
+    expect(pairKey('q', 't')).toBe(textKey('["q","t"]'))
   })
 
   it('keeps only the vectors of the texts that the last run used', () => {
@@ -42,12 +46,18 @@ describe('eval output', () => {
       'KIOKU_EVAL_USED ["k1","k2"]',
       'KIOKU_EVAL_MISSING "line one\\nline two"',
       'KIOKU_EVAL_MISSING "東京"',
+      'KIOKU_EVAL_RERANK_USED ["p1"]',
+      'KIOKU_EVAL_RERANK_MISSING ["東京","title\\nsnippet"]',
       'KIOKU_EVAL_REPORT {"modes":"| a |","negative":"| b |"}',
       ' ✓ test/eval/eval.test.ts',
     ].join('\n')
     expect(parseEvalOutput(stdout)).toEqual({
       used: ['k1', 'k2'],
       missing: ['line one\nline two', '東京'],
+      rerankUsed: ['p1'],
+      rerankMissing: [
+        ['東京', 'title\nsnippet'],
+      ],
       report: { modes: '| a |', negative: '| b |' },
     })
   })
@@ -83,5 +93,46 @@ describe('workers AI output', () => {
     })
     expect(sizes).toEqual([BATCH_SIZE, BATCH_SIZE, 1])
     expect(vectors.map(([value]) => value)).toEqual(texts.map(Number))
+  })
+})
+
+describe('workers AI rerank output', () => {
+  it('puts each score back at the index of its text, whatever the response order', () => {
+    expect(parseRerankOutput(JSON.stringify({
+      meta: {},
+      response: [
+        { id: 1, score: 0.9 },
+        { id: 0, score: 0.1 },
+      ],
+    }), 2)).toEqual([0.1, 0.9])
+  })
+
+  it('rejects a response that leaves out a text', () => {
+    expect(() => parseRerankOutput(JSON.stringify({
+      response: [
+        { id: 0, score: 0.5 },
+      ],
+    }), 2)).toThrow(`${RERANK_MODEL} returned 1 scores for 2 texts`)
+  })
+
+  it('sends one call per query in batches and keeps the pair order', async () => {
+    const pairs: [string, string][] = [
+      ...Array.from({ length: RERANK_BATCH_SIZE + 1 }, (_, index): [string, string] => [
+        'a',
+        String(index),
+      ]),
+      ['b', '100'],
+    ]
+    const calls: [string, number][] = []
+    const scores = await rerankAll(pairs, async (query, texts) => {
+      calls.push([query, texts.length])
+      return texts.map(Number)
+    })
+    expect(calls).toEqual([
+      ['a', RERANK_BATCH_SIZE],
+      ['a', 1],
+      ['b', 1],
+    ])
+    expect(scores).toEqual(pairs.map(([, text]) => Number(text)))
   })
 })

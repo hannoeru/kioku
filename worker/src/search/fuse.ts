@@ -12,6 +12,11 @@ export const RANKING = {
     halfLifeDays: 30,
     floor: 0.5,
   },
+  rerank: {
+    enabled: false,
+    topN: 20,
+    weight: 0.5,
+  },
 }
 
 export interface RankedList {

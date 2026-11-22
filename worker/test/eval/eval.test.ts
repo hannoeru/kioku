@@ -2,6 +2,7 @@ import type { ModeReport, QueryRun } from './metrics'
 import type { QueryKind } from './types'
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vitest'
+import { RANKING } from '../../src/search/fuse'
 import { DEDUP_TOP_K, dedupText, nearestNotes, vectorFilter } from '../../src/search/semantic'
 import { SIMILAR_MEANING_MIN } from '../../src/vault/store'
 import { tool } from '../fixtures/mcp'
@@ -11,9 +12,10 @@ import { modeReport, modeTable, negativeTable, sweepTable, thresholdSweep } from
 import { queries } from './queries'
 
 const searchModes = {
-  keyword: { mode: 'keyword', used: 'keyword' },
-  vector: { mode: 'semantic', used: 'semantic' },
-  hybrid: { mode: 'auto', used: 'hybrid' },
+  keyword: { mode: 'keyword', used: 'keyword', rerank: false },
+  vector: { mode: 'semantic', used: 'semantic', rerank: false },
+  hybrid: { mode: 'auto', used: 'hybrid', rerank: false },
+  rerank: { mode: 'auto', used: 'hybrid', rerank: true },
 } as const
 
 const SEARCH_LIMIT = 10
@@ -33,15 +35,22 @@ it('hybrid search ranks the eval set at least as well as keyword-only search, an
   const vault = await loadEvalVault()
 
   const reports: Record<string, ModeReport> = {}
-  for (const [name, { mode, used }] of Object.entries(searchModes)) {
+  const shipped = RANKING.rerank.enabled
+  for (const [name, { mode, used, rerank }] of Object.entries(searchModes)) {
+    RANKING.rerank.enabled = rerank
     const runs: QueryRun[] = []
-    for (const query of queries) {
-      const found = await tool(vault.connection, 'memory_search', { query: query.query, mode, limit: SEARCH_LIMIT })
-      expect(found.structuredContent.mode_used, `${query.id} ran ${name} search`).toBe(used)
-      runs.push({
-        query,
-        ranked: found.structuredContent.results.map((hit: { path: string }) => hit.path),
-      })
+    try {
+      for (const query of queries) {
+        const found = await tool(vault.connection, 'memory_search', { query: query.query, mode, limit: SEARCH_LIMIT })
+        expect(found.structuredContent.mode_used, `${query.id} ran ${name} search`).toBe(used)
+        runs.push({
+          query,
+          ranked: found.structuredContent.results.map((hit: { path: string }) => hit.path),
+        })
+      }
+    }
+    finally {
+      RANKING.rerank.enabled = shipped
     }
     reports[name] = modeReport(runs)
   }
@@ -74,7 +83,10 @@ it('hybrid search ranks the eval set at least as well as keyword-only search, an
     dedup: `${sweepTable(sweep)}\n\nSIMILAR_MEANING_MIN is ${SIMILAR_MEANING_MIN}. Pair scores (duplicate, score): ${pairs.map(pair => `${pair.id} ${pair.duplicate ? 'dup' : 'not'} ${pair.score?.toFixed(3) ?? '-'}`).join(', ')}.`,
   })}`)
 
-  const { keyword, hybrid } = reports
+  const keyword = reports.keyword
+  const hybrid = shipped
+    ? reports.rerank
+    : reports.hybrid
   expect(hybrid!.overall.recallAt5, 'hybrid recall@5 is not below keyword-only').toBeGreaterThanOrEqual(keyword!.overall.recallAt5)
   expect(hybrid!.overall.mrr, 'hybrid MRR is not below keyword-only').toBeGreaterThanOrEqual(keyword!.overall.mrr)
   for (const kind of KEYWORD_STRONG) {

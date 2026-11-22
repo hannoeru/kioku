@@ -5,6 +5,8 @@ import type { SearchResult } from '../vault/recall'
 import type { VectorHit } from './search'
 import { env } from 'cloudflare:workers'
 import { vaultStub } from '../vault/stub'
+import { RANKING } from './fuse'
+import { rerank } from './rerank'
 import { DEDUP_TOP_K, dedupText, nearestNotes, SEARCH_TOP_K, vectorFilter } from './semantic'
 
 export type SearchMode = 'auto' | 'keyword' | 'semantic'
@@ -57,17 +59,33 @@ export async function hybridSearch(vault: string, actor: Actor, { query, mode, l
     : mode === 'semantic'
       ? 'semantic'
       : 'hybrid'
-  const results = await vaultStub(env, vault).search(actor, {
+  const reranked = RANKING.rerank.enabled && mode_used === 'hybrid'
+  const fused = await vaultStub(env, vault).search(actor, {
     query,
-    limit,
+    limit: reranked
+      ? Math.max(limit, RANKING.rerank.topN)
+      : limit,
     mode: mode_used,
     ...(vector && { vector }),
     ...(filters && { filters }),
   })
+  const results = reranked
+    ? await rerankOrFused(vault, query, fused)
+    : fused
   return {
     mode_used,
     ...(notice && { notice }),
-    results,
+    results: results.slice(0, limit),
+  }
+}
+
+async function rerankOrFused(vault: string, query: string, fused: SearchResult[]): Promise<SearchResult[]> {
+  try {
+    return await rerank(env.AI, query, fused)
+  }
+  catch (error) {
+    console.error('rerank failed; using the fused order', { vault, error })
+    return fused
   }
 }
 

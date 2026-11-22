@@ -48,6 +48,31 @@ export function decodeVector(base64) {
 }
 
 let cache = null
+let rerankCache = null
+
+export function pairKey(query, text) {
+  return textKey(JSON.stringify([query, text]))
+}
+
+function fakeRelevance(query, text) {
+  const wanted = new Set(features(query))
+  if (wanted.size === 0)
+    return 0
+  const found = new Set(features(text))
+  return [...wanted].filter(feature => found.has(feature)).length / wanted.size
+}
+
+async function relevance(query, text) {
+  if (!rerankCache)
+    return fakeRelevance(query, text)
+  const key = await pairKey(query, text)
+  rerankCache.used.add(key)
+  const stored = rerankCache.scores[key]
+  if (stored !== undefined)
+    return stored
+  rerankCache.missing.push([query, text])
+  return fakeRelevance(query, text)
+}
 
 async function cachedEmbedding(text) {
   const key = await textKey(text)
@@ -61,6 +86,15 @@ async function cachedEmbedding(text) {
 
 export class FakeAi extends WorkerEntrypoint {
   async run(model, input) {
+    if (model === '@cf/baai/bge-reranker-base') {
+      const scores = await Promise.all(input.contexts.map(context => relevance(input.query, context.text)))
+      return {
+        response: scores
+          .map((score, id) => ({ id, score }))
+          .sort((a, b) => b.score - a.score)
+          .slice(0, input.top_k ?? scores.length),
+      }
+    }
     if (model !== '@cf/baai/bge-m3')
       throw new Error(`fake AI does not know ${model}`)
     const texts = Array.isArray(input.text)
@@ -80,6 +114,23 @@ export class FakeAi extends WorkerEntrypoint {
       vectors,
       used: new Set(),
       missing: new Set(),
+    }
+  }
+
+  async useRerankCache(scores) {
+    rerankCache = {
+      scores,
+      used: new Set(),
+      missing: [],
+    }
+  }
+
+  async rerankCacheReport() {
+    if (!rerankCache)
+      throw new Error('no rerank cache is loaded')
+    return {
+      used: [...rerankCache.used].sort(),
+      missing: rerankCache.missing,
     }
   }
 
