@@ -14,6 +14,7 @@ function file(path: string, body: string, extra: Partial<SyncedFileInput> = {}):
   return {
     id: null,
     base_version: null,
+    tracked: false,
     path,
     fields: {
       title: path.split('/').at(-1)!,

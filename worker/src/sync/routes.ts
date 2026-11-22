@@ -20,6 +20,7 @@ const pushSchema = z.object({
     full_name: z.string(),
   }),
   sender: z.object({
+    login: z.string(),
     type: z.string(),
   }),
 })
@@ -72,9 +73,10 @@ export function syncRoutes() {
       return accepted(`repository ${repository.full_name} is not in GITHUB_SYNC_REPOS`)
     if (ref !== `refs/heads/${remote.branch}` || deleted)
       return accepted(`ref ${ref} is not the synced branch`)
-    // A quick filter for the App's own commits: correctness comes from the blob SHAs in the sync state.
-    if (sender.type === 'Bot')
-      return accepted('push by a bot')
+    // A quick filter for the App's own commits: correctness comes from the blob SHAs in the sync state, so a failed slug
+    // lookup only wakes the object.
+    if (sender.type === 'Bot' && sender.login === `${await appSlug(config.app).catch(() => null)}[bot]`)
+      return accepted('push by the sync App')
     if (!vaultNames(await registeredVaults(c.env)).includes(remote.vault))
       return accepted(`vault ${remote.vault} is not registered`)
     await gitSyncStub(c.env, remote.vault).notify(after)

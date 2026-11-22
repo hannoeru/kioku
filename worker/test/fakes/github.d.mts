@@ -14,6 +14,7 @@ export declare class FakeGitHub extends WorkerEntrypoint {
   stats(): Promise<{ tokensIssued: number, requests: string[] }>
   createRepository(owner: string, name: string, options?: { branch?: string, files?: Record<string, string>, empty?: boolean }): Promise<string | null>
   push(owner: string, name: string, push?: FakePush): Promise<string>
+  setInstalled(owner: string, name: string, installed: boolean): Promise<void>
   head(owner: string, name: string, branch?: string): Promise<string | null>
   files(owner: string, name: string, ref?: string): Promise<Record<string, string>>
 }

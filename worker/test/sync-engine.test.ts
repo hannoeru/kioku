@@ -170,6 +170,7 @@ describe('parsing a synced file', () => {
       input: {
         id: noteId,
         base_version: 5,
+        tracked: true,
         path: 'decision/moved store',
         fields: {
           title: 'Primary store',
@@ -186,11 +187,11 @@ describe('parsing a synced file', () => {
     })
   })
 
-  it('takes the id and the base version from the frontmatter of a Kioku file that the sync state does not know', () => {
+  it('takes the id and the base version from the frontmatter of a Kioku file that the sync state does not know, and marks it untracked', () => {
     const parsed = parseSyncedFile(apply('decision/primary-store.md'), encoder.encode(kiokuFile({ version: 2 })))
     expect(parsed).toMatchObject({
       kind: 'input',
-      input: { id: noteId, base_version: 2 },
+      input: { id: noteId, base_version: 2, tracked: false },
     })
   })
 
@@ -201,6 +202,7 @@ describe('parsing a synced file', () => {
       input: {
         id: null,
         base_version: null,
+        tracked: false,
         path: '日記/会議 メモ',
         fields: {
           title: '会議 メモ',
@@ -295,6 +297,7 @@ describe('outbound rules', () => {
         },
       ],
       deletes: [],
+      skipped: [],
     })
   })
 
@@ -312,24 +315,29 @@ describe('outbound rules', () => {
       expect(plan(mirror({ status }))).toEqual({
         writes: [],
         deletes: [row.path],
+        skipped: [],
       })
     }
     expect(plan(null)).toEqual({
       writes: [],
       deletes: [row.path],
+      skipped: [],
     })
-    expect(plan(null, false, [])).toEqual({ writes: [], deletes: [] })
+    expect(plan(null, false, [])).toEqual({ writes: [], deletes: [], skipped: [] })
   })
 
   it('does not write a note whose sync state already holds its version at its path (the inbound edit that made it), unless forced', () => {
     const note = mirror({ version: 3 })
-    expect(plan(note)).toEqual({ writes: [], deletes: [] })
+    expect(plan(note)).toEqual({ writes: [], deletes: [], skipped: [] })
     expect(plan(note, true).writes).toHaveLength(1)
   })
 
-  it('names a conflict copy <path>.conflict-<UTC yyyymmddThhmm>.md', () => {
-    expect(conflictCopyPath('日記/会議 メモ.md', new Date('2026-11-22T09:05:59.000Z'))).toBe('日記/会議 メモ.conflict-20261122T0905.md')
-    expect(isNoteFile(conflictCopyPath('a.md', new Date()))).toBe(false)
+  it('names a conflict copy <path>.conflict-<UTC yyyymmddThhmmss>.md, and adds -2, -3 when a pending copy has the name', () => {
+    const at = new Date('2026-11-22T09:05:59.000Z')
+    expect(conflictCopyPath('日記/会議 メモ.md', at, new Set())).toBe('日記/会議 メモ.conflict-20261122T090559.md')
+    expect(conflictCopyPath('a.md', at, new Set(['a.conflict-20261122T090559.md', 'a.conflict-20261122T090559-2.md']))).toBe('a.conflict-20261122T090559-3.md')
+    expect(isNoteFile(conflictCopyPath('a.md', new Date(), new Set()))).toBe(false)
+    expect(isNoteFile('a.conflict-20261122T090559-2.md')).toBe(false)
   })
 })
 

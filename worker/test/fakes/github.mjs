@@ -262,8 +262,9 @@ function isJwt(credential) {
 
 function repoFor(token, key) {
   const grant = tokens.get(token)
-  return grant && grant.expiresAt > now() && grant.repos.includes(key)
-    ? repos.get(key)
+  const repo = repos.get(key)
+  return grant && grant.expiresAt > now() && grant.repos.includes(key) && repo?.installation
+    ? repo
     : null
 }
 
@@ -338,7 +339,7 @@ const routes = [
     auth: 'app',
     handle: ({ match }) => {
       const repo = repos.get(`${match[1]}/${match[2]}`)
-      return repo
+      return repo?.installation
         ? reply({ id: repo.installation })
         : fail(404, 'Not Found')
     },
@@ -365,6 +366,12 @@ const routes = [
         repository_selection: 'selected',
       }, 201)
     },
+  },
+  {
+    method: 'GET',
+    path: /^\/repos\/([^/]+)\/([^/]+)$/,
+    auth: 'repo',
+    handle: ({ match, repo }) => reply({ full_name: `${match[1]}/${match[2]}`, default_branch: repo.defaultBranch }),
   },
   {
     method: 'GET',
@@ -657,6 +664,13 @@ export class FakeGitHub extends WorkerEntrypoint {
     })
     repo.refs.set(branch, sha)
     return sha
+  }
+
+  // Removes the sync App from the repository (its tokens stop reaching it, and no new token can be made for it), or installs it again.
+  async setInstalled(owner, name, installed) {
+    repository(owner, name).installation = installed
+      ? state.nextInstallation++
+      : null
   }
 
   async head(owner, name, branch = 'main') {

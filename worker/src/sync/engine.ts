@@ -25,10 +25,15 @@ function notePathOf(file: string): string {
   return file.replace(NOTE_FILE, '')
 }
 
-// `<path>.conflict-<UTC yyyymmddThhmm>.md` next to the file. Inbound sync ignores it.
-export function conflictCopyPath(file: string, at: Date): string {
-  const stamp = at.toISOString().replace(/[-:]/gu, '').slice(0, 13)
-  return `${notePathOf(file)}.conflict-${stamp}.md`
+// `<path>.conflict-<UTC yyyymmddThhmmss>.md` next to the file, with `-2`, `-3` and so on when a path in `taken` has that name.
+// Inbound sync ignores it.
+export function conflictCopyPath(file: string, at: Date, taken: ReadonlySet<string>): string {
+  const stamp = at.toISOString().replace(/[-:]/gu, '').slice(0, 15)
+  const base = `${notePathOf(file)}.conflict-${stamp}`
+  let copy = `${base}.md`
+  for (let count = 2; taken.has(copy); count++)
+    copy = `${base}-${count}.md`
+  return copy
 }
 
 function skip(path: string, reason: Issue['reason'], message: string): SyncAction {
@@ -89,9 +94,10 @@ export function planInbound(files: readonly SyncFile[], changes: readonly Change
 
 // The outbound rules. An active note is written at `<path>.md` and its other files are deleted (a rename); a superseded,
 // archived or deleted note loses its files. A note whose sync state already holds its version at its path is not written:
-// that is the inbound edit that made the version, so writing it back would loop.
+// that is the inbound edit that made the version, so writing it back would loop. A note at a path that inbound never reads
+// is skipped and loses its files, because Kioku would write over each edit of that file.
 export function planOutbound(pending: readonly PendingNote[], notes: ReadonlyMap<string, MirrorNote>, files: readonly SyncFile[]): OutboundPlan {
-  const plan: OutboundPlan = { writes: [], deletes: [] }
+  const plan: OutboundPlan = { writes: [], deletes: [], skipped: [] }
   for (const { note_id, force } of pending) {
     const rows = files.filter(row => row.note_id === note_id)
     const note = notes.get(note_id)
@@ -100,6 +106,11 @@ export function planOutbound(pending: readonly PendingNote[], notes: ReadonlyMap
       continue
     }
     const path = noteFilePath(note.path)
+    if (!isNoteFile(path)) {
+      plan.skipped.push({ note_id, path })
+      plan.deletes.push(...rows.map(row => row.path))
+      continue
+    }
     const current = rows.length === 1 && rows[0]!.path === path && rows[0]!.version === note.version
     if (current && !force)
       continue
@@ -120,12 +131,13 @@ export function planOutbound(pending: readonly PendingNote[], notes: ReadonlyMap
 
 // The outbound catch-up rule: the notes whose last change did not reach Git. `files` holds every sync state row whose note ID
 // is in the range of `notes`, so a row whose note is missing from `notes` belongs to a deleted note. An active note is behind
-// when it has no file, or not exactly one file at its path and version; any other note is behind while it still has a file.
+// when it has no file, or not exactly one file at its path and version; any other note, and an active note at a path that
+// inbound never reads, is behind while it still has a file.
 export function notesBehind(notes: readonly NoteState[], files: readonly SyncFile[]): string[] {
   const rows = Map.groupBy(files, row => row.note_id)
   const behind = notes.filter((note) => {
     const own = rows.get(note.id) ?? []
-    if (note.status !== 'active')
+    if (note.status !== 'active' || !isNoteFile(noteFilePath(note.path)))
       return own.length > 0
     return own.length !== 1 || own[0]!.path !== noteFilePath(note.path) || own[0]!.version !== note.version
   }).map(note => note.id)
@@ -179,6 +191,7 @@ export function parseSyncedFile(action: Extract<SyncAction, { kind: 'apply' }>, 
     ? {
         id: action.note_id ?? candidate.note.id,
         base_version: action.base_version ?? candidate.note.version,
+        tracked: action.note_id !== null,
         fields: fieldsOf(candidate.note),
         extra_frontmatter: candidate.note.extra_frontmatter,
         body: candidate.note.body,
@@ -186,6 +199,7 @@ export function parseSyncedFile(action: Extract<SyncAction, { kind: 'apply' }>, 
     : {
         id: action.note_id,
         base_version: action.base_version,
+        tracked: action.note_id !== null,
         fields: {
           title: candidate.note.title,
           type: candidate.note.type,
