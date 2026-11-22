@@ -18,7 +18,7 @@ Sync uses the same GitHub App as sign-in. `kioku init` makes the App with the re
 You need:
 
 - Kioku deployed with `kioku init` ([cli.md](cli.md)), and a Kioku checkout with `pnpm install` done.
-- `cf` signed in (`pnpm --dir worker exec cf auth login`) and the GitHub CLI signed in (`gh auth login`).
+- `cf` signed in (`pnpm --dir packages/worker exec cf auth login`) and the GitHub CLI signed in (`gh auth login`).
 - A personal access token with the `memory:admin` scope and the vault ([tokens.md](tokens.md)).
 
 Run this from the root of the checkout:

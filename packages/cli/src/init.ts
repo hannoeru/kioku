@@ -74,7 +74,7 @@ interface Whoami {
 export async function selectAccount(session: Session, cf: Cf, wanted: string | undefined): Promise<{ id: string, name: string }> {
   const whoami = await cf.read<Whoami>(['auth', 'whoami', '--json'])
   if (!whoami.authenticated)
-    throw new Error('cf is not signed in. Run pnpm --dir worker exec cf auth login, then run kioku init again.')
+    throw new Error('cf is not signed in. Run pnpm --dir packages/worker exec cf auth login, then run kioku init again.')
   const accounts = whoami.accounts ?? []
   if (wanted) {
     const account = accounts.find(a => a.id === wanted)

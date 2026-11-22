@@ -202,4 +202,4 @@ pnpm exec cf workers secrets update ALLOWED_GITHUB_IDS --worker kioku --type sec
 
 Get a numeric ID with `gh api users/<login> --jq .id`. The break-glass sign-in uses the first ID in the list. A session, an OAuth access token and a personal access token for an ID that is no longer in the list stop working at once. The next refresh of an OAuth grant for that ID fails with `invalid_grant`, and Kioku deletes the grant.
 
-To repair GitHub sign-in itself, make a new GitHub App or a new client secret as in the README "Deploy" section. Then update `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` with the same command.
+To repair GitHub sign-in itself, make a new GitHub App or a new client secret as in [deploy.md](deploy.md#manual-steps), step 3. Then update `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` with the same command.

@@ -31,7 +31,7 @@ The Worker uses the `cf` CLI and `packages/worker/cloudflare.config.ts`. Do not 
 ## Layout
 
 - `packages/worker/`: the Worker, the vault Durable Object and the Queue consumer.
-- `packages/dashboard/`: the Vue 3 dashboard (Vite, Nuxt UI 4 on Tailwind CSS 4, TanStack Query). The Worker build serves it as static assets; see the README Dashboard section.
+- `packages/dashboard/`: the Vue 3 dashboard (Vite, Nuxt UI 4 on Tailwind CSS 4, TanStack Query). The Worker build serves it as static assets; see "Work on the dashboard" in `CONTRIBUTING.md`.
 - `packages/cli/`: citty and tsdown (`kioku init`, `kioku sync init`, import, export).
 - `packages/eval/`: the retrieval eval and its embedding cache script (`pnpm eval`).
 - `packages/vectorize-probe/`: the M0 Vectorize probe.
