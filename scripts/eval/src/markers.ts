@@ -3,7 +3,7 @@ import { z } from 'zod'
 const reportSchema = z.record(z.string(), z.string())
 
 export interface EvalOutput {
-  used: string[]
+  used: string[] | null
   missing: string[]
   report: Record<string, string> | null
 }
@@ -11,7 +11,7 @@ export interface EvalOutput {
 const MARKER = /^KIOKU_EVAL_(USED|MISSING|REPORT) (.*)$/
 
 export function parseEvalOutput(stdout: string): EvalOutput {
-  const output: EvalOutput = { used: [], missing: [], report: null }
+  const output: EvalOutput = { used: null, missing: [], report: null }
   for (const line of stdout.split('\n')) {
     const match = MARKER.exec(line.trimEnd())
     if (!match)

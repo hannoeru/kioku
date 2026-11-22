@@ -1,4 +1,9 @@
 import { Buffer } from 'node:buffer'
+import { spawnSync } from 'node:child_process'
+import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import process from 'node:process'
 import { describe, expect, it } from 'vitest'
 import { decodeVector, DIMENSIONS, encodeVector, keepOnly, MODEL, textKey } from '../src/cache.ts'
 import { replaceResults, RESULTS_END, RESULTS_START } from '../src/docs.ts'
@@ -36,6 +41,10 @@ describe('embedding cache', () => {
 })
 
 describe('eval output', () => {
+  it('reports no used keys when the run printed no USED marker', () => {
+    expect(parseEvalOutput('Error: workerd did not start\n').used).toBeNull()
+  })
+
   it('reads the used keys, every missing text and the report from vitest stdout', () => {
     const stdout = [
       'stdout | test/eval/eval.test.ts > hybrid search ...',
@@ -83,5 +92,28 @@ describe('workers AI output', () => {
     })
     expect(sizes).toEqual([BATCH_SIZE, BATCH_SIZE, 1])
     expect(vectors.map(([value]) => value)).toEqual(texts.map(Number))
+  })
+})
+
+describe('eval script', () => {
+  it('leaves the embedding cache unchanged when the eval run prints no markers', async () => {
+    const cachePath = resolve(import.meta.dirname, '../../../worker/test/eval/embeddings.json')
+    const before = await readFile(cachePath)
+    const bin = await mkdtemp(join(tmpdir(), 'kioku-eval-'))
+    try {
+      await symlink(process.execPath, join(bin, 'node'))
+      const run = spawnSync(join(bin, 'node'), ['src/main.ts'], {
+        cwd: resolve(import.meta.dirname, '..'),
+        encoding: 'utf8',
+        env: { PATH: bin },
+      })
+      expect(run.status).toBe(1)
+      expect(run.stderr).toContain('the cache is unchanged')
+      expect((await readFile(cachePath)).equals(before)).toBe(true)
+    }
+    finally {
+      await writeFile(cachePath, before)
+      await rm(bin, { recursive: true, force: true })
+    }
   })
 })
