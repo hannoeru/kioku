@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { editOps, noteFields } from '../src/lib/edit'
+import { changedFields, editOps, noteFields, rebaseDraft } from '../src/lib/edit'
 import { note } from './fixtures'
 
 describe('editOps', () => {
@@ -40,5 +40,31 @@ describe('editOps', () => {
         pinned: true,
       },
     ])
+  })
+})
+
+describe('rebaseDraft', () => {
+  const original = noteFields(note())
+  const current = {
+    ...original,
+    title: 'Primary store (agent)',
+    tags: ['kioku', 'agent'],
+    body: 'Agent text.\n',
+  }
+
+  it('keeps the fields that only the newer version changed and puts the owner\'s changes on top', () => {
+    const draft = { ...original, body: 'My text.\n', pinned: true }
+    expect(rebaseDraft(original, draft, current)).toEqual({ ...current, body: 'My text.\n', pinned: true })
+  })
+
+  it('makes the save after a conflict send only the owner\'s changes', () => {
+    const draft = { ...original, body: 'My text.\n' }
+    expect(editOps(current, rebaseDraft(original, draft, current))).toEqual([
+      { op: 'find_replace', find: 'Agent text.\n', replace: 'My text.\n' },
+    ])
+  })
+
+  it('names each changed field', () => {
+    expect(changedFields(original, current)).toEqual(['title', 'tags', 'body'])
   })
 })

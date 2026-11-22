@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ApiFailure, createApi, signInUrl } from '../src/api/client'
+import { CSRF_HEADER } from '../src/api/types'
 import { note, session } from './fixtures'
 import { FakeServer } from './harness'
 
@@ -20,6 +21,68 @@ describe('the API client', () => {
     await expect(api.listNotes('personal', {})).rejects.toMatchObject({ status: 401 })
     expect(signIns).toEqual(['/vaults/personal/search?q=記憶'])
     expect(signInUrl(signIns[0]!)).toBe(`/login?return_to=${encodeURIComponent('/vaults/personal/search?q=記憶')}`)
+  })
+
+  it('keeps the page when a mutation gets 401, so the owner can sign in again in a new tab', async () => {
+    const server = new FakeServer().on(`PATCH /api/v1/vaults/personal/notes/${note().id}`, { error: 'unauthorized', message: 'Sign in first.' }, 401)
+    const { api, signIns } = apiFor(server)
+    await expect(api.editNote('personal', note().id, {
+      if_version: 2,
+      ops: [
+        { op: 'append', text: 'x' },
+      ],
+    }))
+      .rejects
+      .toMatchObject({ status: 401, message: 'Your session ended. Sign in again.' })
+    expect(signIns).toEqual([])
+  })
+
+  it('loads a new CSRF token once and sends the mutation again after a 403 forbidden', async () => {
+    const server = new FakeServer()
+      .on('GET /api/v1/session', { ...session, csrfToken: 'csrf-after-new-sign-in' })
+      .on(`PATCH /api/v1/vaults/personal/notes/${note().id}`, { error: 'forbidden', message: 'Send the CSRF header.' }, 403)
+      .on(`PATCH /api/v1/vaults/personal/notes/${note().id}`, {
+        status: 'updated',
+        id: note().id,
+        version: 3,
+        path: note().path,
+      })
+    const { api } = apiFor(server)
+    await api.session()
+    await expect(api.editNote('personal', note().id, {
+      if_version: 2,
+      ops: [
+        { op: 'append', text: 'x' },
+      ],
+    }))
+      .resolves
+      .toMatchObject({ status: 'updated', version: 3 })
+    const patches = server.callsTo(`PATCH /api/v1/vaults/personal/notes/${note().id}`)
+    expect(patches.map(patch => patch.headers.get(CSRF_HEADER))).toEqual([session.csrfToken, 'csrf-after-new-sign-in'])
+  })
+
+  it('gives up after one CSRF refresh when the server still answers 403', async () => {
+    const server = new FakeServer().on('POST /api/v1/tokens', { error: 'forbidden', message: 'This request must come from this server.' }, 403)
+    const { api } = apiFor(server)
+    await expect(api.createToken({
+      name: 'x',
+      scopes: ['memory:read'],
+      vaults: ['personal'],
+      expires_in_days: 90,
+    }))
+      .rejects
+      .toMatchObject({ status: 403, code: 'forbidden' })
+    expect(server.callsTo('POST /api/v1/tokens')).toHaveLength(2)
+    expect(server.callsTo('GET /api/v1/session')).toHaveLength(1)
+  })
+
+  it('signs out with the CSRF token and then sends the browser to sign in', async () => {
+    const server = new FakeServer().on('POST /api/v1/session/sign-out', null, 204)
+    const { api, signIns } = apiFor(server)
+    await api.session()
+    await api.signOut()
+    expect(server.callsTo('POST /api/v1/session/sign-out')[0]!.headers.get(CSRF_HEADER)).toBe(session.csrfToken)
+    expect(signIns).toEqual(['/'])
   })
 
   it('sends the session CSRF token and JSON on a state-changing request', async () => {

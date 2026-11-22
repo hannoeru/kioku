@@ -19,6 +19,7 @@ const cspPatches: RuntimePatch[] = [
 ]
 
 export function dashboard(): PluginOption[] {
+  const patched = new Set<string>()
   return [
     {
       name: 'kioku-dashboard-source',
@@ -42,11 +43,20 @@ export function dashboard(): PluginOption[] {
         const patch = cspPatches.find(patch => file.endsWith(`/@nuxt/ui/dist/${patch.file}`))
         if (!patch)
           return
+        patched.add(patch.file)
         if (!patch.find)
           return patch.replace
         if (!code.includes(patch.find))
           this.error(`@nuxt/ui changed ${patch.file}: "${patch.find}" is gone. Update cspPatches in dashboard/plugins.ts.`)
         return code.replaceAll(patch.find, patch.replace)
+      },
+      // The dev server and Vitest load modules on demand, so only a full build proves that every target file is still in use.
+      buildEnd(error) {
+        if (error || this.environment.mode !== 'build' || this.environment.config.consumer !== 'client')
+          return
+        const missing = cspPatches.filter(patch => !patched.has(patch.file)).map(patch => patch.file)
+        if (missing.length > 0)
+          this.error(`@nuxt/ui no longer loads ${missing.join(', ')}. Update cspPatches in dashboard/plugins.ts.`)
       },
     },
     vue(),

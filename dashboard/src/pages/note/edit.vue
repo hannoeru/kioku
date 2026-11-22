@@ -2,7 +2,8 @@
 import type { EditNoteResponse, Note } from '../../api/types'
 import type { NoteFields } from '../../lib/edit'
 import { useMutation } from '@tanstack/vue-query'
-import { computed, nextTick, reactive, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, shallowRef, useTemplateRef, watch } from 'vue'
+import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import * as z from 'zod'
 import { useApi } from '../../api/client'
 import { useNoteChanged } from '../../api/queries'
@@ -10,7 +11,7 @@ import { noteTypes } from '../../api/types'
 import DiffView from '../../components/history/DiffView.vue'
 import NoteForm from '../../components/notes/NoteForm.vue'
 import QueryError from '../../components/QueryError.vue'
-import { editOps, noteFields } from '../../lib/edit'
+import { changedFields, editOps, fieldLabels, noteFields, rebaseDraft } from '../../lib/edit'
 import { parseTags } from '../../lib/format'
 
 const props = defineProps<{ note: Note, vault: string }>()
@@ -30,7 +31,7 @@ const schema = z.object({
 })
 type Draft = z.output<typeof schema>
 
-function draftOf(note: Note): Draft {
+function draftOf(note: NoteFields): Draft {
   return { title: note.title, type: note.type, tags: note.tags.join(' '), path: note.path, topicKey: note.topic_key ?? '', pinned: note.pinned, body: note.body }
 }
 
@@ -58,13 +59,20 @@ const fields = computed<NoteFields>(() => ({
 }))
 const ops = computed(() => editOps(noteFields(base.value), fields.value))
 
+// A newer version moves the edit base only when the draft has no changes or when it is this page's own save.
+// Otherwise the save keeps the old if_version, and the server answers with a conflict.
+const savedVersion = shallowRef<number>()
 watch(() => props.note, (note) => {
   if (conflict.value || note.version === base.value.version)
     return
-  const untouched = editOps(noteFields(base.value), fields.value).length === 0
-  base.value = note
-  if (untouched)
+  if (note.version === savedVersion.value) {
+    base.value = note
+    return
+  }
+  if (ops.value.length === 0) {
+    base.value = note
     Object.assign(draft, draftOf(note))
+  }
 })
 
 const save = useMutation({
@@ -75,14 +83,20 @@ const save = useMutation({
       conflict.value = result.current
       return
     }
-    if (result.status === 'updated')
+    if (result.status === 'updated') {
+      savedVersion.value = result.version
       toast.add({ title: `Saved. This is now version ${result.version}.`, color: 'success', icon: 'i-pixelarticons-check' })
+    }
     if (result.status === 'unchanged')
       toast.add({ title: 'The server already had this text. Nothing changed.', icon: 'i-pixelarticons-info-box' })
     if (result.status === 'updated' || result.status === 'unchanged')
       await noteChanged(props.vault, props.note.id)
   },
 })
+
+const theirChanges = computed(() => conflict.value ? changedFields(noteFields(base.value), noteFields(conflict.value)) : [])
+const myChanges = computed(() => conflict.value ? changedFields(noteFields(base.value), fields.value) : [])
+const listFields = (list: (keyof NoteFields)[]) => list.map(field => fieldLabels[field]).join(', ')
 
 function submit() {
   outcome.value = undefined
@@ -93,6 +107,8 @@ function submit() {
 function keepMine() {
   if (!conflict.value)
     return
+  const current = noteFields(conflict.value)
+  Object.assign(draft, draftOf(rebaseDraft(noteFields(base.value), fields.value, current)))
   base.value = conflict.value
   conflict.value = undefined
   submit()
@@ -107,8 +123,24 @@ function takeCurrent() {
   outcome.value = undefined
 }
 
+const unsaved = computed(() => ops.value.length > 0 && !save.isPending.value)
+const leaveMessage = 'Leave the editor? Your changes are not saved.'
+
+function confirmLeave() {
+  return !unsaved.value || window.confirm(leaveMessage)
+}
+function onBeforeUnload(event: BeforeUnloadEvent) {
+  if (unsaved.value)
+    event.preventDefault()
+}
+onBeforeRouteLeave(confirmLeave)
+onBeforeRouteUpdate((to, from) => to.params.id === from.params.id || confirmLeave())
+onMounted(() => window.addEventListener('beforeunload', onBeforeUnload))
+onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload))
+
 function discard() {
-  Object.assign(draft, draftOf(base.value))
+  base.value = props.note
+  Object.assign(draft, draftOf(props.note))
   outcome.value = undefined
 }
 </script>
@@ -122,6 +154,14 @@ function discard() {
       <p>
         It is now version {{ conflict.version }}. Your changes are not saved. Compare the current text with yours, then choose.
       </p>
+      <ul class="list-inside list-disc text-sm">
+        <li v-if="theirChanges.length > 0">
+          Version {{ conflict.version }} changed: {{ listFields(theirChanges) }}.
+        </li>
+        <li v-if="myChanges.length > 0">
+          You changed: {{ listFields(myChanges) }}. “Save my version” saves only these and keeps the other changes of version {{ conflict.version }}.
+        </li>
+      </ul>
       <DiffView :before="conflict.body" :after="draft.body" :before-label="`Current text (version ${conflict.version})`" after-label="Your text" />
       <details>
         <summary class="cursor-pointer text-sm text-muted">

@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import type { DropdownMenuItem } from '@nuxt/ui'
 import type { SessionResponse } from '../api/types'
+import { useMutation } from '@tanstack/vue-query'
 import { computed, shallowRef } from 'vue'
+import { useApi } from '../api/client'
 import { useVault } from '../composables/useVault'
 import { dashboardLinks } from '../navigation'
 import NoteSearchPalette from './notes/NoteSearchPalette.vue'
@@ -14,6 +17,18 @@ const open = shallowRef(false)
 const links = computed(() => dashboardLinks(vault.value, () => {
   open.value = false
 }))
+
+const api = useApi()
+const toast = useToast()
+const signOut = useMutation({
+  mutationFn: api.signOut,
+  onError: (error) => {
+    toast.add({ title: 'Kioku could not sign you out.', description: error.message, color: 'error', icon: 'i-pixelarticons-warning-box' })
+  },
+})
+const userItems: DropdownMenuItem[] = [
+  { label: 'Sign out', icon: 'i-pixelarticons-logout', onSelect: () => signOut.mutate() },
+]
 </script>
 
 <template>
@@ -73,14 +88,25 @@ const links = computed(() => dashboardLinks(vault.value, () => {
           <SyncIndicator />
         </div>
         <div class="flex items-center gap-1" :class="collapsed && 'flex-col'">
-          <UUser
-            :name="collapsed ? undefined : props.session.login"
-            :description="collapsed ? undefined : 'Signed in with GitHub'"
-            :avatar="{ alt: props.session.login, size: 'sm' }"
-            size="sm"
-            class="min-w-0 flex-1 px-1.5 py-1"
-            :aria-label="`Signed in as ${props.session.login}`"
-          />
+          <UDropdownMenu :items="userItems" :content="{ align: 'center', collisionPadding: 12 }" :ui="{ content: 'w-48' }">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              block
+              :square="collapsed"
+              :loading="signOut.isPending.value"
+              class="min-w-0 flex-1 justify-start px-1.5 py-1 data-[state=open]:bg-elevated"
+              :aria-label="`Signed in as ${props.session.login}. Account menu`"
+            >
+              <UUser
+                :name="collapsed ? undefined : props.session.login"
+                :description="collapsed ? undefined : 'Signed in with GitHub'"
+                :avatar="{ alt: props.session.login, size: 'sm' }"
+                size="sm"
+                class="min-w-0"
+              />
+            </UButton>
+          </UDropdownMenu>
           <UColorModeButton />
         </div>
       </template>

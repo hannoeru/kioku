@@ -10,6 +10,28 @@ export interface NoteFields {
   body: string
 }
 
+type Field = keyof NoteFields
+type Frontmatter = Omit<Extract<EditOp, { op: 'set_frontmatter' }>, 'op'>
+
+const frontmatterFields = [
+  'title',
+  'type',
+  'tags',
+  'path',
+  'topic_key',
+  'pinned',
+] as const satisfies Field[]
+
+export const fieldLabels: Record<Field, string> = {
+  title: 'title',
+  type: 'type',
+  tags: 'tags',
+  path: 'path',
+  topic_key: 'topic key',
+  pinned: 'pinned',
+  body: 'text',
+}
+
 export function noteFields(note: Note): NoteFields {
   return {
     title: note.title,
@@ -22,32 +44,37 @@ export function noteFields(note: Note): NoteFields {
   }
 }
 
-function sameTags(a: string[], b: string[]): boolean {
-  return a.length === b.length && a.every((tag, index) => tag === b[index])
+function sameValue(a: NoteFields[Field], b: NoteFields[Field]): boolean {
+  if (Array.isArray(a) && Array.isArray(b))
+    return a.length === b.length && a.every((tag, index) => tag === b[index])
+  return a === b
+}
+
+export function changedFields(base: NoteFields, draft: NoteFields): Field[] {
+  return [...frontmatterFields, 'body' as const].filter(field => !sameValue(base[field], draft[field]))
 }
 
 export function editOps(base: NoteFields, draft: NoteFields): EditOp[] {
-  const frontmatter: Omit<Extract<EditOp, { op: 'set_frontmatter' }>, 'op'> = {}
-  if (draft.title !== base.title)
-    frontmatter.title = draft.title
-  if (draft.type !== base.type)
-    frontmatter.type = draft.type
-  if (!sameTags(draft.tags, base.tags))
-    frontmatter.tags = draft.tags
-  if (draft.path !== base.path)
-    frontmatter.path = draft.path
-  if (draft.topic_key !== base.topic_key)
-    frontmatter.topic_key = draft.topic_key
-  if (draft.pinned !== base.pinned)
-    frontmatter.pinned = draft.pinned
-
+  const changed = changedFields(base, draft)
+  const frontmatter: Frontmatter = Object.fromEntries(
+    frontmatterFields.filter(field => changed.includes(field)).map(field => [field, draft[field]]),
+  )
   const ops: EditOp[] = []
   if (Object.keys(frontmatter).length > 0)
     ops.push({ op: 'set_frontmatter', ...frontmatter })
-  if (draft.body !== base.body) {
+  if (changed.includes('body')) {
     ops.push(base.body === ''
       ? { op: 'append', text: draft.body }
       : { op: 'find_replace', find: base.body, replace: draft.body })
   }
   return ops
+}
+
+// Puts the owner's changes since `original` on top of `current`, so fields that only someone else changed keep their new values.
+export function rebaseDraft(original: NoteFields, draft: NoteFields, current: NoteFields): NoteFields {
+  const mine = Object.fromEntries(changedFields(original, draft).map(field => [field, draft[field]]))
+  return {
+    ...current,
+    ...mine,
+  }
 }

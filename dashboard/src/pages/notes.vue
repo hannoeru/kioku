@@ -43,9 +43,10 @@ function applyFilters(next: Filters) {
   router.push({ name: 'notes', params: { vault: vault.value }, query: cleanQuery({ ...next }) })
 }
 
+// On the edit page, arrow keys belong to the form controls.
 function step(offset: 1 | -1) {
   const list = items.value
-  if (list.length === 0)
+  if (list.length === 0 || route.name === 'note-edit')
     return
   const index = list.findIndex(item => item.id === openId.value)
   const next = index === -1

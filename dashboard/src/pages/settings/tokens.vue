@@ -21,11 +21,13 @@ const tokens = useQuery({ queryKey: keys.tokens, queryFn: () => api.tokens().the
 const created = shallowRef<CreateTokenResponse>()
 const revoking = shallowRef<TokenSummary>()
 const confirmOpen = shallowRef(false)
+const formKey = shallowRef(0)
 
 const create = useMutation({
   mutationFn: api.createToken,
   onSuccess: async (result) => {
     created.value = result
+    formKey.value++
     await queryClient.invalidateQueries({ queryKey: keys.tokens })
   },
 })
@@ -72,7 +74,7 @@ function dismiss() {
   />
 
   <UPageCard title="Create a token" variant="subtle">
-    <TokenCreateForm v-if="vaults.data.value" :vaults="vaults.data.value" :busy="create.isPending.value" @create="onCreate" />
+    <TokenCreateForm v-if="vaults.data.value" :key="formKey" :vaults="vaults.data.value" :busy="create.isPending.value" @create="onCreate" />
     <QueryError v-if="vaults.error.value" :error="vaults.error.value" @retry="vaults.refetch()" />
     <QueryError v-if="create.error.value" :error="create.error.value" />
   </UPageCard>
