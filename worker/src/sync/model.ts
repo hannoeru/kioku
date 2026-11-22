@@ -1,0 +1,74 @@
+import type { JsonValue, NoteType } from '../markdown/note'
+
+export const SYNC_ACTOR_CLIENT = 'git-sync'
+export const SYNC_ACTOR_NAME = 'Git sync'
+
+// Secrets read at runtime. Sync is off for a vault when any of them is missing.
+export interface SyncSecrets {
+  GITHUB_SYNC_APP_ID: string
+  GITHUB_SYNC_PRIVATE_KEY: string
+  GITHUB_SYNC_WEBHOOK_SECRET: string
+  // JSON object: vault name -> "<owner>/<repo>@<branch>"
+  GITHUB_SYNC_REPOS: string
+}
+
+export interface SyncRemote {
+  vault: string
+  owner: string
+  repo: string
+  branch: string
+}
+
+// One row per note file in the repository: "the blob at this path is this note at this version".
+export interface SyncFile {
+  note_id: string
+  path: string
+  version: number
+  blob_sha: string
+}
+
+export type SyncIssueReason = 'invalid' | 'too_large' | 'rejected' | 'conflict' | 'tombstoned'
+
+export interface SyncIssue {
+  path: string
+  reason: SyncIssueReason
+  message: string
+  commit: string
+  at: string
+}
+
+export interface ChangedFile {
+  path: string
+  status: 'added' | 'modified' | 'removed' | 'renamed'
+  previous_path?: string
+  blob_sha: string
+}
+
+export type SyncAction
+  = | { kind: 'echo', path: string }
+    | { kind: 'apply', path: string, note_id: string | null, base_version: number | null }
+    | { kind: 'rename', from: string, to: string, note_id: string }
+    | { kind: 'archive', path: string, note_id: string }
+    | { kind: 'skip', issue: Omit<SyncIssue, 'commit' | 'at'> }
+
+// Vault RPC input: one whole file from Git, applied with a version check.
+export interface SyncedFileInput {
+  id: string | null
+  base_version: number | null
+  path: string
+  fields: {
+    title: string
+    type: NoteType
+    tags: string[]
+    topic_key: string | null
+    pinned: boolean
+  }
+  extra_frontmatter: Record<string, JsonValue>
+  body: string
+}
+
+export type SyncedFileResult
+  = | { status: 'created' | 'updated' | 'unchanged', id: string, version: number }
+    | { status: 'conflict', id: string, current_version: number }
+    | { status: 'rejected', message: string, rules: string[] }
+    | { status: 'tombstoned', deleted_at: string }
