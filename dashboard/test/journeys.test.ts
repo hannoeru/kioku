@@ -1,6 +1,8 @@
 import type { Mounted } from './harness'
+import { onlineManager } from '@tanstack/vue-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { note, noteId, session, summary, syncIssue, syncOn, versions } from './fixtures'
+import { CSRF_HEADER } from '../src/api/types'
+import { note, noteId, otherId, session, summary, syncIssue, syncOn, versions } from './fixtures'
 import { button, dialog, FakeServer, mountApp, pageText, settle } from './harness'
 
 const notePath = `/api/v1/vaults/personal/notes/${noteId}`
@@ -11,6 +13,7 @@ let mounted: Mounted | undefined
 afterEach(() => {
   mounted?.wrapper.unmount()
   mounted = undefined
+  vi.unstubAllGlobals()
 })
 
 async function open(url: string, server: FakeServer) {
@@ -151,6 +154,134 @@ describe('dashboard journeys', () => {
         { op: 'find_replace', find: 'Someone else changed this.\n', replace: 'My new text.\n' },
       ],
     })
+  })
+
+  it('keeps the edit base when a newer version arrives during an edit, so the save gets the conflict panel', async () => {
+    const agent = note({
+      version: 3,
+      body: 'Durable Objects hold the vault.\nAgent added this line.\n',
+      tags: ['kioku', 'agent'],
+    })
+    const server = new FakeServer()
+      .on(`GET ${notePath}`, {
+        note: note(),
+      })
+      .on(`GET ${notePath}`, { note: agent })
+      .on(`PATCH ${notePath}`, { status: 'conflict', current: agent })
+    const app = await open(`/vaults/personal/notes/${noteId}/edit`, server)
+
+    await app.wrapper.find('textarea').setValue('Durable Objects hold the vault. Edited.\n')
+    onlineManager.setOnline(false)
+    onlineManager.setOnline(true)
+    await vi.waitFor(() => expect(server.callsTo(`GET ${notePath}`)).toHaveLength(2))
+    await settle()
+    expect((app.wrapper.find('textarea').element as HTMLTextAreaElement).value).toBe('Durable Objects hold the vault. Edited.\n')
+
+    await app.wrapper.find('form[aria-label="Edit note"]').trigger('submit')
+    await vi.waitFor(() => expect(pageText()).toContain('This note changed while you were editing'))
+    expect(server.callsTo(`PATCH ${notePath}`)[0]!.body).toEqual({
+      if_version: 2,
+      ops: [
+        { op: 'find_replace', find: 'Durable Objects hold the vault.\n', replace: 'Durable Objects hold the vault. Edited.\n' },
+      ],
+    })
+  })
+
+  it('lists the changed fields on a conflict and saves only the owner\'s changes over the newer version', async () => {
+    const current = note({
+      version: 3,
+      title: 'Primary store (agent)',
+      tags: ['kioku', 'agent'],
+      body: 'Someone else changed this.\n',
+    })
+    const server = new FakeServer()
+      .on(`GET ${notePath}`, {
+        note: note(),
+      })
+      .on(`PATCH ${notePath}`, { status: 'conflict', current })
+      .on(`PATCH ${notePath}`, {
+        status: 'updated',
+        id: noteId,
+        version: 4,
+        path: current.path,
+      })
+    const app = await open(`/vaults/personal/notes/${noteId}/edit`, server)
+
+    await app.wrapper.find('textarea').setValue('My new text.\n')
+    await app.wrapper.find('form[aria-label="Edit note"]').trigger('submit')
+    await vi.waitFor(() => expect(pageText()).toContain('Version 3 changed: title, tags, text.'))
+    expect(pageText()).toContain('You changed: text.')
+
+    button('Save my version over version 3').click()
+    await vi.waitFor(() => expect(pageText()).toContain('Saved. This is now version 4.'))
+    expect(server.callsTo(`PATCH ${notePath}`)[1]!.body).toEqual({
+      if_version: 3,
+      ops: [
+        { op: 'find_replace', find: 'Someone else changed this.\n', replace: 'My new text.\n' },
+      ],
+    })
+    expect((app.wrapper.find('input[maxlength="300"]').element as HTMLInputElement).value).toBe('Primary store (agent)')
+  })
+
+  it('ignores the list arrow keys on the edit page and asks before it leaves unsaved changes', async () => {
+    const server = new FakeServer()
+      .on('GET /api/v1/vaults/personal/notes', {
+        items: [
+          summary(1),
+          summary(2),
+        ],
+        next_cursor: null,
+      })
+      .on(`GET ${notePath}`, {
+        note: note(),
+      })
+    const app = await open(`/vaults/personal/notes/${noteId}/edit`, server)
+    await app.wrapper.find('textarea').setValue('Unsaved draft text.\n')
+
+    button('Discard changes').focus()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    await settle()
+    expect(app.router.currentRoute.value.name).toBe('note-edit')
+
+    const unload = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(unload)
+    expect(unload.defaultPrevented).toBe(true)
+
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    await app.router.push({
+      name: 'note',
+      params: { vault: 'personal', id: otherId },
+    })
+    expect(confirm).toHaveBeenCalledWith('Leave the editor? Your changes are not saved.')
+    expect(app.router.currentRoute.value.name).toBe('note-edit')
+
+    confirm.mockReturnValue(true)
+    await app.router.push({
+      name: 'note',
+      params: { vault: 'personal', id: otherId },
+    })
+    expect(app.router.currentRoute.value.params.id).toBe(otherId)
+  })
+
+  it('keeps the draft and offers sign-in in a new tab when the session ends before a save', async () => {
+    const server = new FakeServer()
+      .on(`GET ${notePath}`, {
+        note: note(),
+      })
+      .on(`PATCH ${notePath}`, { error: 'unauthorized', message: 'Sign in first.' }, 401)
+    const app = await open(`/vaults/personal/notes/${noteId}/edit`, server)
+
+    await app.wrapper.find('textarea').setValue('Long edit.\n')
+    await app.wrapper.find('form[aria-label="Edit note"]').trigger('submit')
+    await vi.waitFor(() => expect(pageText()).toContain('Your session ended. Sign in again.'))
+    expect(app.signIns).toEqual([])
+    expect((app.wrapper.find('textarea').element as HTMLTextAreaElement).value).toBe('Long edit.\n')
+    const link = [
+      ...document.body.querySelectorAll('a'),
+    ].find(anchor => anchor.textContent?.includes('Sign in again'))
+    expect(link?.getAttribute('target')).toBe('_blank')
+    expect(link?.getAttribute('href')).toBe(`/login?return_to=${encodeURIComponent(`/vaults/personal/notes/${noteId}/edit`)}`)
   })
 
   it('diffs two versions and restores one after confirmation', async () => {
@@ -360,6 +491,49 @@ describe('dashboard journeys', () => {
     await app.wrapper.find('form[aria-label="Create a token"]').trigger('submit')
     await vi.waitFor(() => expect(server.callsTo('POST /api/v1/tokens')).toHaveLength(1))
     expect((server.callsTo('POST /api/v1/tokens')[0]!.body as { vaults: string[] }).vaults).toEqual(['personal'])
+  })
+
+  it('keeps the token name when the create fails and clears it after a create succeeds', async () => {
+    const record = {
+      id: 't1',
+      name: 'laptop',
+      scopes: ['memory:read'],
+      vaults: ['personal'],
+      createdAt: 1_790_000_000,
+      expiresAt: 1_797_776_000,
+    }
+    const server = new FakeServer()
+      .on('GET /api/v1/vaults', {
+        vaults: [personal],
+      })
+      .on('GET /api/v1/tokens', { tokens: [] })
+      .on('POST /api/v1/tokens', { error: 'rate_limited', message: 'Too many tokens. Wait a minute.' }, 429)
+      .on('POST /api/v1/tokens', { token: 'kioku_pat_secret-value', record }, 201)
+    const app = await open('/settings/tokens', server)
+    const name = () => (app.wrapper.find('input[placeholder="Claude Code on my laptop"]').element as HTMLInputElement).value
+
+    await app.wrapper.find('input[placeholder="Claude Code on my laptop"]').setValue('laptop')
+    await app.wrapper.find('form[aria-label="Create a token"]').trigger('submit')
+    await vi.waitFor(() => expect(pageText()).toContain('Too many tokens. Wait a minute.'))
+    expect(name()).toBe('laptop')
+
+    await app.wrapper.find('form[aria-label="Create a token"]').trigger('submit')
+    await vi.waitFor(() => expect(dialog().textContent).toContain('kioku_pat_secret-value'))
+    expect(name()).toBe('')
+  })
+
+  it('signs out from the user menu and then goes to the GitHub sign-in', async () => {
+    const server = new FakeServer()
+      .on('GET /api/v1/vaults/personal/notes', { items: [], next_cursor: null })
+      .on('POST /api/v1/session/sign-out', null, 204)
+    const app = await open('/vaults/personal/notes', server)
+
+    const menu = app.wrapper.find('button[aria-label="Signed in as owner. Account menu"]')
+    await menu.trigger('keydown', { key: 'Enter' })
+    await vi.waitFor(() => expect(document.body.querySelector('[role="menuitem"]')).not.toBeNull())
+    document.body.querySelector<HTMLElement>('[role="menuitem"]')!.click()
+    await vi.waitFor(() => expect(app.signIns).toEqual(['/']))
+    expect(server.callsTo('POST /api/v1/session/sign-out')[0]!.headers.get(CSRF_HEADER)).toBe(session.csrfToken)
   })
 
   it('shows a new token once and forgets it after the owner dismisses it', async () => {

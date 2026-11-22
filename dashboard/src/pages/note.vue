@@ -3,12 +3,13 @@ import type { NavigationMenuItem } from '@nuxt/ui'
 import { useMutation, useQuery } from '@tanstack/vue-query'
 import { computed, shallowRef } from 'vue'
 import { useRoute } from 'vue-router'
-import { useApi } from '../api/client'
+import { ApiFailure, useApi } from '../api/client'
 import { keys, useNoteChanged } from '../api/queries'
 import NoteBadges from '../components/notes/NoteBadges.vue'
 import NoteForgetModal from '../components/notes/NoteForgetModal.vue'
 import QueryError from '../components/QueryError.vue'
 import { useVault } from '../composables/useVault'
+import { signInAgainAction } from '../lib/session'
 
 const api = useApi()
 const route = useRoute()
@@ -34,7 +35,13 @@ const unarchive = useMutation({
     await noteChanged(vault.value, id.value)
   },
   onError: (error) => {
-    toast.add({ title: 'Kioku could not un-archive this note.', description: error.message, color: 'error', icon: 'i-pixelarticons-warning-box' })
+    toast.add({
+      title: 'Kioku could not un-archive this note.',
+      description: error.message,
+      color: 'error',
+      icon: 'i-pixelarticons-warning-box',
+      actions: error instanceof ApiFailure && error.status === 401 ? [signInAgainAction(route.fullPath)] : undefined,
+    })
   },
 })
 
@@ -120,7 +127,7 @@ const listLink = computed(() => ({ name: 'notes', params: { vault: vault.value }
           />
         </header>
         <RouterView v-slot="{ Component }">
-          <component :is="Component" :note="note.data.value" :vault="vault" />
+          <component :is="Component" :key="id" :note="note.data.value" :vault="vault" />
         </RouterView>
         <NoteForgetModal v-model:open="forgetOpen" :note="note.data.value" :vault="vault" />
       </template>

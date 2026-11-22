@@ -44,12 +44,13 @@ export interface ApiOptions {
   currentPath: () => string
 }
 
+type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
+
 type QueryValue = string | number | string[] | undefined
 
 interface Call {
   query?: Record<string, QueryValue>
   body?: unknown
-  conflictBody?: boolean
 }
 
 const errorCodes = new Set<ApiError['error']>([
@@ -66,10 +67,6 @@ function isApiError(value: unknown): value is ApiError {
   return typeof value === 'object' && value !== null
     && errorCodes.has((value as ApiError).error)
     && typeof (value as ApiError).message === 'string'
-}
-
-function hasStatus(value: unknown): boolean {
-  return typeof value === 'object' && value !== null && typeof (value as { status?: unknown }).status === 'string'
 }
 
 function queryString(query: Record<string, QueryValue> = {}): string {
@@ -97,13 +94,13 @@ export function signInUrl(returnTo: string): string {
 export function createApi(options: ApiOptions) {
   let csrfToken = ''
 
-  async function call<T>(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, request: Call = {}): Promise<T> {
+  function send(method: Method, path: string, request: Call): Promise<Response> {
     const headers = new Headers({ Accept: 'application/json' })
     if (method !== 'GET')
       headers.set(CSRF_HEADER, csrfToken)
     if (request.body !== undefined)
       headers.set('Content-Type', 'application/json')
-    const response = await options.fetch(`${API_BASE}${path}${queryString(request.query)}`, {
+    return options.fetch(`${API_BASE}${path}${queryString(request.query)}`, {
       method,
       headers,
       credentials: 'same-origin',
@@ -111,26 +108,53 @@ export function createApi(options: ApiOptions) {
         ? undefined
         : JSON.stringify(request.body),
     })
+  }
+
+  async function failure(response: Response): Promise<ApiFailure> {
+    const data: unknown = await response.json().catch(() => undefined)
+    return isApiError(data)
+      ? new ApiFailure(response.status, data.error, data.message)
+      : new ApiFailure(response.status, 'internal', `The server answered ${response.status}.`)
+  }
+
+  // A sign-in in another tab replaces the cookie, and the CSRF token is bound to the cookie. A mutation
+  // with the old token gets 403, so the client loads the new token and tries once more.
+  async function call<T>(method: Method, path: string, request: Call = {}): Promise<T> {
+    let response = await send(method, path, request)
+    if (method !== 'GET' && response.status === 403) {
+      const forbidden = await failure(response)
+      if (forbidden.code !== 'forbidden')
+        throw forbidden
+      await session()
+      response = await send(method, path, request)
+    }
     if (response.status === 401) {
-      options.signIn(options.currentPath())
+      if (method === 'GET')
+        options.signIn(options.currentPath())
       throw new ApiFailure(401, 'unauthorized', 'Your session ended. Sign in again.')
     }
-    const data: unknown = await response.json().catch(() => undefined)
-    if (response.ok || (request.conflictBody && response.status === 409 && hasStatus(data)))
-      return data as T
-    if (isApiError(data))
-      throw new ApiFailure(response.status, data.error, data.message)
-    throw new ApiFailure(response.status, 'internal', `The server answered ${response.status}.`)
+    if (!response.ok)
+      throw await failure(response)
+    return await response.json().catch(() => undefined) as T
   }
 
   const vaultPath = (vault: string) => `/vaults/${encodeURIComponent(vault)}`
   const notePath = (vault: string, id: string) => `${vaultPath(vault)}/notes/${encodeURIComponent(id)}`
 
+  async function session(): Promise<SessionResponse> {
+    const current = await call<SessionResponse>('GET', '/session')
+    csrfToken = current.csrfToken
+    return current
+  }
+
   return {
-    async session(): Promise<SessionResponse> {
-      const session = await call<SessionResponse>('GET', '/session')
-      csrfToken = session.csrfToken
-      return session
+    session,
+    async signOut(): Promise<void> {
+      await call<void>('POST', '/session/sign-out').catch((error: unknown) => {
+        if (!(error instanceof ApiFailure && error.status === 401))
+          throw error
+      })
+      options.signIn('/')
     },
     vaults: () => call<VaultsResponse>('GET', '/vaults'),
     createVault: (body: CreateVaultBody) => call<CreateVaultResponse>('POST', '/vaults', { body }),
@@ -146,9 +170,9 @@ export function createApi(options: ApiOptions) {
     version: (vault: string, id: string, version: number) =>
       call<NoteVersionResponse>('GET', `${notePath(vault, id)}/versions/${version}`),
     editNote: (vault: string, id: string, body: EditNoteBody) =>
-      call<EditNoteResponse>('PATCH', notePath(vault, id), { body, conflictBody: true }),
+      call<EditNoteResponse>('PATCH', notePath(vault, id), { body }),
     restoreNote: (vault: string, id: string, body: RestoreNoteBody) =>
-      call<RestoreNoteResponse>('POST', `${notePath(vault, id)}/restore`, { body, conflictBody: true }),
+      call<RestoreNoteResponse>('POST', `${notePath(vault, id)}/restore`, { body }),
     forgetNote: (vault: string, id: string, body: ForgetNoteBody) =>
       call<ForgetNoteResponse>('POST', `${notePath(vault, id)}/forget`, { body }),
     unarchiveNote: (vault: string, id: string, body: UnarchiveNoteBody) =>

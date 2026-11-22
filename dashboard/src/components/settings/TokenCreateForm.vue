@@ -32,7 +32,6 @@ const expiryItems = expiryDays.map(days => ({ value: days, label: `${days} days`
 
 function submit() {
   emit('create', { name: draft.name.trim(), scopes: [...draft.scopes], vaults: [...draft.vaults], expires_in_days: draft.expires })
-  draft.name = ''
 }
 </script>
 
