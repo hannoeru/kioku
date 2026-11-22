@@ -1,7 +1,8 @@
-import type { OAuthResourceContext } from '@cloudflare/workers-oauth-provider'
+import type { OAuthResourceAuth, OAuthResourceContext } from '@cloudflare/workers-oauth-provider'
 import type { AuthProps } from '../auth/props'
 import { insufficientScope } from '@cloudflare/workers-oauth-provider'
 import { createMcpHandler } from 'agents/mcp/server'
+import { parseSignInConfig } from '../auth/config'
 import { hasScopes } from '../auth/scopes'
 import { createKiokuServer } from './server'
 
@@ -13,10 +14,26 @@ export function mcpApiHandler(publicOrigin: string) {
 
   return {
     fetch(request: Request, env: Env, ctx: ExecutionContext) {
-      const { auth } = ctx as OAuthResourceContext<AuthProps>
+      const { auth, props } = ctx as OAuthResourceContext<AuthProps>
+      if (!parseSignInConfig(env).allowedGithubIds.has(props.githubId))
+        return invalidToken(auth)
       if (!hasScopes(auth.scope, ['memory:read']))
         return insufficientScope(auth, ['memory:read'])
       return mcpHandler(request, env, ctx)
     },
   }
+}
+
+// The same challenge that workers-oauth-provider sends for an unknown token, so clients start a new sign-in.
+function invalidToken(auth: OAuthResourceAuth): Response {
+  const resource = new URL(auth.audience)
+  const metadata = `${resource.origin}/.well-known/oauth-protected-resource${resource.pathname}`
+  return Response.json({ error: 'invalid_token', error_description: 'Invalid access token' }, {
+    status: 401,
+    headers: {
+      'Cache-Control': 'no-store',
+      'Pragma': 'no-cache',
+      'WWW-Authenticate': `Bearer realm="OAuth", resource_metadata="${metadata}", error="invalid_token", scope="memory:read"`,
+    },
+  })
 }

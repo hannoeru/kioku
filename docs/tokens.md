@@ -184,16 +184,17 @@ When you remove a GitHub user ID from `ALLOWED_GITHUB_IDS`, all tokens of that u
 ## How Kioku stores tokens
 
 - Kioku stores only the SHA-256 hash of the token. The KV key is `kioku-pat:<hash in hex>` in `OAUTH_KV`.
-- The value and the key metadata hold `{ id, name, scopes, vaults, githubId, login, createdAt, expiresAt }`. Times are seconds since the Unix epoch. The token list (`GET /api/v1/tokens`) reads the metadata from one KV list, so it never needs the token.
+- The value and the key metadata hold `{ id, name, scopes, vaults, githubId, login, createdAt, expiresAt }`. Times are seconds since the Unix epoch. The token list (`GET /api/v1/tokens`) reads the metadata from one KV list, so it never needs the token. KV metadata holds at most 1,024 bytes, so `POST /api/v1/tokens` answers `400 invalid_request` when the record is larger. A long non-ASCII name with many vaults can reach this limit.
 - The KV entry expires at `expiresAt`. Kioku also checks `expiresAt` on each request.
 - A request with a token reads KV once and writes nothing.
-- Kioku checks the token in the `resolveExternalToken` hook of `OAuthProvider`. The hook runs only for bearer tokens that the provider did not issue. The `/mcp` handler gets the same props as for an OAuth token (`githubId`, `login`, `scopes`, `vaults`) plus `tokenId`.
+- Kioku checks the token in the `resolveExternalToken` hook of `OAuthProvider`. The hook runs only for bearer tokens that the provider did not issue. The `/mcp` handler gets the same props as for an OAuth token (`githubId`, `login`, `scopes`, `vaults`) plus `tokenId`. The `/mcp` handler checks the allowlist on every request, for OAuth tokens and personal access tokens in the same way.
 
 ## Dashboard sign-in
 
-`GET /login?return_to=<path>` starts the GitHub sign-in without an MCP client. `return_to` must be a path on this server. The default is `/`, the dashboard.
+`GET /login?return_to=<path>` starts the GitHub sign-in without an MCP client. `return_to` must be a path on this server, also after URL normalization. For example, Kioku refuses `/.//evil.example`, because it becomes `//evil.example`. The default is `/`, the dashboard.
 
 - Kioku sends a `state` that starts with `kioku-login.` and a PKCE challenge to GitHub. It stores the PKCE verifier and `return_to` in KV under `kioku-login:<SHA-256 of the state in hex>` for 10 minutes, and sets the `state` in a `__Host-kioku_login` cookie.
 - GitHub returns to the same callback as the MCP flow, `/oauth/github/callback`, so the GitHub App needs no second callback URL. The `kioku-login.` prefix sends the request to the dashboard flow. Each flow then checks its own state, cookie and record, so a state from one flow fails in the other.
 - The callback accepts the state only once, only from the browser that has the cookie, and only within 10 minutes. It checks the numeric GitHub ID against the allowlist, drops the GitHub token, sets `__Host-kioku_session` and redirects to `return_to`.
 - Token create and revoke go through `POST /api/v1/tokens` and `DELETE /api/v1/tokens/:id`. Like every state-changing `/api/v1` request, they need an `Origin` header equal to `PUBLIC_ORIGIN` and the `X-Kioku-CSRF` header. The CSRF token is an HMAC of the session cookie, so it works only with that session.
+- `POST /api/v1/session/sign-out` (session and CSRF) answers `204` and clears `__Host-kioku_session` in this browser. The session cookie is stateless, so a copy of the cookie stays valid until it expires. To end every session, rotate `COOKIE_SECRET`.

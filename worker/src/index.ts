@@ -1,5 +1,6 @@
+import type { AuthProps } from './auth/props'
 import type { AuthBindings } from './auth/routes'
-import { OAuthProvider } from '@cloudflare/workers-oauth-provider'
+import { OAuthError, OAuthProvider } from '@cloudflare/workers-oauth-provider'
 import { env } from 'cloudflare:workers'
 import { Hono } from 'hono'
 import { contextRoutes } from './api/context'
@@ -8,7 +9,7 @@ import { importRoutes } from './api/import'
 import { reindexRoutes } from './api/reindex'
 import { API_BASE } from './api/v1/contract'
 import { apiV1Routes } from './api/v1/routes'
-import { parsePublicOrigin } from './auth/config'
+import { parsePublicOrigin, parseSignInConfig } from './auth/config'
 import { recoverRoutes } from './auth/recover'
 import { authRoutes } from './auth/routes'
 import { memoryScopes } from './auth/scopes'
@@ -60,6 +61,10 @@ const oauthProvider = new OAuthProvider<Env>({
   tokenEndpoint: '/oauth/token',
   clientRegistrationEndpoint: '/oauth/register',
   clientRegistrationCallback: () => registrationCap(env),
+  tokenExchangeCallback: ({ props, env }) => {
+    if (!parseSignInConfig(env).allowedGithubIds.has((props as AuthProps).githubId))
+      throw new OAuthError('invalid_grant', { description: 'This GitHub account may no longer use this server.' })
+  },
   clientIdMetadataDocumentEnabled: true,
   scopesSupported: [...memoryScopes],
   requiredScopes: ['memory:read'],

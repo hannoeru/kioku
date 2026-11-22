@@ -9,7 +9,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { parseSignInConfig } from '../../auth/config'
 import { sameSecret } from '../../auth/crypto'
-import { readSession, sessionCsrfToken } from '../../auth/session'
+import { clearSession, readSession, sessionCsrfToken } from '../../auth/session'
 import { hybridSearch, writeWithDedup } from '../../search/hybrid'
 import { syncRemote } from '../../sync/config'
 import { gitSyncStub } from '../../sync/stub'
@@ -128,6 +128,11 @@ export function apiV1Routes(publicOrigin: string) {
       vaults: vaultNames(c.get('vaults')),
       csrfToken: csrfToken!,
     } satisfies SessionResponse)
+  })
+
+  app.post('/session/sign-out', (c) => {
+    clearSession(c)
+    return c.body(null, 204)
   })
 
   app.get('/vaults', c => c.json({

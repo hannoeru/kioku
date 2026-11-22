@@ -262,6 +262,9 @@ describe('dashboard sign-in', () => {
     '/\\evil.example',
     '\\\\evil.example',
     '/\t/evil.example',
+    '/.//evil.example',
+    '/a/..//evil.example',
+    '/%2e//evil.example',
     'javascript:alert(1)',
     'tokens',
     '',
@@ -270,6 +273,13 @@ describe('dashboard sign-in', () => {
     expect(response.status).toBe(400)
     expect(response.headers.get('Location')).toBeNull()
     expect((await env.OAUTH_KV.list({ prefix: 'kioku-login:' })).keys).toEqual([])
+  })
+
+  it('rejects a return_to that normalizes to another host for a signed-in browser too', async () => {
+    const browser = await signIn()
+    const response = await browser.fetch(`${origin}/login?return_to=${encodeURIComponent('/.//evil.example')}`)
+    expect(response.status).toBe(400)
+    expect(response.headers.get('Location')).toBeNull()
   })
 })
 

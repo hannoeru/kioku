@@ -9,6 +9,7 @@ export const expiryDays = [7, 30, 90, 365] as const
 const kvPrefix = 'kioku-pat:'
 const tokenPattern = /^kioku_pat_[\w-]{43}$/
 const daySeconds = 24 * 60 * 60
+const metadataMaxBytes = 1024
 
 const recordSchema = z.object({
   id: z.uuid(),
@@ -31,6 +32,12 @@ export interface NewToken {
   owner: GithubIdentity
 }
 
+export class TokenTooLargeError extends Error {
+  constructor() {
+    super(`The token name and vault list are too long: they must fit in ${metadataMaxBytes} bytes. Use a shorter name or fewer vaults.`)
+  }
+}
+
 export async function createToken(kv: KVNamespace, input: NewToken): Promise<{ token: string, record: TokenRecord }> {
   const token = tokenPrefix + randomToken()
   const createdAt = Math.floor(Date.now() / 1000)
@@ -44,6 +51,8 @@ export async function createToken(kv: KVNamespace, input: NewToken): Promise<{ t
     createdAt,
     expiresAt: createdAt + input.expiresInDays * daySeconds,
   }
+  if (new TextEncoder().encode(JSON.stringify(record)).byteLength > metadataMaxBytes)
+    throw new TokenTooLargeError()
   await kv.put(await keyFor(token), JSON.stringify(record), {
     expiration: record.expiresAt,
     metadata: record,

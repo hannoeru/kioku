@@ -188,13 +188,13 @@ Some OAuth endpoints write to KV before anyone signs in. The Workers Free plan a
 
 | Limit | Applies to | Value | Answer |
 | --- | --- | --- | --- |
-| Burst | `POST /oauth/register`, `/authorize`, `/login`, per client address and route | 10 requests in 60 seconds | `429` with `Retry-After: 60` |
+| Burst | `POST /oauth/register`, `/authorize`, `/login`, `/recover`, per client address and route | 10 requests in 60 seconds | `429` with `Retry-After: 60` |
 | New clients | Dynamic Client Registration, all addresses together | 20 per UTC day | `429` with `{"error":"temporarily_unavailable"}` |
 | Sign-in starts | `/authorize` and `/login` without a valid session cookie, all addresses together | 100 per UTC day | `429` with `Retry-After` until 00:00 UTC |
 
 - `/mcp`, `/oauth/token` (code exchange and token refresh), `/api/context` and requests from a signed-in owner are never limited. A client that registered earlier keeps working when the cap is reached.
 - The burst limit uses the Workers rate-limit binding. Its counts are approximate and apply separately in each Cloudflare location. The daily caps are strict, because one Durable Object (`DailyLimits`) counts them.
-- When the sign-in cap is reached, you can still sign in from a browser that has a Kioku session. A session lasts 12 hours.
+- When the sign-in cap is reached, you can still sign in from a browser that has a Kioku session, or with the break-glass sign-in at `/recover`. A session lasts 12 hours.
 
 ## Connect clients
 
