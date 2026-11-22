@@ -6,7 +6,6 @@ import { RouterLink } from 'vue-router'
 import { observationCategory, parseMarkdown, safeHref, splitWikilinks } from '../../lib/markdown'
 
 type OutgoingLink = NonNullable<Note['links']>['outgoing'][number]
-type Align = 'left' | 'right' | 'center' | null | undefined
 
 export default defineComponent({
   name: 'MarkdownBody',
@@ -84,15 +83,15 @@ export default defineComponent({
     }
 
     function table(node: Extract<MdNode, { type: 'table' }>): VNodeChild {
-      const align = (index: number): Align => node.align?.[index]
       const cells = (row: (typeof node.children)[number], tag: 'th' | 'td') =>
-        row.children.map((cell, index) => h(tag, {
-          style: align(index)
-            ? {
-                textAlign: align(index),
-              }
-            : undefined,
-        }, children(cell)))
+        row.children.map((cell, index) => {
+          const textAlign = node.align?.[index]
+          return h(tag, {
+            style: textAlign
+              ? { textAlign }
+              : undefined,
+          }, children(cell))
+        })
       const [head, ...body] = node.children
       return h('div', { class: 'table-scroll' }, h('table', [
         head

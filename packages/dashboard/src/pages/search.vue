@@ -47,16 +47,16 @@ const search = useQuery(() => ({
 
 const modeNames: Record<SearchMode | 'hybrid', string> = { auto: 'auto', keyword: 'keyword', semantic: 'meaning', hybrid: 'keyword and meaning' }
 
-function go(query: Record<string, string | undefined>) {
-  router.push({ query: cleanQuery(query) })
+function go(query: SearchInput & Filters) {
+  router.push({ query: cleanQuery({ ...query, mode: query.mode === 'auto' ? undefined : query.mode }) })
 }
 
 function onSearch(next: SearchInput) {
-  go({ ...filters.value, ...next, mode: next.mode === 'auto' ? undefined : next.mode })
+  go({ ...filters.value, ...next })
 }
 
 function onFilters(next: Filters) {
-  go({ ...input.value, mode: input.value.mode === 'auto' ? undefined : input.value.mode, ...next })
+  go({ ...input.value, ...next })
 }
 </script>
 

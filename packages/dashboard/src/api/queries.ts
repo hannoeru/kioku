@@ -19,20 +19,21 @@ export const keys = {
   clients: ['clients'] as const,
 }
 
-export function loadSession(queryClient: QueryClient, api: Api): Promise<SessionResponse> {
-  return queryClient.ensureQueryData({
+function sessionQuery(api: Api) {
+  return {
     queryKey: keys.session,
     queryFn: () => api.session(),
     staleTime: Infinity,
-  })
+  }
+}
+
+export function loadSession(queryClient: QueryClient, api: Api): Promise<SessionResponse> {
+  return queryClient.ensureQueryData(sessionQuery(api))
 }
 
 export function useSession() {
-  const api = useApi()
   return useQuery({
-    queryKey: keys.session,
-    queryFn: () => api.session(),
-    staleTime: Infinity,
+    ...sessionQuery(useApi()),
     enabled: false,
   })
 }
