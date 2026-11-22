@@ -6,6 +6,7 @@ import { useApi } from './client'
 
 export const keys = {
   session: ['session'] as const,
+  vaults: ['vaults'] as const,
   notes: (vault: string) => ['notes', vault] as const,
   search: (vault: string) => ['search', vault] as const,
   note: (vault: string, id: string) => ['note', vault, id] as const,
@@ -31,6 +32,25 @@ export function useSession() {
     staleTime: Infinity,
     enabled: false,
   })
+}
+
+export function useVaults() {
+  const api = useApi()
+  return useQuery({
+    queryKey: keys.vaults,
+    queryFn: () => api.vaults().then(response => response.vaults),
+  })
+}
+
+// The session lists the registered vaults for the router and the vault switcher, so a change to the
+// registry reloads it as well.
+export function useVaultsChanged() {
+  const api = useApi()
+  const queryClient = useQueryClient()
+  return async () => {
+    queryClient.setQueryData(keys.session, await api.session())
+    await queryClient.invalidateQueries({ queryKey: keys.vaults })
+  }
 }
 
 export function useNoteChanged() {

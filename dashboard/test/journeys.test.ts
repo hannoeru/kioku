@@ -1,9 +1,11 @@
 import type { Mounted } from './harness'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { note, noteId, summary, versions } from './fixtures'
+import { note, noteId, session, summary, versions } from './fixtures'
 import { FakeServer, mountApp, settle } from './harness'
 
 const notePath = `/api/v1/vaults/personal/notes/${noteId}`
+const personal = { name: 'personal', created_at: '2026-11-01T00:00:00.000Z', default: true }
+const work = { name: 'work', created_at: '2026-11-22T00:00:00.000Z', default: false }
 let mounted: Mounted | undefined
 
 afterEach(() => {
@@ -275,6 +277,71 @@ describe('dashboard journeys', () => {
     await vi.waitFor(() => expect(pageText()).toContain('Archived.'))
   })
 
+  it('creates a vault, makes it the default and then offers it first in the vault switcher', async () => {
+    const created = { name: 'work', created_at: '2026-11-22T00:00:00.000Z', default: false }
+    let registered = ['personal']
+    const server = new FakeServer()
+      .on('GET /api/v1/session', () => ({ ...session, vaults: registered }))
+      .on('GET /api/v1/vaults', {
+        vaults: [personal],
+      })
+      .on('GET /api/v1/vaults', {
+        vaults: [personal, created],
+      })
+      .on('GET /api/v1/vaults', {
+        vaults: [
+          { ...created, default: true },
+          { ...personal, default: false },
+        ],
+      })
+      .on('POST /api/v1/vaults', { vault: created }, 201)
+      .on('POST /api/v1/vaults/work/default', {
+        vaults: [
+          { ...created, default: true },
+          { ...personal, default: false },
+        ],
+      })
+    const app = await open('/settings/vaults', server)
+    expect(pageText()).toContain('You cannot delete a vault yet')
+
+    registered = ['personal', 'work']
+    await app.wrapper.find('input[placeholder="work"]').setValue('work')
+    await app.wrapper.find('form[aria-label="Create a vault"]').trigger('submit')
+    await vi.waitFor(() => expect(server.callsTo('POST /api/v1/vaults')[0]?.body).toEqual({ name: 'work' }))
+    await vi.waitFor(() => expect(app.wrapper.find('button[aria-label="Make work the default vault"]').exists()).toBe(true))
+
+    registered = ['work', 'personal']
+    await app.wrapper.find('button[aria-label="Make work the default vault"]').trigger('click')
+    await vi.waitFor(() => expect(server.callsTo('POST /api/v1/vaults/work/default')).toHaveLength(1))
+    await vi.waitFor(() => expect(app.wrapper.find('button[aria-label="Make personal the default vault"]').exists()).toBe(true))
+    await vi.waitFor(() => expect(document.body.innerHTML).toContain('aria-label="Vault work. Switch vault"'), { timeout: 3000 })
+  })
+
+  it('offers the registered vaults for a new token and ticks only the default vault', async () => {
+    const record = {
+      id: 't2',
+      name: 'scoped',
+      scopes: ['memory:read'],
+      vaults: ['personal'],
+      createdAt: 1_790_000_000,
+      expiresAt: 1_797_776_000,
+    }
+    const server = new FakeServer()
+      .on('GET /api/v1/vaults', {
+        vaults: [personal, work],
+      })
+      .on('GET /api/v1/tokens', { tokens: [] })
+      .on('POST /api/v1/tokens', { token: 'kioku_pat_scoped', record }, 201)
+    const app = await open('/settings/tokens', server)
+    await vi.waitFor(() => expect(pageText()).toContain('personal (default)'))
+    expect(pageText()).toContain('work')
+
+    await app.wrapper.find('input[placeholder="Claude Code on my laptop"]').setValue('scoped')
+    await app.wrapper.find('form[aria-label="Create a token"]').trigger('submit')
+    await vi.waitFor(() => expect(server.callsTo('POST /api/v1/tokens')).toHaveLength(1))
+    expect((server.callsTo('POST /api/v1/tokens')[0]!.body as { vaults: string[] }).vaults).toEqual(['personal'])
+  })
+
   it('shows a new token once and forgets it after the owner dismisses it', async () => {
     const record = {
       id: 't1',
@@ -285,6 +352,9 @@ describe('dashboard journeys', () => {
       expiresAt: 1_797_776_000,
     }
     const server = new FakeServer()
+      .on('GET /api/v1/vaults', {
+        vaults: [personal, work],
+      })
       .on('GET /api/v1/tokens', { tokens: [] })
       .on('GET /api/v1/tokens', {
         tokens: [record],

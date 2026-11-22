@@ -1,11 +1,13 @@
 import type { NoteStatus, NoteType } from '../../markdown/note'
 import type { EditResult, ForgetResult, ReadNote, WriteResult } from '../../vault'
 import type { NoteSummary, SearchResult } from '../../vault/recall'
+import type { VaultInfo } from '../../vault/registry'
 import { z } from 'zod'
 import { memoryScopes } from '../../auth/scopes'
 import { expiryDays } from '../../tokens/store'
 import { editOpsSchema, forgetReasonSchema, ifVersionSchema, listCursorSchema, listLimitSchema, pathPrefixSchema, searchLimitSchema, searchQuerySchema, searchTagsSchema, sinceSchema } from '../../vault/inputs'
 import { notePathSchema, noteStatusSchema, noteTypeSchema, tagsSchema, titleSchema, topicKeySchema } from '../../vault/model'
+import { VAULT_NAME } from '../../vault/stub'
 
 export const API_BASE = '/api/v1'
 export const CSRF_HEADER = 'X-Kioku-CSRF'
@@ -15,12 +17,25 @@ export interface ApiError {
   message: string
 }
 
-// GET /session
+// GET /session. vaults lists every registered vault, the default first.
 export interface SessionResponse {
   login: string
   githubId: number
   vaults: string[]
   csrfToken: string
+}
+
+// GET /vaults, POST /vaults (201, 409 when the name exists), POST /vaults/:vault/default.
+// The list puts the default vault first. M4 has no vault deletion.
+export type { VaultInfo }
+export interface VaultsResponse {
+  vaults: VaultInfo[]
+}
+export const createVaultBody = z.strictObject({
+  name: z.string().regex(VAULT_NAME, 'A vault name is 1 to 32 lowercase letters, digits or hyphens, and starts with a letter.'),
+})
+export interface CreateVaultResponse {
+  vault: VaultInfo
 }
 
 // GET /vaults/:vault/notes

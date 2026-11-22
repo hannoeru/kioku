@@ -6,6 +6,8 @@ import type {
   ClientsResponse,
   CreateTokenBody,
   CreateTokenResponse,
+  CreateVaultBody,
+  CreateVaultResponse,
   DriftReport,
   EditNoteBody,
   EditNoteResponse,
@@ -21,6 +23,7 @@ import type {
   SearchNotesResponse,
   SessionResponse,
   TokensResponse,
+  VaultsResponse,
   VersionsResponse,
 } from './types'
 import { inject } from 'vue'
@@ -126,6 +129,9 @@ export function createApi(options: ApiOptions) {
       csrfToken = session.csrfToken
       return session
     },
+    vaults: () => call<VaultsResponse>('GET', '/vaults'),
+    createVault: (body: CreateVaultBody) => call<CreateVaultResponse>('POST', '/vaults', { body }),
+    setDefaultVault: (vault: string) => call<VaultsResponse>('POST', `${vaultPath(vault)}/default`),
     listNotes: (vault: string, query: ListNotesParams) =>
       call<ListNotesResponse>('GET', `${vaultPath(vault)}/notes`, { query }),
     searchNotes: (vault: string, query: SearchNotesParams) =>

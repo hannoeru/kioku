@@ -7,6 +7,7 @@ export type {
   ClientsResponse,
   ClientSummary,
   CreateTokenResponse,
+  CreateVaultResponse,
   DriftReport,
   EditNoteResponse,
   ForgetNoteResponse,
@@ -18,6 +19,8 @@ export type {
   SessionResponse,
   TokensResponse,
   TokenSummary,
+  VaultInfo,
+  VaultsResponse,
   VersionsResponse,
   VersionSummary,
 } from '@kioku/contract'
@@ -33,6 +36,7 @@ export type EditNoteBody = Input<typeof Contract.editNoteBody>
 export type RestoreNoteBody = Input<typeof Contract.restoreNoteBody>
 export type ForgetNoteBody = Input<typeof Contract.forgetNoteBody>
 export type CreateTokenBody = Input<typeof Contract.createTokenBody>
+export type CreateVaultBody = Input<typeof Contract.createVaultBody>
 
 export type EditOp = EditNoteBody['ops'][number]
 export type Note = Contract.NoteResponse['note']

@@ -46,6 +46,23 @@ export function vaultFor(caller: Caller, vault: string | undefined): string {
   return name
 }
 
+export const ALL_VAULTS = '*'
+
+export function vaultsFor(caller: Caller, vault: string | undefined, vaults: readonly string[] | typeof ALL_VAULTS | undefined): string[] {
+  if (vault !== undefined && vaults !== undefined)
+    throw new Error('Refused: pass vault or vaults, not both.')
+  if (vaults === ALL_VAULTS)
+    return caller.vaults
+  if (vaults === undefined) {
+    return [
+      vaultFor(caller, vault),
+    ]
+  }
+  return [
+    ...new Set(vaults),
+  ].map(name => vaultFor(caller, name))
+}
+
 export function memoryUrl(vault: string, path: string): string {
   return `memory://${vault}/${path}`
 }

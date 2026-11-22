@@ -309,7 +309,7 @@ export async function deploy(session: Session, cf: Cf, origin: string, secrets: 
 
 interface Health {
   ok?: boolean
-  vault?: { trigram?: boolean }
+  vaults?: { trigram?: boolean }[]
 }
 
 export async function checkDeploy(session: Session, origin: string, options: { intervalMs: number, limitMs: number }): Promise<void> {
@@ -325,7 +325,7 @@ export async function checkDeploy(session: Session, origin: string, options: { i
     try {
       const response = await session.fetch(healthUrl)
       const health = await response.json() as Health
-      if (response.ok && health.ok === true && health.vault?.trigram === true)
+      if (response.ok && health.ok === true && health.vaults?.length && health.vaults.every(vault => vault.trigram === true))
         break
       last = `HTTP ${response.status} ${JSON.stringify(health)}`
     }

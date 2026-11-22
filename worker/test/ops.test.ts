@@ -242,12 +242,12 @@ describe('drift route', () => {
     expect(Object.keys(body).sort()).toEqual(Object.keys(neverChecked).sort())
   })
 
-  it('refuses a request without a session and a vault that is not configured', async () => {
+  it('refuses a request without a session and answers not_found for a vault that is not in the registry', async () => {
     const anonymous = await call(`${origin}/api/v1/vaults/personal/drift`)
     expect(anonymous.status).toBe(401)
     expect(await anonymous.json()).toMatchObject({ error: 'unauthorized' })
     const other = await api(await dashboard(), '/vaults/work/drift')
-    expect(other.status).toBe(403)
-    expect(await other.json()).toMatchObject({ error: 'forbidden' })
+    expect(other.status).toBe(404)
+    expect(await other.json()).toMatchObject({ error: 'not_found' })
   })
 })

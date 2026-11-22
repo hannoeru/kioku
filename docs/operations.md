@@ -6,7 +6,7 @@ Each night a cron trigger runs two jobs for each vault: a snapshot and a reconci
 
 The cron trigger in `worker/cloudflare.config.ts` is `0 18 * * *`. Workers cron uses UTC, so the jobs start at 03:00 in Asia/Tokyo.
 
-The `scheduled` handler in `worker/src/index.ts` calls `runNightly` for each vault in `defaultVaults` (today only `personal`). For each vault it writes the snapshot first and then runs the reconcile. When one step fails, the other steps still run. The handler logs each failure (`nightly snapshot failed` or `nightly reconcile failed`, with the vault) and then throws, so Workers Logs shows the invocation as failed.
+The `scheduled` handler in `worker/src/index.ts` reads the vault registry and calls `runNightly` for each registered vault. For each vault it writes the snapshot first and then runs the reconcile. When one step fails, the other steps still run. The handler logs each failure (`nightly snapshot failed` or `nightly reconcile failed`, with the vault) and then throws, so Workers Logs shows the invocation as failed.
 
 A daily cron on Workers Paid gets up to 15 minutes of CPU time. Workers Free gives a cron 10 ms of CPU time, which is not enough for these jobs.
 
@@ -123,7 +123,7 @@ The lists show what the job found before the repair. The repair of missing vecto
 
 ## Health
 
-`GET /api/health` includes `vault.last_snapshot_at`, the `created_at` of the last snapshot of the default vault, or `null`. The snapshot job writes it into the vault Durable Object, so the health check does not call R2.
+`GET /api/health` includes `last_snapshot_at` for each vault in `vaults`: the `created_at` of the last snapshot of that vault, or `null`. The snapshot job writes it into the vault Durable Object, so the health check does not call R2.
 
 ## Run the jobs locally
 

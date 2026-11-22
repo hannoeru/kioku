@@ -134,7 +134,16 @@ export const ACCOUNT = { id: 'acc123', name: 'Test account' }
 export function healthy(f: Fake): void {
   f.http('/api/health', () => Response.json({
     ok: true,
-    vault: { fts: true, trigram: true, migrations: 3 },
+    vaults: [
+      {
+        name: 'personal',
+        default: true,
+        fts: true,
+        trigram: true,
+        migrations: 3,
+        last_snapshot_at: null,
+      },
+    ],
   }))
   f.http('/mcp', () => new Response('unauthorized', { status: 401 }))
 }

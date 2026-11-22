@@ -18,8 +18,6 @@ export function normalizeClientName(name: string): string | undefined {
   return capped || undefined
 }
 
-export const defaultVaults = ['personal']
-
 export function subjectFor(identity: GithubIdentity): string {
   return `github:${identity.githubId}`
 }

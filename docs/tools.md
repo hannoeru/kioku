@@ -13,7 +13,7 @@ The code is in `worker/src/mcp/`:
 
 ## Rules for all tools
 
-- **Vault.** `vault` is optional on every tool. The default is the first vault of the connection. A vault that the connection does not have gives a tool error.
+- **Vault.** `vault` is optional on every tool. The default is the first vault of the connection. The owner picks the vaults of a connection on the consent page, and of a token in the dashboard, from the vault registry (Settings > Vaults). A vault that the connection does not have gives a tool error. `memory_search` and `memory_context` also take `vaults`: a list of vault names, or `"*"` for every vault of the connection. Do not pass `vault` and `vaults` together. Writes, edits, reads, lists and forgets use one vault.
 - **Scopes.** `/mcp` refuses every request without `memory:read`, so the read tools need no check of their own. The library does not check scopes per tool, so each write tool checks its own scope. A missing scope gives a tool error (`isError: true`) that names the scope, for example `memory_write needs the memory:write scope`. The agent can tell the user to reconnect with that scope or to use a PAT that has it.
 
   | Tool | Scope |
@@ -49,7 +49,8 @@ The code is in `worker/src/mcp/`:
 Finds notes by keywords and by meaning, and returns snippets. Annotations: read-only, idempotent.
 
 - Arguments: `query`; `filters` with `type` (one or a list), `tags` (all must match), `path_prefix`, `status` (default `active`) and `since` (ISO time); `mode` (`auto`, `keyword` or `semantic`, default `auto`); `limit` (1 to 50, default 10).
-- Output: `{ vault, mode_used, notice?, results: [{ id, url, title, type, status, path, updated_at, score, snippet[] }] }`. `mode_used` is `hybrid`, `keyword` or `semantic`.
+- Output: `{ vaults, mode_used, notice?, results: [{ vault, id, url, title, type, status, path, updated_at, score, snippet[] }] }`. `mode_used` is `hybrid`, `keyword` or `semantic`.
+- Several vaults: the Worker searches each vault (its Durable Object and its Vectorize namespace) at the same time, then fuses the ranked lists with reciprocal rank fusion (k = 5, weight 1 for each vault) and keeps `limit` hits. The score of a hit is then its fused score, because the scores of two vaults are not on the same scale. A tie keeps the order of `vaults`. With one vault, the scores are those of that vault. If the vaults used different modes, `mode_used` is `keyword` and `notice` names each vault that fell back.
 - Modes:
   - `auto`: the Worker embeds the query with `@cf/baai/bge-m3` and asks Vectorize for the nearest chunks in the vault namespace. The vault Durable Object fuses these with the keyword lists. `mode_used` is `hybrid`.
   - `keyword`: keyword search only. Kioku makes no Workers AI or Vectorize call.
@@ -77,7 +78,8 @@ Returns full notes with their links. Annotations: read-only, idempotent.
 Loads the context for a session in one call. Annotations: read-only, idempotent.
 
 - Arguments: `topic`; `depth` (1 or 2 link hops, default 1); `timeframe` (such as `24h`, `7d` or `2w`, default `7d`); `budget_tokens` (100 to 50,000, default 2,000).
-- Output: `{ vault, pinned[], recent[], related[], budget_tokens, used_tokens, omitted, token_estimate }`. Each item is `{ id, url, title, type, hop?, content }`. Pinned notes come in full. Recent and related notes come as excerpts of 600 characters.
+- Output: `{ vaults, pinned[], recent[], related[], budget_tokens, used_tokens, omitted, token_estimate }`. Each item is `{ vault, id, url, title, type, hop?, content }`.
+- Several vaults: each vault gets an equal part of `budget_tokens` and fills it as one vault does. The sections list the items of each vault in the order of `vaults`. Each part must be at least 100 tokens, so ask for `budget_tokens` of at least 100 times the number of vaults. Pinned notes come in full. Recent and related notes come as excerpts of 600 characters.
 - The topic notes come from the same hybrid search as `memory_search` in `auto` mode, with status `active`. If the semantic part fails, keyword search finds them.
 - The vault estimates tokens as JSON characters / 4 of each item before the tool adds the provenance wrapper. The result can therefore be a little larger than `budget_tokens`.
 
@@ -152,7 +154,7 @@ Kioku is the user's long-term memory, shared by all their AI tools. Follow this 
 
 ## Health
 
-`GET /api/health` needs no token. It returns `{ ok, vault: { fts, trigram, migrations } }` for the default vault `personal`. `fts` and `trigram` tell whether `notes_fts` and `notes_fts_tri` exist in `sqlite_master`. The trigram table exists only if SQLite has the `trigram` tokenizer, so `trigram: true` after a deploy proves the tokenizer in production. `migrations` is the number of applied Drizzle migrations. `ok` is `true` when both tables exist.
+`GET /api/health` needs no token. It returns `{ ok, vaults: [{ name, default, fts, trigram, migrations, last_snapshot_at }] }` with one item for each registered vault, the default first. `fts` and `trigram` tell whether `notes_fts` and `notes_fts_tri` exist in `sqlite_master`. The trigram table exists only if SQLite has the `trigram` tokenizer, so `trigram: true` after a deploy proves the tokenizer in production. `migrations` is the number of applied Drizzle migrations. `ok` is `true` when both tables exist in every vault.
 
 ## Test with MCP Inspector
 
