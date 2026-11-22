@@ -19,7 +19,7 @@ The code is in `worker/src/mcp/`:
   | Tool | Scope |
   | --- | --- |
   | `memory_search`, `memory_read`, `memory_context`, `memory_list`, resources | `memory:read` |
-  | `memory_write`, `memory_edit`, `memory_forget` with `mode: "archive"` | `memory:write` |
+  | `memory_write`, `memory_edit`, `memory_forget` with `mode: "archive"` or `"unarchive"` | `memory:write` |
   | `memory_forget` with `mode: "delete"` | `memory:admin` |
 
   `memory:write` includes `memory:read`. `memory:admin` includes both.
@@ -118,11 +118,14 @@ Lists notes one page at a time. Annotations: read-only, idempotent.
 
 ### `memory_forget`
 
-Archives or deletes notes. Annotations: destructive, idempotent.
+Archives, deletes or un-archives notes. Annotations: destructive, idempotent.
 
-- Arguments: `ids` (1 to 50); `mode` (`archive` or `delete`, default `archive`); `reason` (required; Kioku keeps it in the tombstone of a deleted note, and does not keep it for archive); `confirm`.
-- Without `confirm: true`, nothing happens. The result has `status: "not_confirmed"` and a message that tells the agent to ask the user.
-- Output: `{ status, message, vault, mode, results: [{ id, result }], residual_copies? }`. `result` is `archived`, `deleted`, `unchanged` or `not_found`.
+- Arguments: `ids` (1 to 50, at most 20 for `unarchive`); `mode` (`archive`, `delete` or `unarchive`, default `archive`); `reason` (required; Kioku keeps it in the audit summary of an archive or un-archive, and in the tombstone of a deleted note); `confirm`.
+- For `archive` and `delete`, without `confirm: true`, nothing happens. The result has `status: "not_confirmed"` and a message that tells the agent to ask the user. `unarchive` needs no `confirm`, because it removes nothing.
+- `unarchive` makes each archived note active again as a new version at its own path. The index job brings back its vectors and its mirror file, and with Git sync on, the next commit writes its file back. Kioku refuses a note that is not archived, a note that a newer note superseded (restore the newer note instead), and a deleted note (its versions are gone).
+- Output: `{ status, message, vault, mode, results: [{ id, result, path?, message? }], residual_copies? }`. `result` is `archived`, `deleted`, `unchanged`, `not_found`, `unarchived` (with `path`) or `refused` (with `message`).
+
+**Why un-archive is a mode, not a tool.** Kioku keeps the tool surface at 7 memory tools, because each tool costs context in every agent session. Un-archive is the reverse of archive, so it belongs with the tool that archives. The REST API has its own route: `POST /api/v1/vaults/<vault>/notes/<id>/unarchive` with `{ if_version }`.
 - For `mode: "delete"`, `residual_copies` gives the date until which each copy that Kioku cannot purge on demand stays: `do_point_in_time_recovery_until` (Durable Object point-in-time recovery) and `r2_snapshots_until` (nightly R2 snapshots). Both are 30 days after the delete.
 
 ### `whoami`

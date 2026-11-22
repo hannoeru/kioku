@@ -131,6 +131,12 @@ export const restoreInputSchema = z.strictObject({
   if_version: ifVersionSchema,
 })
 
+export const unarchiveInputSchema = z.strictObject({
+  id: noteIdSchema,
+  if_version: ifVersionSchema,
+  reason: forgetReasonSchema.optional(),
+})
+
 export const auditInputSchema = z.strictObject({
   note_id: noteIdSchema.optional(),
   cursor: listCursorSchema.optional(),
@@ -160,6 +166,7 @@ export type SearchInput = z.input<typeof searchInputSchema>
 export type ContextInput = z.input<typeof contextInputSchema>
 export type ForgetInput = z.input<typeof forgetInputSchema>
 export type RestoreInput = z.input<typeof restoreInputSchema>
+export type UnarchiveInput = z.input<typeof unarchiveInputSchema>
 export type AuditInput = z.input<typeof auditInputSchema>
 export type VectorHitInput = z.input<typeof vectorHitsSchema>[number]
 

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import type { NavigationMenuItem } from '@nuxt/ui'
-import { useQuery } from '@tanstack/vue-query'
+import { useMutation, useQuery } from '@tanstack/vue-query'
 import { computed, shallowRef } from 'vue'
 import { useRoute } from 'vue-router'
 import { useApi } from '../api/client'
-import { keys } from '../api/queries'
+import { keys, useNoteChanged } from '../api/queries'
 import NoteBadges from '../components/notes/NoteBadges.vue'
 import NoteForgetModal from '../components/notes/NoteForgetModal.vue'
 import QueryError from '../components/QueryError.vue'
@@ -21,6 +21,22 @@ const note = useQuery(() => ({
 }))
 
 const forgetOpen = shallowRef(false)
+
+const toast = useToast()
+const noteChanged = useNoteChanged()
+const canUnarchive = computed(() => note.data.value?.status === 'archived' && !note.data.value.superseded_by)
+const unarchive = useMutation({
+  mutationFn: (version: number) => api.unarchiveNote(vault.value, id.value, { if_version: version }),
+  onSuccess: async (result) => {
+    toast.add(result.status === 'unarchived'
+      ? { title: 'Active again.', description: 'Search and agents see this note again. With Git sync on, its file comes back to the repository.', color: 'success', icon: 'i-pixelarticons-undo' }
+      : { title: 'This note changed. Check it and try again.', color: 'warning', icon: 'i-pixelarticons-warning-box' })
+    await noteChanged(vault.value, id.value)
+  },
+  onError: (error) => {
+    toast.add({ title: 'Kioku could not un-archive this note.', description: error.message, color: 'error', icon: 'i-pixelarticons-warning-box' })
+  },
+})
 
 const tabs = computed<NavigationMenuItem[]>(() => [
   { label: 'Read', icon: 'i-pixelarticons-book-open', name: 'note' },
@@ -54,6 +70,16 @@ const listLink = computed(() => ({ name: 'notes', params: { vault: vault.value }
               aria-label="Activity of this note"
             />
           </UTooltip>
+          <UButton
+            v-if="canUnarchive"
+            label="Unarchive"
+            icon="i-pixelarticons-undo"
+            color="neutral"
+            variant="outline"
+            :loading="unarchive.isPending.value"
+            :ui="{ label: 'max-sm:sr-only' }"
+            @click="unarchive.mutate(note.data.value!.version)"
+          />
           <UButton
             v-if="note.data.value"
             label="Archive or delete"

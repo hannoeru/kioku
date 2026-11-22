@@ -91,6 +91,11 @@ const writeRoutes: [string, string, unknown][] = [
   ],
   [
     'POST',
+    `/vaults/${vault}/notes/${id}/unarchive`,
+    { if_version: 1 },
+  ],
+  [
+    'POST',
     `/vaults/${vault}/notes/${id}/forget`,
     { mode: 'archive', reason: 'test' },
   ],
