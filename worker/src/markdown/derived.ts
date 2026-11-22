@@ -19,6 +19,13 @@ export interface Derived {
   links: Link[]
 }
 
+// The vault's applyDerived schema enforces these limits; extraction stops at them so that every body gives valid input.
+export const DERIVED_LIMITS = {
+  items: 10_000,
+  label: 1000,
+  text: 64 * 1024,
+} as const
+
 const processor = unified().use(remarkParse).use(remarkGfm)
 
 type Root = ReturnType<typeof processor.parse>
@@ -43,7 +50,7 @@ export function extractDerived(body: string): Derived {
 
   const addLink = (link: Link) => {
     const key = `${link.rel}\0${link.to_title}`
-    if (seenLinks.has(key))
+    if (seenLinks.has(key) || links.length >= DERIVED_LIMITS.items || link.rel.length > DERIVED_LIMITS.label || link.to_title.length > DERIVED_LIMITS.label)
       return
     seenLinks.add(key)
     links.push(link)
@@ -65,7 +72,7 @@ export function extractDerived(body: string): Derived {
   const readListLine = (line: Line, isTask: boolean, inQuote: boolean) => {
     if (!inQuote && !isTask) {
       const observation = parseObservation(line)
-      if (observation)
+      if (observation && observations.length < DERIVED_LIMITS.items)
         observations.push(observation)
     }
     const relation = parseRelation(line)
@@ -124,7 +131,7 @@ function parseObservation({ raw, codeBlanked }: Line): Observation | null {
   if (!match?.[1])
     return null
   const category = match[1].trim()
-  if (TIMESTAMP_CATEGORY.test(category) || isTaskMarker(category))
+  if (!category || category.length > DERIVED_LIMITS.label || TIMESTAMP_CATEGORY.test(category) || isTaskMarker(category))
     return null
   const content = match[0].length
   const tags = codeBlanked.slice(content).split(/\s+/).filter(word => word.startsWith('#')).flatMap(word => word.split('#').filter(Boolean))
@@ -132,8 +139,8 @@ function parseObservation({ raw, codeBlanked }: Line): Observation | null {
     category,
     text: joinBlockLines(raw.slice(content)),
     tags: [
-      ...new Set(tags),
-    ],
+      ...new Set(tags.filter(tag => tag.length <= DERIVED_LIMITS.label)),
+    ].slice(0, DERIVED_LIMITS.items),
   }
 }
 

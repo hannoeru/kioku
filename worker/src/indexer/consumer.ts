@@ -1,4 +1,5 @@
 import type { Derived } from '../markdown/derived'
+import type { VaultDurableObject } from '../vault'
 import type { VectorDeps } from './vectors'
 import { z } from 'zod'
 import { extractDerived } from '../markdown/derived'
@@ -23,7 +24,7 @@ export interface DerivedInput extends Derived {
 }
 
 export interface IndexerDeps extends VectorDeps {
-  applyDerived: (vault: string, input: DerivedInput) => Promise<unknown>
+  applyDerived: (vault: string, input: DerivedInput) => Promise<ReturnType<VaultDurableObject['applyDerived']>>
   bucket: R2Bucket
 }
 
@@ -58,6 +59,11 @@ export async function handleIndexBatch(batch: MessageBatch<unknown>, deps: Index
       message.ack()
     }
     catch (error) {
+      if (isRefusedInput(error)) {
+        console.error('index job dropped: the vault refused its input', { id: message.id, job: job.data, error })
+        message.ack()
+        return
+      }
       console.error('index job failed', {
         id: message.id,
         attempts: message.attempts,
@@ -69,6 +75,11 @@ export async function handleIndexBatch(batch: MessageBatch<unknown>, deps: Index
       })
     }
   }))
+}
+
+// The vault validates RPC input and throws `invalid input: …`; the same job fails the same way on every retry.
+function isRefusedInput(error: unknown): boolean {
+  return error instanceof Error && error.message.startsWith('invalid input:')
 }
 
 async function runJob(job: IndexJob, deps: IndexerDeps, retried: boolean): Promise<void> {
@@ -84,10 +95,14 @@ async function runJob(job: IndexJob, deps: IndexerDeps, retried: boolean): Promi
   await writeMirror(deps.bucket, job.vault, note)
   if (job.previousPath && job.previousPath !== note.path)
     await deleteOwnMirrorAt(deps.bucket, job.vault, job.previousPath, note.id)
-  await deps.applyDerived(job.vault, {
+  const derived = await deps.applyDerived(job.vault, {
     noteId: note.id,
     version: note.version,
     ...extractDerived(note.body),
   })
+  if (derived.status === 'not_found') {
+    await deleteOwnMirrorAt(deps.bucket, job.vault, note.path, note.id)
+    return
+  }
   await syncVectors(job.vault, indexed, deps, retried)
 }

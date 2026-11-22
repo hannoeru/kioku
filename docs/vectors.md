@@ -39,7 +39,7 @@ The chunk hash is the SHA-256 of `@cf/baai/bge-m3`, a newline, and the embedded 
 
 ## Vector IDs and metadata
 
-The vector ID is `<note id>:<idx>`. The namespace is the vault name. The metadata is:
+The vector ID is `<vault>:<note id>:<idx>`, because Vectorize IDs are unique in the whole index and not in each namespace ([operations.md](operations.md#vault-scoped-vector-ids)). The namespace is the vault name. The metadata is:
 
 | Key | Value |
 | --- | --- |
@@ -54,7 +54,7 @@ The vector ID is `<note id>:<idx>`. The namespace is the vault name. The metadat
 
 1. Load the note and its chunk rows from the vault Durable Object.
 2. Cut the chunks and hash them. If the rows already hold these hashes for this note version, stop. A repeated job makes no AI or Vectorize call.
-3. Get the stored vectors of the note (`getByIds`, 20 IDs for each call). Use again the values of each stored vector whose `chunk_hash` matches a new chunk. This covers a change of status, type or path, and a chunk that moved to a new position. Vectorize `upsert` replaces the full vector, so the values are necessary to change the metadata.
+3. Get the stored vectors of the note (`getByIds`, 20 IDs for each call). Use again the values of each stored vector in the vault namespace whose `chunk_hash` matches a new chunk. This covers a change of status, type or path, and a chunk that moved to a new position. Vectorize `upsert` replaces the full vector, so the values are necessary to change the metadata.
 4. Embed only the chunks with no stored values. One AI call takes at most 32 texts and about 16,000 estimated tokens. Workers AI refuses a bge-m3 request with more than 60,000 tokens in total.
 5. Upsert every chunk with the current metadata. Delete the vector IDs that no longer have a chunk.
 6. Record the rows through `applyChunks`. The vault Durable Object accepts them only for the current note version.

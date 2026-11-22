@@ -9,8 +9,28 @@ export interface VectorMetadata {
   chunk_hash: string
 }
 
-export function vectorId(noteId: string, chunk: number): string {
-  return `${noteId}:${chunk}`
+export interface VectorRef {
+  vault: string
+  noteId: string
+  chunk: number
+}
+
+const VECTOR_ID = /^([a-z][a-z0-9-]{0,31}):([0-9A-HJKMNP-TV-Z]{26}):(\d{1,3})$/u
+
+export function vectorId(vault: string, noteId: string, chunk: number): string {
+  return `${vault}:${noteId}:${chunk}`
+}
+
+export function parseVectorId(id: string): VectorRef | null {
+  const parsed = VECTOR_ID.exec(id)
+  if (!parsed)
+    return null
+  const [, vault, noteId, chunk] = parsed as unknown as [string, string, string, string]
+  return {
+    vault,
+    noteId,
+    chunk: Number(chunk),
+  }
 }
 
 export function pathPrefix(path: string): string {

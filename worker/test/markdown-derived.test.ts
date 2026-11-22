@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { extractDerived } from '../src/markdown/derived'
+import { DERIVED_LIMITS, extractDerived } from '../src/markdown/derived'
+import { applyDerivedInputSchema } from '../src/vault/inputs'
+import { NOTE_BODY_MAX_BYTES } from '../src/vault/model'
 
 describe('extractDerived observations', () => {
   it('reads `- [category] text #tag` list items with their tags', () => {
@@ -178,5 +180,45 @@ describe('extractDerived on a full note', () => {
 
   it('returns nothing for an empty body', () => {
     expect(extractDerived('')).toEqual({ observations: [], links: [] })
+  })
+})
+
+describe('extractDerived limits', () => {
+  const valid = (body: string) => {
+    const derived = extractDerived(body)
+    expect(applyDerivedInputSchema.safeParse({ noteId: '01JDZ8K4M2QX7V3T9N6B5R1C0A', version: 1, ...derived }).error).toBeUndefined()
+    return derived
+  }
+
+  it('keeps at most the item limit of distinct tags on one observation of a body under the body limit', () => {
+    const body = `- [c] x #${Array.from({ length: DERIVED_LIMITS.items + 1 }, (_, i) => i.toString(36)).join('#')}`
+    expect(new TextEncoder().encode(body).byteLength).toBeLessThanOrEqual(NOTE_BODY_MAX_BYTES)
+    const [observation] = valid(body).observations
+    expect(observation?.tags).toHaveLength(DERIVED_LIMITS.items)
+  })
+
+  it('keeps at most the item limit of distinct links', () => {
+    const links = Array.from({ length: DERIVED_LIMITS.items + 1 }, (_, i) => `[[${i.toString(36)}]]`).join(' ')
+    expect(valid(links).links).toHaveLength(DERIVED_LIMITS.items)
+  })
+
+  it('skips a category, tag, relation type or link target longer than the label limit, and an empty category', () => {
+    const long = 'a'.repeat(DERIVED_LIMITS.label + 1)
+    const derived = valid([
+      `- [${long}] too long a category`,
+      `- [c] x #${long} #ok`,
+      `- ${long} [[Target]]`,
+      `- [[${long}]]`,
+      '- part_of [[Target]]',
+      '- [  ] empty category',
+    ].join('\n'))
+    expect(derived.observations).toEqual([
+      {
+        category: 'c',
+        text: `x #${long} #ok`,
+        tags: ['ok'],
+      },
+    ])
+    expect(derived.links.map(link => link.to_title)).toEqual(['Target'])
   })
 })

@@ -40,14 +40,14 @@ export function hasVectors(note: MirrorNote): boolean {
   return note.type !== 'task' && note.status !== 'archived'
 }
 
-async function plan(note: MirrorNote): Promise<Planned[]> {
+async function plan(vault: string, note: MirrorNote): Promise<Planned[]> {
   if (!hasVectors(note))
     return []
   return Promise.all(chunkBody(note.body).map(async ({ idx, text }) => {
     const input = embeddingText(note.title, text)
     return {
       idx,
-      id: vectorId(note.id, idx),
+      id: vectorId(vault, note.id, idx),
       text,
       hash: await chunkHash(EMBEDDING_MODEL, input),
       input,
@@ -95,12 +95,12 @@ export async function deleteVectors(vectorize: VectorizeIndex, ids: Iterable<str
     await vectorize.deleteByIds(batch)
 }
 
-async function reusableValues(vectorize: VectorizeIndex, noteId: string, ids: string[]): Promise<Map<string, VectorizeVector['values']>> {
+async function reusableValues(vectorize: VectorizeIndex, vault: string, noteId: string, ids: string[]): Promise<Map<string, VectorizeVector['values']>> {
   const values = new Map<string, VectorizeVector['values']>()
   for (const batch of batches(ids, VECTOR_ID_BATCH)) {
     for (const vector of await vectorize.getByIds(batch)) {
       const hash = vector.metadata?.chunk_hash
-      if (vector.metadata?.note_id === noteId && typeof hash === 'string')
+      if (vector.namespace === vault && vector.metadata?.note_id === noteId && typeof hash === 'string')
         values.set(hash, vector.values)
     }
   }
@@ -117,7 +117,7 @@ async function writeVectors(vault: string, { note, chunks }: IndexedNote, planne
     ]),
   ]
   if (planned.length > 0) {
-    const values = await reusableValues(deps.vectorize, note.id, known)
+    const values = await reusableValues(deps.vectorize, vault, note.id, known)
     const missing = [
       ...new Map(planned.filter(chunk => !values.has(chunk.hash)).map(chunk => [chunk.hash, chunk.input])),
     ]
@@ -156,7 +156,7 @@ export async function syncVectors(vault: string, first: IndexedNote, deps: Vecto
   const written = new Set<string>()
   for (let round = 0; round < SYNC_ROUNDS; round++) {
     const { note } = indexed
-    const planned = await plan(note)
+    const planned = await plan(vault, note)
     if (!rewrite && isCurrent(indexed, planned))
       return
     await writeVectors(vault, indexed, planned, written, deps)

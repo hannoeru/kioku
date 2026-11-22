@@ -1,12 +1,12 @@
 # Operations
 
-Each night a cron trigger runs two jobs for each vault: a snapshot and a reconcile. The code is in `worker/src/ops/`.
+Each night a cron trigger runs three jobs for each vault: a snapshot, a reconcile and a Git sync catch-up. The code is in `worker/src/ops/`.
 
 ## Schedule
 
 The cron trigger in `worker/cloudflare.config.ts` is `0 18 * * *`. Workers cron uses UTC, so the jobs start at 03:00 in Asia/Tokyo.
 
-The `scheduled` handler in `worker/src/index.ts` reads the vault registry and calls `runNightly` for each registered vault. For each vault it writes the snapshot first and then runs the reconcile. When one step fails, the other steps still run. The handler logs each failure (`nightly snapshot failed` or `nightly reconcile failed`, with the vault) and then throws, so Workers Logs shows the invocation as failed.
+The `scheduled` handler in `worker/src/index.ts` reads the vault registry and calls `runNightly` for each registered vault. For each vault it writes the snapshot first, then runs the reconcile, and then runs the Git sync catch-up. The catch-up runs only for a vault with a sync remote. It pulls the branch head when it is not the synced commit, and then commits the pending Kioku changes ([sync.md](sync.md)). When one step fails, the other steps still run. The handler logs each failure (`nightly snapshot failed`, `nightly reconcile failed` or `nightly sync failed`, with the vault) and then throws, so Workers Logs shows the invocation as failed.
 
 A daily cron on Workers Paid gets up to 15 minutes of CPU time. Workers Free gives a cron 10 ms of CPU time, which is not enough for these jobs.
 
@@ -74,7 +74,7 @@ The vault Durable Object is the source of truth. Vectorize and the R2 mirror are
 1. List `notes/<vault>/` in R2 with the custom metadata. It lists first, because the consumer writes a mirror only after its note commits. Thus each listed key of a live note is also in the vault pages that come next.
 2. Read the vault in pages of 200 notes with their chunk rows.
 3. For each note, compare the mirror. If no object is at `notes/<vault>/<path>.md`, or its `id` metadata is a different note, or its `version` is lower, the note has a **stale mirror**.
-4. For each note that has vectors (not `task` and not `archived`), compare the vectors. If the note has no chunk rows, or a row is not embedded at the current version, or Vectorize (`getByIds`, 20 IDs for each call) does not have the vector with this note ID and version in its metadata, the note has **missing vectors**.
+4. For each note that has vectors (not `task` and not `archived`), compare the vectors. If the note has no chunk rows, or a row is not embedded at the current version, or the vector ID of a row is not `<vault>:<note id>:<idx>`, or Vectorize (`getByIds`, 20 IDs for each call) does not have the vector in the vault namespace with this note ID and version in its metadata, the note has **missing vectors**.
 5. Look for **orphan vectors** (see below).
 6. Each listed mirror key that is not the key of a note is an **orphan mirror**.
 
@@ -83,13 +83,13 @@ Then it repairs:
 - Missing vectors: it clears `embedded_version` of the note's chunk rows and puts an upsert job on the Queue. A cleared row makes the consumer write all vectors of the note again. Without this step the consumer sees current rows and stops (see [vectors.md](vectors.md)).
 - Stale mirrors: it puts an upsert job on the Queue. The consumer writes the mirror.
 - Orphan vectors: it deletes them with `deleteByIds`.
-- Orphan mirrors: it deletes them. It deletes only under `notes/<vault>/`, never under `snapshots/`.
+- Orphan mirrors: it reads each object again with `head` and deletes it only when its etag is still the etag of the listing. Thus a note that takes the path after the listing keeps its mirror. It deletes only under `notes/<vault>/`, never under `snapshots/`.
 
 One note gets at most one job. The repairs are idempotent. If a job is lost again, the next night finds the same drift and repairs it again.
 
 ### Orphan vectors
 
-The Vectorize Workers binding cannot list vectors. Only the REST API and Wrangler can list vector IDs, and they need an API token that the Worker does not have. So the reconcile job looks only at vector IDs that the vault can name. A vector ID is `<note id>:<chunk index>`, and the chunk indexes of a note start at 0 with no gaps. The job asks Vectorize for:
+The Vectorize Workers binding cannot list vectors. Only the REST API and Wrangler can list vector IDs, and they need an API token that the Worker does not have. So the reconcile job looks only at vector IDs that the vault can name. A vector ID is `<vault>:<note id>:<chunk index>`, and the chunk indexes of a note start at 0 with no gaps. The job asks Vectorize for:
 
 - the first index after the last chunk of each current note, for vectors that remain after a note got shorter,
 - index 0 of each archived or `task` note,
@@ -101,9 +101,24 @@ The job cannot see:
 
 - vectors in other namespaces (vaults that are not in `defaultVaults`),
 - vectors after a gap in the chunk indexes,
-- vectors with IDs that are not in the `<note id>:<index>` form.
+- vectors with IDs that are not in the `<vault>:<note id>:<index>` form.
 
-Normal operation makes none of these. To find them, list the index with `cf vectorize` and compare.
+Normal operation makes none of these. To find them, list the index with `cf vectorize list-vectors kioku-notes` and compare.
+
+### Vault-scoped vector IDs
+
+Vectorize vector IDs are unique in the whole index, not in each namespace. `getByIds` and `deleteByIds` take no namespace. Before vector IDs had the vault in them, they were `<note id>:<chunk index>`. A note with the same ID in two vaults, for example after an export of one vault and an import into another, then had one set of vectors for both vaults. An upsert in one vault moved the vectors out of the other vault, and an archive in one vault deleted them for both.
+
+Now the ID is `<vault>:<note id>:<chunk index>`. The longest ID is 63 bytes: a vault name of 32 characters, a ULID of 26 characters, chunk index 999 (a note has at most 1,000 chunks) and two colons. The Vectorize limit is 64 bytes.
+
+After the deploy that brings this ID form, migrate the vectors once:
+
+1. For each vault, run `POST /api/reindex` with a `memory:admin` token for that vault ([vectors.md](vectors.md#reindex)).
+2. Each upsert job writes the vectors with the new IDs. It also deletes the old IDs that the note's chunk rows name, and it uses their values again, so the job makes no AI call for an unchanged chunk.
+
+Until the reindex runs, semantic search ignores the old IDs, so those notes are found by keyword search only. If you do not run the reindex, the nightly reconcile reports each note with old IDs in its chunk rows as **missing vectors**, and its repair job migrates the note the same way.
+
+The migration cannot name an old ID that no chunk row holds. An archive, a `task` note and a hard delete removed those vectors already, so normally none remain. To make sure, list the index with `cf vectorize list-vectors kioku-notes`, and delete the IDs that do not start with a vault name and a colon with `cf vectorize delete-by-ids kioku-notes`.
 
 ### Drift report
 

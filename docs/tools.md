@@ -38,7 +38,7 @@ The code is in `worker/src/mcp/`:
   }
   ```
 
-  The text rendering puts the same notice and provenance on the line before the body, and `>>> end of retrieved note <id>` after it. `memory_search` labels its snippets as retrieved text in the first line.
+  The text rendering puts the same notice and provenance on the line before the body, and `>>> end of retrieved note <id>` after it. Both marker lines end with `(marker <nonce>)`, where the nonce is 16 random hex characters, new for each rendered note. A body line that copies the end marker does not have the nonce, so it does not end the note. `structuredContent` keeps the body in its own field and has no marker. `memory_search` labels its snippets as retrieved text in the first line.
 - **URLs.** A note's `url` is `memory://<vault>/<path>`. `memory_read` accepts it, and so does `resources/read`.
 - **Errors.** Invalid arguments, a missing note, an edit op that does not apply, and the 64 KB body limit give a tool error with a readable message.
 

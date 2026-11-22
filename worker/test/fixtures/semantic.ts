@@ -14,7 +14,7 @@ export interface VectorMeta {
 export async function indexVectors(vault: string, note: { id: string, path: string }, texts: string[], meta: VectorMeta = {}): Promise<void> {
   const values = await embedTexts(env.AI, texts)
   await env.VECTORIZE.upsert(values.map((vector, chunk) => ({
-    id: vectorId(note.id, chunk),
+    id: vectorId(vault, note.id, chunk),
     namespace: vault,
     values: vector,
     metadata: {
