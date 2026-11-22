@@ -23,6 +23,7 @@ const kioku = defineWorker({
     VaultDurableObject: exports.durableObject({ storage: 'sqlite' }),
     DailyLimits: exports.durableObject({ storage: 'sqlite' }),
     VaultRegistry: exports.durableObject({ storage: 'sqlite' }),
+    GitSync: exports.durableObject({ storage: 'sqlite' }),
   },
   triggers: [
     triggers.queue({ name: 'kioku-index', maxBatchSize: 10, maxRetries: 5 }),
@@ -66,9 +67,15 @@ export default defineConfig(({ mode }) => {
         ALLOWED_GITHUB_IDS: bindings.secret(),
         // Optional, so production declares nothing: a declared secret must exist before cf deploy, and an undeclared one is not loaded from .dev.vars.
         BREAK_GLASS_TOKEN: mode !== 'production' && bindings.secret(),
+        // Optional in the same way: Git sync (docs/sync.md) is off for a vault until all four exist and GITHUB_SYNC_REPOS lists it.
+        GITHUB_SYNC_APP_ID: mode !== 'production' && bindings.secret(),
+        GITHUB_SYNC_PRIVATE_KEY: mode !== 'production' && bindings.secret(),
+        GITHUB_SYNC_WEBHOOK_SECRET: mode !== 'production' && bindings.secret(),
+        GITHUB_SYNC_REPOS: mode !== 'production' && bindings.secret(),
         VAULT: bindings.durableObject({ worker: kioku, exportName: 'VaultDurableObject' as const }),
         DAILY_LIMITS: bindings.durableObject({ worker: kioku, exportName: 'DailyLimits' as const }),
         VAULT_REGISTRY: bindings.durableObject({ worker: kioku, exportName: 'VaultRegistry' as const }),
+        GIT_SYNC: bindings.durableObject({ worker: kioku, exportName: 'GitSync' as const }),
         BURST_LIMITER: bindings.rateLimit({
           namespace: '1001',
           simple: { limit: 10, period: 60 },

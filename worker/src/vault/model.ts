@@ -32,9 +32,12 @@ export const titleSchema = z.string().trim().min(1).max(300)
 const tagSchema = z.string().trim().min(1).max(64).regex(/^[^\s"\\\p{Cc}]+$/u, 'a tag has no whitespace, quotes or backslashes')
 export const tagsSchema = z.array(tagSchema).max(32)
 export const topicKeySchema = z.string().trim().min(1).max(200)
+// Spaces (U+0020 and the ideographic U+3000) are allowed inside a segment so that Obsidian file names keep their names. The refused characters are the ones Windows refuses in file names.
+const refusedInSegment = /[\p{Cc}\\:*?"<>|]|[^\S \u3000]/u
+
 export const notePathSchema = z.string().max(300).refine(
-  path => path.split('/').every(segment => segment.length > 0 && segment !== '.' && segment !== '..' && !/[\p{Cc}\s]/u.test(segment)),
-  'path must be relative segments joined by "/", without empty, "." or ".." segments or whitespace',
+  path => path.split('/').every(segment => segment.length > 0 && segment !== '.' && segment !== '..' && segment.trim() === segment && !refusedInSegment.test(segment)),
+  'path must be relative segments joined by "/", without empty, "." or ".." segments, without a space at the start or end of a segment, without whitespace other than spaces, and without \\ : * ? " < > |',
 )
 export const sourceSchema = z.record(z.string().max(64), z.union([
   z.string().max(2000),

@@ -533,6 +533,7 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
       residual_copies: z.object({
         do_point_in_time_recovery_until: z.string(),
         r2_snapshots_until: z.string(),
+        git_history: z.string().optional(),
       }).optional(),
     }),
     annotations: {
@@ -565,7 +566,9 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
       ? forgotten.residual_copies
       : undefined
     const message = residual
-      ? `${counts}. Copies that Kioku cannot purge now: Durable Object point-in-time recovery until ${residual.do_point_in_time_recovery_until}, and R2 snapshots until ${residual.r2_snapshots_until}.`
+      ? `${counts}. Copies that Kioku cannot purge now: Durable Object point-in-time recovery until ${residual.do_point_in_time_recovery_until}, and R2 snapshots until ${residual.r2_snapshots_until}.${residual.git_history
+        ? ` The Git history of the sync remote ${residual.git_history} and every clone of it keep the content; Kioku cannot remove it.`
+        : ''}`
       : `${counts}.`
     return result(message, {
       status: 'done',

@@ -2001,6 +2001,9 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
             "do_point_in_time_recovery_until": {
               "type": "string",
             },
+            "git_history": {
+              "type": "string",
+            },
             "r2_snapshots_until": {
               "type": "string",
             },
