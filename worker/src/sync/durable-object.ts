@@ -7,7 +7,7 @@ import { DurableObject } from 'cloudflare:workers'
 import { parseSignInConfig } from '../auth/config'
 import { VAULT_NAME, vaultStub } from '../vault/stub'
 import { syncConfig } from './config'
-import { conflictCopyPath, isNoteFile, noteFilePath, parseSyncedFile, planInbound, planOutbound } from './engine'
+import { conflictCopyPath, isNoteFile, noteFilePath, notesBehind, parseSyncedFile, planInbound, planOutbound } from './engine'
 import { branchHead, compareCommits, createCommit, diffTrees, gitBlobSha, GitHubError, installationToken, readBlob, readTree, tokenExpiresSoon, updateRef } from './github'
 import { SYNC_ACTOR_CLIENT, SYNC_ACTOR_NAME } from './model'
 
@@ -31,6 +31,7 @@ const TOKEN_KEY = 'installation_token'
 const LAST_RUN_KEY = 'last_run_at'
 const LAST_ERROR_KEY = 'last_error'
 const GENERATION_KEY = 'pending_generation'
+const CATCH_UP_KEY = 'catch_up'
 // The Workers Free plan allows 50 subrequests for each invocation. Each read file costs a blob fetch and a vault call.
 const BLOB_READS_PER_RUN = 20
 // One vault call reads the notes of one outbound commit (vault exportNotes accepts up to 100 IDs).
@@ -62,6 +63,12 @@ interface PendingRow extends Record<string, SqlStorageValue> {
 interface ExtraRow extends Record<string, SqlStorageValue> {
   path: string
   blob_sha: string | null
+}
+
+// The outbound catch-up in progress: the last note ID it compared, and how many notes it found behind so far.
+interface CatchUp {
+  after: string | null
+  enqueued: number
 }
 
 function errorMessage(error: unknown): string {
@@ -111,9 +118,11 @@ export class GitSync extends DurableObject<Env> {
       await this.ctx.storage.setAlarm(Date.now() + OUTBOUND_DELAY_MS)
   }
 
-  // A catch-up run now: inbound from the branch head, then outbound for every waiting note (the dashboard and the nightly job).
+  // A catch-up run now (the dashboard and the nightly job): inbound from the branch head, then a comparison of every note with
+  // the sync state, then outbound for every waiting note. The comparison repairs a lost enqueue after a vault commit.
   async run(): Promise<SyncStatus> {
     this.ctx.storage.kv.put(PENDING_KEY, 'catch-up')
+    this.ctx.storage.kv.put(CATCH_UP_KEY, { after: null, enqueued: 0 } satisfies CatchUp)
     await this.ctx.storage.setAlarm(Date.now())
     return this.status()
   }
@@ -157,7 +166,44 @@ export class GitSync extends DurableObject<Env> {
         throw error
       }
     }
-    return this.push()
+    const compared = await this.catchUp()
+    const pushed = await this.push()
+    return compared === 'more'
+      ? 'more'
+      : pushed
+  }
+
+  // One page of the outbound catch-up for each run, so a large vault stays inside the subrequest limit of one invocation.
+  private async catchUp(): Promise<Run> {
+    const { kv, sql } = this.ctx.storage
+    const state = kv.get<CatchUp>(CATCH_UP_KEY)
+    if (state === undefined)
+      return 'done'
+    if (!this.connection() || kv.get(SYNCED_KEY) === undefined) {
+      kv.delete(CATCH_UP_KEY)
+      return 'done'
+    }
+    const page = await vaultStub(this.env, this.vault).noteStates(state.after)
+    const files = sql.exec<FileRow>(
+      'SELECT note_id, path, version, blob_sha FROM files WHERE note_id > ? AND (? IS NULL OR note_id <= ?)',
+      state.after ?? '',
+      page.next,
+      page.next,
+    ).toArray()
+    const behind = notesBehind(page.notes, files)
+    const enqueued = state.enqueued + behind.length
+    this.ctx.storage.transactionSync(() => {
+      this.addPending(behind, false)
+      if (page.next === null)
+        kv.delete(CATCH_UP_KEY)
+      else
+        kv.put(CATCH_UP_KEY, { after: page.next, enqueued } satisfies CatchUp)
+    })
+    if (page.next !== null)
+      return 'more'
+    if (enqueued > 0)
+      console.warn('git sync catch-up found notes that Git did not have; the next commit writes them', { vault: this.vault, enqueued })
+    return 'done'
   }
 
   status(): SyncStatus {

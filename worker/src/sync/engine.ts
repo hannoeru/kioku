@@ -1,5 +1,5 @@
 import type { MirrorNote } from '../markdown/note'
-import type { ChangedFile, OutboundPlan, PendingNote, SyncAction, SyncedFileInput, SyncFile, SyncIssue } from './model'
+import type { ChangedFile, NoteState, OutboundPlan, PendingNote, SyncAction, SyncedFileInput, SyncFile, SyncIssue } from './model'
 import { z } from 'zod'
 import { renderNote } from '../markdown/note'
 import { parseImportFile } from '../vault/import'
@@ -116,6 +116,26 @@ export function planOutbound(pending: readonly PendingNote[], notes: ReadonlyMap
     ...new Set(plan.deletes),
   ].filter(path => !written.has(path))
   return plan
+}
+
+// The outbound catch-up rule: the notes whose last change did not reach Git. `files` holds every sync state row whose note ID
+// is in the range of `notes`, so a row whose note is missing from `notes` belongs to a deleted note. An active note is behind
+// when it has no file, or not exactly one file at its path and version; any other note is behind while it still has a file.
+export function notesBehind(notes: readonly NoteState[], files: readonly SyncFile[]): string[] {
+  const rows = Map.groupBy(files, row => row.note_id)
+  const behind = notes.filter((note) => {
+    const own = rows.get(note.id) ?? []
+    if (note.status !== 'active')
+      return own.length > 0
+    return own.length !== 1 || own[0]!.path !== noteFilePath(note.path) || own[0]!.version !== note.version
+  }).map(note => note.id)
+  const present = new Set(notes.map(note => note.id))
+  return [
+    ...behind,
+    ...[
+      ...rows.keys(),
+    ].filter(id => !present.has(id)),
+  ]
 }
 
 export type ParsedFile

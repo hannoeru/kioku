@@ -3,10 +3,10 @@ import type { DerivedInput } from './indexer/consumer'
 import type { ChunksInput, IndexedNote } from './indexer/vectors'
 import type { JsonValue, MirrorNote, NoteStatus } from './markdown/note'
 import type { ReconcilePage, RepairInput, RowPage, SnapshotTable } from './ops/model'
-import type { SyncedFileInput, SyncedFileResult } from './sync/model'
+import type { NoteState, NoteStatePage, SyncedFileInput, SyncedFileResult } from './sync/model'
 import type { ChunksResult } from './vault/chunks'
 import type { ImportNoteInput, ImportNoteResult } from './vault/import'
-import type { AuditInput, ContextInput, EditInput, ForgetInput, ListInput, ReadInput, RestoreInput, SearchInput, WriteInput } from './vault/inputs'
+import type { AuditInput, ContextInput, EditInput, ForgetInput, ListInput, ReadInput, RestoreInput, SearchInput, UnarchiveInput, WriteInput } from './vault/inputs'
 import type { Actor, IndexJob, Note } from './vault/model'
 import type { ContextResult, IncomingLink, NoteSummary, OutgoingLink, SearchResult } from './vault/recall'
 import type { Duplicate, NoteChange, RejectedOp } from './vault/store'
@@ -27,7 +27,7 @@ import { applyChunksInputSchema, chunkRows, replaceChunkRows } from './vault/chu
 import { applyEditOps } from './vault/edit-ops'
 import { auditPage, versionSummaries } from './vault/history'
 import { importNoteInputSchema } from './vault/import'
-import { applyDerivedInputSchema, auditInputSchema, contextInputSchema, editInputSchema, forgetInputSchema, ifVersionSchema, listInputSchema, noteIdSchema, readInputSchema, restoreInputSchema, searchInputSchema, writeInputSchema } from './vault/inputs'
+import { applyDerivedInputSchema, auditInputSchema, contextInputSchema, editInputSchema, forgetInputSchema, ifVersionSchema, listInputSchema, noteIdSchema, readInputSchema, restoreInputSchema, searchInputSchema, unarchiveInputSchema, writeInputSchema } from './vault/inputs'
 import { actorSchema, NOTE_BODY_MAX_BYTES } from './vault/model'
 import { buildContext, listNotes, noteLinks, searchVault } from './vault/recall'
 import * as schema from './vault/schema'
@@ -50,6 +50,10 @@ export type EditResult
     | { status: 'conflict', current: Note }
 
 export type ReadNote = Note & { links?: { outgoing: OutgoingLink[], incoming: IncomingLink[] } }
+
+export type UnarchiveResult
+  = | { status: 'unarchived', id: string, version: number, path: string }
+    | { status: 'conflict', current: Note }
 
 export interface ForgetResult {
   results: { id: string, result: 'archived' | 'deleted' | 'unchanged' | 'not_found' }[]
@@ -86,6 +90,7 @@ const EXPORT_PAGE_BYTES = 4 * 1024 * 1024
 const EXPORT_BATCH = 50
 const REINDEX_BATCH = 100
 const RECONCILE_BATCH = 200
+const NOTE_STATE_BATCH = 500
 const LAST_SNAPSHOT_KEY = 'ops:last_snapshot_at'
 const DRIFT_KEY = 'ops:drift'
 const RESIDUAL_COPY_DAYS = 30
@@ -156,7 +161,7 @@ export class VaultDurableObject extends DurableObject<Env> {
       await gitSyncStub(this.env, this.store.vault).enqueue(jobs.map(job => job.noteId))
     }
     catch (error) {
-      console.error('git sync notify failed after commit; the next change of the note or POST /sync/run writes it', { jobs, error })
+      console.error('git sync notify failed after commit; the catch-up of the nightly run or POST /sync/run writes it', { jobs, error })
     }
   }
 
@@ -582,6 +587,49 @@ export class VaultDurableObject extends DurableObject<Env> {
           git_history: remoteName(remote),
         }),
       },
+    }
+  }
+
+  // An archived note becomes active again as a new version. Its path is still its own, because a path is unique over every
+  // status. A superseded note stays out: the note that replaced it is the current one.
+  async unarchive(actor: Actor, input: UnarchiveInput): Promise<UnarchiveResult> {
+    const who = parse(actorSchema, actor)
+    const { id, if_version, reason } = parse(unarchiveInputSchema, input)
+    const note = this.store.byId(id)
+    if (!note)
+      throw new Error(`note ${id} does not exist. A hard-deleted note cannot be un-archived, because its versions were deleted with it.`)
+    if (note.superseded_by !== null)
+      throw new Error(`note ${id} was superseded by note ${note.superseded_by}, so it cannot be un-archived. Restore the newer note ${note.superseded_by} instead.`)
+    if (note.status !== 'archived')
+      throw new Error(`note ${id} is ${note.status}, not archived, so there is nothing to un-archive.`)
+    if (note.version !== if_version)
+      return { status: 'conflict', current: note }
+    const committed = this.ctx.storage.transactionSync(() => this.store.update(note, { status: 'active' }, who, 'unarchive', reason === undefined
+      ? 'status active'
+      : `status active: ${reason}`))
+    await this.send([committed.job], who)
+    return {
+      status: 'unarchived',
+      id,
+      version: committed.note.version,
+      path: committed.note.path,
+    }
+  }
+
+  // The outbound Git sync catch-up compares these pages with its sync state.
+  noteStates(after: string | null): NoteStatePage {
+    const notes = this.ctx.storage.sql.exec<NoteState & Record<string, SqlStorageValue>>(
+      'SELECT id, path, version, status FROM notes WHERE id > ? ORDER BY id LIMIT ?',
+      after === null
+        ? ''
+        : parse(noteIdSchema, after),
+      NOTE_STATE_BATCH,
+    ).toArray()
+    return {
+      notes,
+      next: notes.length < NOTE_STATE_BATCH
+        ? null
+        : notes.at(-1)!.id,
     }
   }
 

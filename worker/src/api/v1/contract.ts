@@ -1,6 +1,6 @@
 import type { NoteStatus, NoteType } from '../../markdown/note'
 import type { SyncIssue, SyncRemote } from '../../sync/model'
-import type { EditResult, ForgetResult, ReadNote, WriteResult } from '../../vault'
+import type { EditResult, ForgetResult, ReadNote, UnarchiveResult, WriteResult } from '../../vault'
 import type { NoteSummary, SearchResult } from '../../vault/recall'
 import type { VaultInfo } from '../../vault/registry'
 import { z } from 'zod'
@@ -136,6 +136,14 @@ export const forgetNoteBody = z.strictObject({
   reason: forgetReasonSchema,
 })
 export type ForgetNoteResponse = ForgetResult
+
+// POST /vaults/:vault/notes/:id/unarchive
+// Makes an archived note active again as a new version, at its own path. 409 for a note that is not archived or was superseded,
+// 404 for a hard-deleted note, and status conflict with the current note when if_version is not the current version.
+export const unarchiveNoteBody = z.strictObject({
+  if_version: ifVersionSchema,
+})
+export type UnarchiveNoteResponse = UnarchiveResult
 
 // GET /vaults/:vault/audit
 export const auditQuery = z.strictObject({

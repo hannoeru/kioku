@@ -2,7 +2,7 @@ import type { MirrorNote } from '../src/markdown/note'
 import type { ChangedFile, SyncAction, SyncFile } from '../src/sync/model'
 import { describe, expect, it } from 'vitest'
 import { renderNote } from '../src/markdown/note'
-import { conflictCopyPath, isNoteFile, parseSyncedFile, planInbound, planOutbound } from '../src/sync/engine'
+import { conflictCopyPath, isNoteFile, notesBehind, parseSyncedFile, planInbound, planOutbound } from '../src/sync/engine'
 
 const noteId = '01JC0000000000000000000001'
 const row: SyncFile = {
@@ -330,5 +330,45 @@ describe('outbound rules', () => {
   it('names a conflict copy <path>.conflict-<UTC yyyymmddThhmm>.md', () => {
     expect(conflictCopyPath('日記/会議 メモ.md', new Date('2026-11-22T09:05:59.000Z'))).toBe('日記/会議 メモ.conflict-20261122T0905.md')
     expect(isNoteFile(conflictCopyPath('a.md', new Date()))).toBe(false)
+  })
+})
+
+describe('outbound catch-up rule', () => {
+  const state = {
+    id: noteId,
+    path: 'decision/primary-store',
+    version: 3,
+    status: 'active' as const,
+  }
+
+  it('finds nothing when each active note has exactly one file at its path and version', () => {
+    expect(notesBehind([state], [row])).toEqual([])
+  })
+
+  it('finds an active note with no file, an older file version, a file at another path, or two files', () => {
+    expect(notesBehind([state], [])).toEqual([noteId])
+    expect(notesBehind([
+      { ...state, version: 4 },
+    ], [row])).toEqual([noteId])
+    expect(notesBehind([
+      { ...state, path: 'decision/moved' },
+    ], [row])).toEqual([noteId])
+    expect(notesBehind([state], [
+      row,
+      { ...row, path: 'old/primary-store.md' },
+    ])).toEqual([noteId])
+  })
+
+  it('finds an archived or superseded note that still has a file, and a file whose note is gone', () => {
+    expect(notesBehind([
+      { ...state, status: 'archived' },
+    ], [row])).toEqual([noteId])
+    expect(notesBehind([
+      { ...state, status: 'superseded' },
+    ], [row])).toEqual([noteId])
+    expect(notesBehind([
+      { ...state, status: 'archived' },
+    ], [])).toEqual([])
+    expect(notesBehind([], [row])).toEqual([noteId])
   })
 })

@@ -1,4 +1,4 @@
-import type { JsonValue, NoteType } from '../markdown/note'
+import type { JsonValue, NoteStatus, NoteType } from '../markdown/note'
 
 export const SYNC_ACTOR_CLIENT = 'git-sync'
 export const SYNC_ACTOR_NAME = 'Git sync'
@@ -85,4 +85,18 @@ export interface PendingNote {
 export interface OutboundPlan {
   writes: { note_id: string, path: string, version: number, content: string }[]
   deletes: string[]
+}
+
+// One note as the outbound catch-up compares it with the sync state. `path` is the note path, without ".md".
+export interface NoteState {
+  id: string
+  path: string
+  version: number
+  status: NoteStatus
+}
+
+// A page of notes in ID order. `next` is null on the last page.
+export interface NoteStatePage {
+  notes: NoteState[]
+  next: string | null
 }

@@ -24,6 +24,8 @@ import type {
   SessionResponse,
   SyncStatusResponse,
   TokensResponse,
+  UnarchiveNoteBody,
+  UnarchiveNoteResponse,
   VaultsResponse,
   VersionsResponse,
 } from './types'
@@ -149,6 +151,8 @@ export function createApi(options: ApiOptions) {
       call<RestoreNoteResponse>('POST', `${notePath(vault, id)}/restore`, { body, conflictBody: true }),
     forgetNote: (vault: string, id: string, body: ForgetNoteBody) =>
       call<ForgetNoteResponse>('POST', `${notePath(vault, id)}/forget`, { body }),
+    unarchiveNote: (vault: string, id: string, body: UnarchiveNoteBody) =>
+      call<UnarchiveNoteResponse>('POST', `${notePath(vault, id)}/unarchive`, { body }),
     audit: (vault: string, query: AuditParams) =>
       call<AuditResponse>('GET', `${vaultPath(vault)}/audit`, { query }),
     drift: (vault: string) =>

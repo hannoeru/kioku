@@ -12,6 +12,7 @@
 - **Audit**: the log of every write and forget, without deleted content.
 - **Tombstone**: the content hash of a deleted note. It stops a re-import of that note.
 - **Forget**: archive (status `archived`) or hard delete of a note.
+- **Un-archive**: makes an archived note active again as a new version. A superseded note and a deleted note cannot come back.
 - **Mirror**: the Markdown copy of each note in R2. The Queue writes it after each commit.
 - **Personal access token (PAT)**: a bearer token with the `kioku_pat_` prefix, stored hashed, bound to vaults and scopes.
 - **Allowlist**: the numeric GitHub user IDs in `ALLOWED_GITHUB_IDS` that can sign in.

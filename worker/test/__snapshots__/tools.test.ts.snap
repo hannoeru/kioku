@@ -1934,7 +1934,7 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
       "openWorldHint": false,
       "readOnlyHint": false,
     },
-    "description": "Archive notes, or delete them for good, only when the user asks. "archive" (the default) keeps the note readable but out of search. "delete" removes the note and its versions and blocks the same content from coming back; it needs the memory:admin scope. Set confirm to true after the user agrees; without it nothing happens. To correct a note, use memory_edit or supersedes instead.",
+    "description": "Archive notes, or delete them for good, only when the user asks. "archive" (the default) keeps the note readable but out of search. "delete" removes the note and its versions and blocks the same content from coming back; it needs the memory:admin scope. Set confirm to true after the user agrees; without it nothing happens. "unarchive" makes archived notes active again (no confirm needed); a superseded or deleted note cannot come back. To correct a note, use memory_edit or supersedes instead.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
@@ -1958,11 +1958,12 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
           "enum": [
             "archive",
             "delete",
+            "unarchive",
           ],
           "type": "string",
         },
         "reason": {
-          "description": "Why the user wants this forgotten.",
+          "description": "Why the user wants this forgotten, or back.",
           "maxLength": 500,
           "minLength": 1,
           "type": "string",
@@ -1992,6 +1993,7 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
           "enum": [
             "archive",
             "delete",
+            "unarchive",
           ],
           "type": "string",
         },
@@ -2021,12 +2023,20 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
               "id": {
                 "type": "string",
               },
+              "message": {
+                "type": "string",
+              },
+              "path": {
+                "type": "string",
+              },
               "result": {
                 "enum": [
                   "archived",
                   "deleted",
                   "unchanged",
                   "not_found",
+                  "unarchived",
+                  "refused",
                 ],
                 "type": "string",
               },

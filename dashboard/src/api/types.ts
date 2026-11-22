@@ -19,6 +19,7 @@ export type {
   SessionResponse,
   TokensResponse,
   TokenSummary,
+  UnarchiveNoteResponse,
   VaultInfo,
   VaultsResponse,
   VersionsResponse,
@@ -35,6 +36,7 @@ export type AuditParams = QueryParams<typeof Contract.auditQuery>
 export type EditNoteBody = Input<typeof Contract.editNoteBody>
 export type RestoreNoteBody = Input<typeof Contract.restoreNoteBody>
 export type ForgetNoteBody = Input<typeof Contract.forgetNoteBody>
+export type UnarchiveNoteBody = Input<typeof Contract.unarchiveNoteBody>
 export type CreateTokenBody = Input<typeof Contract.createTokenBody>
 export type CreateVaultBody = Input<typeof Contract.createVaultBody>
 

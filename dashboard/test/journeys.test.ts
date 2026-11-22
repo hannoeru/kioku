@@ -255,6 +255,48 @@ describe('dashboard journeys', () => {
     await vi.waitFor(() => expect(pageText()).toContain('Archived.'))
   })
 
+  it('un-archives an archived note from its panel with a toast, and then offers no Unarchive', async () => {
+    let status: 'archived' | 'active' = 'archived'
+    const server = new FakeServer()
+      .on(`GET ${notePath}`, () => ({
+        note: note({
+          status,
+          version: status === 'archived'
+            ? 3
+            : 4,
+        }),
+      }))
+      .on('GET /api/v1/vaults/personal/notes', { items: [], next_cursor: null })
+      .on(`POST ${notePath}/unarchive`, () => {
+        status = 'active'
+        return {
+          status: 'unarchived',
+          id: noteId,
+          version: 4,
+          path: 'decisions/primary-store',
+        }
+      })
+    await open(`/vaults/personal/notes/${noteId}`, server)
+
+    button('Unarchive').click()
+    await vi.waitFor(() => expect(server.callsTo(`POST ${notePath}/unarchive`)).toHaveLength(1))
+    expect(server.callsTo(`POST ${notePath}/unarchive`)[0]!.body).toEqual({ if_version: 3 })
+    await vi.waitFor(() => expect(pageText()).toContain('Active again.'))
+    await vi.waitFor(() => expect(() => button('Unarchive')).toThrow())
+    expect(server.callsTo(`GET ${notePath}`).length).toBeGreaterThan(1)
+  })
+
+  it('offers no Unarchive for a note that a newer note superseded', async () => {
+    const server = new FakeServer()
+      .on(`GET ${notePath}`, {
+        note: note({ status: 'archived', superseded_by: '01JC0000000000000000000099' }),
+      })
+      .on('GET /api/v1/vaults/personal/notes', { items: [], next_cursor: null })
+    const app = await open(`/vaults/personal/notes/${noteId}`, server)
+    expect(app.wrapper.text()).toContain('A newer note replaces this one.')
+    expect(() => button('Unarchive')).toThrow()
+  })
+
   it('creates a vault, makes it the default and then offers it first in the vault switcher', async () => {
     const created = { name: 'work', created_at: '2026-11-22T00:00:00.000Z', default: false }
     let registered = ['personal']

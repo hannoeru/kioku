@@ -1,5 +1,6 @@
 import type { CallToolResult, McpServer, ToolAnnotations } from '@modelcontextprotocol/server'
 import type { ReadNote } from '../vault'
+import type { Actor } from '../vault/model'
 import type { Caller } from './access'
 import { env } from 'cloudflare:workers'
 import { z } from 'zod'
@@ -112,6 +113,56 @@ function renderNote(note: z.infer<typeof fullNoteSchema>): string {
       lines.push(`<- ${link.rel} from ${link.from_title} (${link.from_id})`)
   }
   return lines.join('\n')
+}
+
+const memoryForgetModes = [
+  ...forgetModes,
+  'unarchive',
+] as const
+// Each note costs one vault call; the Workers Free plan allows 50 subrequests for each request.
+const UNARCHIVE_IDS_MAX = 20
+
+type UnarchiveOutcome = { id: string, result: 'unarchived', path: string } | { id: string, result: 'not_found' | 'refused', message: string }
+
+async function unarchiveNotes(actor: Actor, vault: string, ids: string[], reason: string): Promise<CallToolResult> {
+  if (ids.length > UNARCHIVE_IDS_MAX) {
+    return result(`Un-archive at most ${UNARCHIVE_IDS_MAX} notes in one call.`, {
+      status: 'done',
+      message: `Un-archive at most ${UNARCHIVE_IDS_MAX} notes in one call.`,
+      vault,
+      mode: 'unarchive',
+      results: [],
+    }, true)
+  }
+  const stub = vaultStub(env, vault)
+  const current = new Map((await stub.read(actor, { refs: ids, include_links: false })).notes.map(note => [note.id, note.version]))
+  const results: UnarchiveOutcome[] = []
+  for (const id of new Set(ids)) {
+    const version = current.get(id)
+    if (version === undefined) {
+      results.push({ id, result: 'not_found', message: `note ${id} does not exist; a hard-deleted note cannot come back.` })
+      continue
+    }
+    try {
+      const done = await stub.unarchive(actor, { id, if_version: version, reason })
+      results.push(done.status === 'unarchived'
+        ? { id, result: 'unarchived', path: done.path }
+        : { id, result: 'refused', message: `note ${id} changed during this call (now version ${done.current.version}); call again.` })
+    }
+    catch (error) {
+      results.push({ id, result: 'refused', message: (error as Error).message })
+    }
+  }
+  const message = results.map(entry => entry.result === 'unarchived'
+    ? `${entry.id}: active again at ${entry.path}.`
+    : `${entry.id}: ${entry.result}. ${entry.message}`).join('\n')
+  return result(message, {
+    status: 'done',
+    message,
+    vault,
+    mode: 'unarchive',
+    results,
+  })
 }
 
 function result<T extends Record<string, unknown>>(text: string, structuredContent: T, isError = false): CallToolResult {
@@ -508,11 +559,11 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
 
   server.registerTool('memory_forget', {
     title: 'Forget notes',
-    description: 'Archive notes, or delete them for good, only when the user asks. "archive" (the default) keeps the note readable but out of search. "delete" removes the note and its versions and blocks the same content from coming back; it needs the memory:admin scope. Set confirm to true after the user agrees; without it nothing happens. To correct a note, use memory_edit or supersedes instead.',
+    description: 'Archive notes, or delete them for good, only when the user asks. "archive" (the default) keeps the note readable but out of search. "delete" removes the note and its versions and blocks the same content from coming back; it needs the memory:admin scope. Set confirm to true after the user agrees; without it nothing happens. "unarchive" makes archived notes active again (no confirm needed); a superseded or deleted note cannot come back. To correct a note, use memory_edit or supersedes instead.',
     inputSchema: z.object({
       ids: forgetIdsSchema,
-      mode: z.enum(forgetModes).default('archive'),
-      reason: forgetReasonSchema.describe('Why the user wants this forgotten.'),
+      mode: z.enum(memoryForgetModes).default('archive'),
+      reason: forgetReasonSchema.describe('Why the user wants this forgotten, or back.'),
       confirm: z.boolean().default(false).describe('Must be true, or nothing happens.'),
       vault: vaultInput,
     }),
@@ -520,7 +571,7 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
       status: z.enum(['done', 'not_confirmed']),
       message: z.string(),
       vault: z.string(),
-      mode: z.enum(forgetModes),
+      mode: z.enum(memoryForgetModes),
       results: z.array(z.object({
         id: z.string(),
         result: z.enum([
@@ -528,7 +579,11 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
           'deleted',
           'unchanged',
           'not_found',
+          'unarchived',
+          'refused',
         ]),
+        path: z.string().optional(),
+        message: z.string().optional(),
       })),
       residual_copies: z.object({
         do_point_in_time_recovery_until: z.string(),
@@ -548,6 +603,8 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
       ? 'memory:admin'
       : 'memory:write', `memory_forget with mode "${mode}"`)
     const name = vaultFor(self, vault)
+    if (mode === 'unarchive')
+      return unarchiveNotes(self.actor, name, ids, reason)
     if (!confirm) {
       const message = `Nothing was forgotten: confirm is not true. Ask the user to confirm that ${ids.length} notes should be ${mode === 'delete'
         ? 'deleted for good'

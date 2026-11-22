@@ -4,7 +4,7 @@ import type { AuthBindings } from '../../auth/routes'
 import type { TokenRecord } from '../../tokens/store'
 import type { Actor } from '../../vault/model'
 import type { VaultInfo } from '../../vault/registry'
-import type { ApiError, AuditResponse, ClientsResponse, CreateNoteResponse, CreateTokenResponse, CreateVaultResponse, EditNoteResponse, ForgetNoteResponse, ListNotesResponse, NoteResponse, NoteVersionResponse, RestoreNoteResponse, SearchNotesResponse, SessionResponse, SyncStatusResponse, TokensResponse, TokenSummary, VaultsResponse, VersionsResponse } from './contract'
+import type { ApiError, AuditResponse, ClientsResponse, CreateNoteResponse, CreateTokenResponse, CreateVaultResponse, EditNoteResponse, ForgetNoteResponse, ListNotesResponse, NoteResponse, NoteVersionResponse, RestoreNoteResponse, SearchNotesResponse, SessionResponse, SyncStatusResponse, TokensResponse, TokenSummary, UnarchiveNoteResponse, VaultsResponse, VersionsResponse } from './contract'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { parseSignInConfig } from '../../auth/config'
@@ -19,7 +19,7 @@ import { registeredVaults, vaultNames, vaultRegistry } from '../../vault/registr
 import { vaultStub } from '../../vault/stub'
 import { exportResponse } from '../export'
 import { listClients, revokeClient } from './clients'
-import { auditQuery, createNoteBody, createTokenBody, createVaultBody, CSRF_HEADER, editNoteBody, forgetNoteBody, listNotesQuery, restoreNoteBody, searchNotesQuery } from './contract'
+import { auditQuery, createNoteBody, createTokenBody, createVaultBody, CSRF_HEADER, editNoteBody, forgetNoteBody, listNotesQuery, restoreNoteBody, searchNotesQuery, unarchiveNoteBody } from './contract'
 import { driftResponse } from './drift'
 import { ApiFailure, toApiFailure } from './errors'
 import { importVault } from './import'
@@ -227,6 +227,13 @@ export function apiV1Routes(publicOrigin: string) {
     if (forgotten.results[0]?.result === 'not_found')
       throw new ApiFailure('not_found', `Note ${id} does not exist.`)
     return c.json(forgotten satisfies ForgetNoteResponse)
+  })
+
+  app.post('/vaults/:vault/notes/:id/unarchive', async (c) => {
+    const id = noteId(c)
+    const input = await jsonBody(c, unarchiveNoteBody)
+    const unarchived = await vaultStub(c.env, vaultName(c)).unarchive(actorFor(c.get('session')), { id, ...input })
+    return c.json(unarchived satisfies UnarchiveNoteResponse)
   })
 
   app.get('/vaults/:vault/audit', async (c) => {
