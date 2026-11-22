@@ -43,9 +43,15 @@ describe('hard delete and supersession', () => {
     const middle = await created(vault, note('Store v2', 'KV.', { topic_key: 'kioku/store', supersede_topic: true }))
     const last = await created(vault, note('Store v3', 'One DO per vault.', { topic_key: 'kioku/store', supersede_topic: true }))
 
-    await vault.forget(actor, { ids: [middle.id], mode: 'delete', reason: 'wrong step' })
+    await vault.forget(actor, {
+      ids: [middle.id],
+      mode: 'delete',
+      reason: 'wrong step',
+    })
 
-    const { notes } = await vault.read(actor, { refs: [first.id, last.id] })
+    const { notes } = await vault.read(actor, {
+      refs: [first.id, last.id],
+    })
     expect(notes[0]).toMatchObject({ status: 'superseded', superseded_by: last.id })
     expect(notes[1]).toMatchObject({ status: 'active', supersedes: first.id })
     expect((await vault.search(actor, { query: 'Store' })).map(hit => hit.id)).toEqual([last.id])

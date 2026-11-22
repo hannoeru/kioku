@@ -58,7 +58,7 @@ export interface NoteChange {
   topic_key?: string | null
   pinned?: boolean
   status?: NoteStatus
-  supersedes?: null
+  supersedes?: string | null
   superseded_by?: string | null
   extra_frontmatter?: Record<string, JsonValue>
   contentHash?: string
