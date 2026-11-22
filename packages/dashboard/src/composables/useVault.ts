@@ -2,7 +2,6 @@ import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { useSession } from '../api/queries'
 
-// Vault pages have the vault in the path. Settings pages for one vault, such as Git sync, have it in ?vault=.
 export function useVault() {
   const route = useRoute()
   const session = useSession()

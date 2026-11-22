@@ -22,7 +22,6 @@ export class ApiFailure extends Error {
   }
 }
 
-// Durable Object RPC keeps only the message of a thrown error, so the REST boundary classifies it here.
 const vaultErrors: [RegExp, ApiError['error']][] = [
   [/^note \S+ does not exist/u, 'not_found'],
   [/ is in use by note /u, 'conflict'],

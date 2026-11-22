@@ -1,6 +1,5 @@
 import type { ChangedFile, SyncRemote } from './model'
 
-// GitHub REST API, version 2026-03-10: https://docs.github.com/en/rest
 const API = 'https://api.github.com'
 const API_VERSION = '2026-03-10'
 // https://docs.github.com/en/rest/commits/commits#compare-two-commits: "up to 300 changed files for the entire comparison"
@@ -100,7 +99,6 @@ function repoRoute(remote: SyncRemote): string {
   return `/repos/${remote.owner}/${remote.repo}`
 }
 
-// https://docs.github.com/en/rest/apps/apps#get-the-authenticated-app
 export async function appSlug(app: GitHubApp): Promise<string> {
   const found = await json<{ slug: string }>('/app', await createAppJwt(app))
   return found.slug
@@ -167,7 +165,6 @@ function changedFile(file: { filename: string, status: DiffStatus, sha: string, 
   }
 }
 
-// Tree diff has no rename detection: a moved file is one removed and one added entry.
 export function diffTrees(base: TreeBlob[], head: TreeBlob[]): ChangedFile[] {
   const before = new Map(base.map(entry => [entry.path, entry.sha]))
   const after = new Map(head.map(entry => [entry.path, entry.sha]))
@@ -227,7 +224,6 @@ export async function readTree(token: string, remote: SyncRemote, commit: string
   return tree.tree.filter(entry => entry.type === 'blob').map(({ path, sha }) => ({ path, sha }))
 }
 
-// https://docs.github.com/en/rest/git/blobs#get-a-blob (raw media type)
 export async function readBlob(token: string, remote: SyncRemote, sha: string): Promise<Uint8Array> {
   const route = `${repoRoute(remote)}/git/blobs/${sha}`
   const response = await request(route, token, { accept: 'application/vnd.github.raw+json' })

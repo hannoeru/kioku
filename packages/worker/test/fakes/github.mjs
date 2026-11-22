@@ -112,7 +112,6 @@ function treeOf(repo, sha) {
       : null
 }
 
-// Flat map of every blob path in a tree: path -> { mode, sha }
 function flatten(repo, treeSha, prefix = '', out = new Map()) {
   for (const entry of object(repo, treeSha, 'tree').entries) {
     const path = `${prefix}${entry.name}`
@@ -270,7 +269,6 @@ function repoFor(token, key) {
 
 const SHA = '([0-9a-f]{40})'
 
-// Each route: method, path pattern, and who may call it ('app' = App JWT, 'repo' = installation token for the repository).
 const routes = [
   {
     method: 'GET',
@@ -605,7 +603,6 @@ export class FakeGitHub extends WorkerEntrypoint {
     state = freshState()
   }
 
-  // Pins the fake's clock (ms) for token expiry; null returns to the real clock.
   async setNow(ms) {
     state.now = ms
   }
@@ -617,7 +614,6 @@ export class FakeGitHub extends WorkerEntrypoint {
     }
   }
 
-  // Makes a repository where the sync App is installed, with one commit of `files` on `branch`, and returns its SHA.
   // `empty: true` makes a repository with no commit and no branch (as GitHub makes it without a README), and returns null.
   async createRepository(owner, name, { branch = 'main', files = {}, empty = false } = {}) {
     const repo = {
@@ -666,7 +662,6 @@ export class FakeGitHub extends WorkerEntrypoint {
     return sha
   }
 
-  // Removes the sync App from the repository (its tokens stop reaching it, and no new token can be made for it), or installs it again.
   async setInstalled(owner, name, installed) {
     repository(owner, name).installation = installed
       ? state.nextInstallation++
@@ -677,7 +672,6 @@ export class FakeGitHub extends WorkerEntrypoint {
     return repository(owner, name).refs.get(branch) ?? null
   }
 
-  // path -> UTF-8 content of every file at `ref` (a commit SHA or a branch name)
   async files(owner, name, ref = 'main') {
     const repo = repository(owner, name)
     const commit = repo.refs.get(ref) ?? ref

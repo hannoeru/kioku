@@ -156,7 +156,6 @@ export class VaultStore {
     }).from(noteVersions).where(eq(noteVersions.noteId, id)).all()
   }
 
-  // The latest archive of a note: who made it, and the version it made (the audit summary starts with "archive v<N>:").
   latestArchive(noteId: string): { actorClient: string, actorName: string | null, version: number } | undefined {
     const row = this.db.select().from(audit).where(and(eq(audit.noteId, noteId), eq(audit.op, 'archive'))).orderBy(desc(audit.id)).limit(1).get()
     const version = row && /^archive v(\d+):/u.exec(row.summary)?.[1]
