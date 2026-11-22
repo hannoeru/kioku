@@ -1,22 +1,15 @@
-import type { Cf } from './cf.ts'
-import type { SyncAppCredentials } from './github-app.ts'
+import type { SyncApp } from './github-app.ts'
 import type { RunResult, Session } from './session.ts'
 import { Buffer } from 'node:buffer'
-import { sign } from 'node:crypto'
+import { randomBytes, sign } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { createCf } from './cf.ts'
-import { GITHUB_NEW_APP_URL, readSyncApp, runManifestFlow, syncAppManifest } from './github-app.ts'
-import { chooseOrigin, findCheckout, githubUser, openBrowser, selectAccount, WORKER_NAME, workerSecretNames } from './init.ts'
-import { withSecretFile } from './secret-file.ts'
+import { toPkcs8 } from './github-app.ts'
+import { APP_SYNC_SECRET_NAMES, chooseOrigin, findCheckout, openBrowser, selectAccount, uploadSecrets, workerSecretNames } from './init.ts'
 import { formatCommand } from './session.ts'
 
-export const SYNC_SECRET_NAMES = [
-  'GITHUB_SYNC_APP_ID',
-  'GITHUB_SYNC_PRIVATE_KEY',
-  'GITHUB_SYNC_WEBHOOK_SECRET',
-  'GITHUB_SYNC_REPOS',
-] as const
+export const SYNC_SECRET_NAMES = [...APP_SYNC_SECRET_NAMES, 'GITHUB_SYNC_REPOS'] as const
 export type SyncSecretName = typeof SYNC_SECRET_NAMES[number]
-const APP_SECRETS = SYNC_SECRET_NAMES.slice(0, 3)
 
 const VAULT_NAME = /^[a-z][a-z0-9-]{0,31}$/
 const REPO_NAME = /^[\w.-]+\/[\w.-]+$/
@@ -32,6 +25,7 @@ export interface SyncInitOptions {
   token?: string
   origin?: string
   account?: string
+  privateKeyFile?: string
   pollIntervalMs?: number
   pollLimitMs?: number
   installTimeoutMs?: number
@@ -154,22 +148,26 @@ export async function readSyncStatus(session: Session, origin: string, token: st
   return body
 }
 
-export function appJwt(appId: string, privateKey: string, now = Date.now()): string {
+export function appJwt(issuer: string, privateKey: string, now = Date.now()): string {
   const iat = Math.floor(now / 1000) - 60
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url')
-  const unsigned = `${encode({ alg: 'RS256', typ: 'JWT' })}.${encode({ iat, exp: iat + 540, iss: appId })}`
+  const unsigned = `${encode({ alg: 'RS256', typ: 'JWT' })}.${encode({ iat, exp: iat + 540, iss: issuer })}`
   return `${unsigned}.${sign('sha256', Buffer.from(unsigned), privateKey).toString('base64url')}`
 }
 
-export async function findInstallation(session: Session, app: SyncAppCredentials, repo: string): Promise<number | undefined> {
+function appHeaders(jwt: string): Record<string, string> {
+  return {
+    'accept': 'application/vnd.github+json',
+    'authorization': `Bearer ${jwt}`,
+    'user-agent': 'kioku-cli',
+    'x-github-api-version': '2022-11-28',
+  }
+}
+
+export async function findInstallation(session: Session, app: SyncApp, repo: string): Promise<number | undefined> {
   const url = `https://api.github.com/repos/${repo}/installation`
   const response = await session.fetch(url, {
-    headers: {
-      'accept': 'application/vnd.github+json',
-      'authorization': `Bearer ${appJwt(app.id, app.privateKey)}`,
-      'user-agent': 'kioku-cli',
-      'x-github-api-version': '2022-11-28',
-    },
+    headers: appHeaders(appJwt(app.id, app.privateKey)),
   })
   if (response.ok)
     return ((await response.json()) as { id: number }).id
@@ -178,7 +176,7 @@ export async function findInstallation(session: Session, app: SyncAppCredentials
   return undefined
 }
 
-export async function waitForInstallation(session: Session, app: SyncAppCredentials, repo: string, poll: Poll): Promise<number> {
+export async function waitForInstallation(session: Session, app: SyncApp, repo: string, poll: Poll): Promise<number> {
   const deadline = Date.now() + poll.limitMs
   for (;;) {
     const id = await findInstallation(session, app, repo)
@@ -190,33 +188,111 @@ export async function waitForInstallation(session: Session, app: SyncAppCredenti
   }
 }
 
-async function createSyncApp(session: Session, options: { origin: string, login?: string, yes: boolean, timeoutMs: number }): Promise<SyncAppCredentials> {
-  const appName = await session.io.ask('Name of the new sync GitHub App (it must be unique on GitHub)', `kioku-sync-${options.login ?? 'self-hosted'}`.slice(0, 34))
-  if (session.dryRun) {
-    session.say(`Would serve a loopback page that posts this manifest to ${GITHUB_NEW_APP_URL}?state=<random>:`)
-    session.say(JSON.stringify(syncAppManifest(appName, options.origin, 'http://127.0.0.1:<port>/created'), null, 2))
-    session.say('Would then POST https://api.github.com/app-manifests/<code>/conversions and keep the App ID, the private key (converted to PKCS#8) and the webhook secret.')
+export function appSettingsSteps(origin: string): string {
+  return `The sign-in GitHub App of this Kioku was made before Kioku used it for Git sync. Change it once on GitHub: open https://github.com/settings/apps, select the App, then select Edit.
+  1. Page Permissions & events, Repository permissions: set Contents to "Read and write".
+  2. Same page, Subscribe to events: select Push. Select Save changes.
+  3. Page General, Webhook: select Active and set the Webhook URL to ${origin}/api/sync/github. Leave the secret empty; kioku sync init sets it. Select Save changes.
+  4. Page General, Private keys: select Generate a private key. GitHub downloads a .pem file.
+  5. If the App is installed somewhere already, accept the new permissions on the installation.`
+}
+
+export async function signInClientId(session: Session, origin: string): Promise<string> {
+  const url = `${origin}/login`
+  session.say(`GET ${url} (the redirect names the client ID of the sign-in App)`)
+  const response = await session.fetch(url, { redirect: 'manual' })
+  const location = URL.parse(response.headers.get('location') ?? '')
+  const clientId = location?.origin === 'https://github.com' && location.pathname === '/login/oauth/authorize'
+    ? location.searchParams.get('client_id')
+    : null
+  if (!clientId)
+    throw new Error(`GET ${url} did not redirect to GitHub sign-in (HTTP ${response.status}). Check that ${origin} is your Kioku.`)
+  return clientId
+}
+
+interface GitHubAppInfo {
+  id: number
+  slug: string
+  client_id: string
+  permissions?: Record<string, string>
+  events?: string[]
+}
+
+export interface ConnectedApp {
+  app: SyncApp
+  webhookSecret: string
+}
+
+async function connectSignInApp(session: Session, options: { origin: string, privateKeyFile?: string }): Promise<ConnectedApp> {
+  const { origin } = options
+  session.io.info(appSettingsSteps(origin))
+  const hook = `${origin}/api/sync/github`
+  if (!options.privateKeyFile) {
+    if (!session.dryRun)
+      throw new Error('Do the steps above, then run the command again with --private-key-file <path of the .pem file>.')
+    session.say('Would read the private key from --private-key-file, sign an App JWT with the client ID from the /login redirect and GET https://api.github.com/app to check the key, the permission and the event.')
+    session.say(`Would PATCH https://api.github.com/app/hook/config with the URL ${hook} and a new random webhook secret.`)
     return {
-      id: '<app id>',
-      slug: appName,
-      privateKey: '<private key>',
+      app: { id: '<app id>', slug: '<app slug>', privateKey: '<private key>' },
       webhookSecret: '<webhook secret>',
     }
   }
-  const app = await runManifestFlow(session, {
-    manifest: redirectUrl => syncAppManifest(appName, options.origin, redirectUrl),
-    read: readSyncApp,
-    timeoutMs: options.timeoutMs,
-    onReady: async (url) => {
-      session.io.info(`Open ${url} to create the GitHub App ${appName}. GitHub asks you to confirm once.`)
-      if (!options.yes && await session.io.confirm('Open it in your browser now?', true))
-        await openBrowser(session, url)
-      session.io.info('Waiting for GitHub...')
-    },
+  const privateKey = session.masker.add(toPkcs8(await readFile(options.privateKeyFile, 'utf8')))
+  const clientId = await signInClientId(session, origin)
+  const jwt = appJwt(clientId, privateKey)
+  session.say('GET https://api.github.com/app (as the App)')
+  const response = await session.fetch('https://api.github.com/app', {
+    headers: appHeaders(jwt),
   })
-  session.masker.add(app.privateKey)
-  session.say(`Created the GitHub App ${app.slug} (ID ${app.id}). Kioku keeps its ID, its private key in PKCS#8 and its webhook secret.`)
-  return app
+  if (response.status === 401)
+    throw new Error(`GitHub refused the key in ${options.privateKeyFile} for the sign-in App ${clientId}. Generate a private key on the page of that App.`)
+  if (!response.ok)
+    throw new Error(`GET https://api.github.com/app returned HTTP ${response.status}: ${(await response.text()).slice(0, 200)}`)
+  const found = await response.json() as GitHubAppInfo
+  if (found.client_id !== clientId)
+    throw new Error(`The key in ${options.privateKeyFile} belongs to the App ${found.slug}, not to the sign-in App ${clientId}.`)
+  const missing = [
+    found.permissions?.contents === 'write'
+      ? undefined
+      : 'step 1 (Contents: Read and write)',
+    found.events?.includes('push')
+      ? undefined
+      : 'step 2 (the Push event)',
+  ].filter(step => step !== undefined)
+  if (missing.length > 0)
+    throw new Error(`The App ${found.slug} does not have ${missing.join(' and ')}. Do the steps above, then run the command again.`)
+  session.say(`The key belongs to the sign-in App ${found.slug} (ID ${found.id}), which has Contents write and the Push event.`)
+
+  const webhookSecret = session.masker.add(randomBytes(32).toString('hex'))
+  if (session.dryRun) {
+    session.say(`Would PATCH https://api.github.com/app/hook/config with the URL ${hook} and a new random webhook secret.`)
+  }
+  else {
+    session.say(`PATCH https://api.github.com/app/hook/config (URL ${hook}, a new webhook secret)`)
+    const patched = await session.fetch('https://api.github.com/app/hook/config', {
+      method: 'PATCH',
+      headers: {
+        ...appHeaders(jwt),
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        url: hook,
+        content_type: 'json',
+        secret: webhookSecret,
+        insecure_ssl: '0',
+      }),
+    })
+    if (!patched.ok)
+      throw new Error(`PATCH https://api.github.com/app/hook/config returned HTTP ${patched.status}: ${(await patched.text()).slice(0, 200)}`)
+  }
+  return {
+    app: {
+      id: String(found.id),
+      slug: found.slug,
+      privateKey,
+    },
+    webhookSecret,
+  }
 }
 
 async function askToInstall(session: Session, slug: string, repo: string, yes: boolean): Promise<void> {
@@ -226,30 +302,16 @@ async function askToInstall(session: Session, slug: string, repo: string, yes: b
     await openBrowser(session, url)
 }
 
-export async function uploadSecrets(session: Session, cf: Cf, secrets: Partial<Record<SyncSecretName, string>>): Promise<void> {
-  const names = Object.keys(secrets) as SyncSecretName[]
-  if (names.length === 0) {
-    session.say('The Worker has every sync secret with the right value. Nothing to upload.')
-    return
+async function waitForAppSlug(session: Session, origin: string, token: string, poll: Poll): Promise<string> {
+  const deadline = Date.now() + poll.limitMs
+  for (;;) {
+    const { app } = await readSyncStatus(session, origin, token)
+    if (app)
+      return app.slug
+    if (Date.now() >= deadline)
+      throw new Error(`The Worker has the GitHub App secrets, but ${origin}/api/sync reports no App. Check GITHUB_SYNC_APP_ID, GITHUB_SYNC_PRIVATE_KEY and GITHUB_SYNC_WEBHOOK_SECRET in the Worker logs, or delete them with cf workers secrets delete and run the command again.`)
+    await session.sleep(poll.intervalMs)
   }
-  const body = {
-    secrets: Object.fromEntries(names.map(name => [
-      name,
-      { type: 'secret_text', name, text: secrets[name] },
-    ])),
-  }
-  await withSecretFile('sync-secrets.json', JSON.stringify(body), async (path) => {
-    session.say(`Wrote ${names.join(', ')} to ${path} (mode 0600). It is deleted after the upload.`)
-    await cf.change([
-      'workers',
-      'secrets',
-      'bulk-edit',
-      '--worker',
-      WORKER_NAME,
-      '--file',
-      path,
-    ])
-  })
 }
 
 export interface SeedResult { status: 'seeded', commit: string, files: number }
@@ -304,8 +366,9 @@ export async function syncInit(session: Session, options: SyncInitOptions): Prom
     vault: options.vault,
   })
 
-  session.say('3. Sync GitHub App')
+  session.say('3. GitHub App')
   const existing = await workerSecretNames(cf)
+  const hasApp = APP_SYNC_SECRET_NAMES.every(name => existing.has(name))
   let status: SyncStatus = { app: null, remotes: {} }
   if (SYNC_SECRET_NAMES.some(name => existing.has(name))) {
     if (options.token)
@@ -313,58 +376,28 @@ export async function syncInit(session: Session, options: SyncInitOptions): Prom
     else
       session.say(`Would GET ${origin}/api/sync to read the App and the other vaults. Without KIOKU_TOKEN, the dry run assumes there are none.`)
   }
+  if (hasApp && existing.has('GITHUB_SYNC_REPOS') && !status.app && options.token)
+    throw new Error(`The Worker has the sync secrets, but ${origin}/api/sync reports no App. Check GITHUB_SYNC_APP_ID, GITHUB_SYNC_PRIVATE_KEY and GITHUB_SYNC_WEBHOOK_SECRET in the Worker logs, or delete them with cf workers secrets delete and run the command again.`)
   const target = `${options.repo}@${options.branch}`
   const previous = status.remotes[options.vault]
-  let created: SyncAppCredentials | undefined
-  let slug: string
-  if (APP_SECRETS.every(name => existing.has(name))) {
-    if (!status.app && !session.dryRun)
-      throw new Error(`The Worker has the sync App secrets, but ${origin}/api/sync reports no App. Check GITHUB_SYNC_APP_ID and GITHUB_SYNC_PRIVATE_KEY, or delete them with cf workers secrets delete to create a new App.`)
-    slug = status.app?.slug ?? '<app slug>'
-    session.say(`The Worker has the sync App ${slug}. kioku sync init keeps it.`)
-  }
-  else {
-    created = await createSyncApp(session, {
-      origin,
-      login: (await githubUser(session, checkout.root)).login,
-      yes: options.yes,
-      timeoutMs: install.limitMs,
-    })
-    slug = created.slug
-  }
-
-  session.say(`4. Install on ${options.repo}`)
-  let seedPoll = poll
-  if (session.dryRun) {
-    await askToInstall(session, slug, options.repo, options.yes)
-    session.say(`Would wait until GET https://api.github.com/repos/${options.repo}/installation answers for the App.`)
-  }
-  else if (created) {
-    session.say(`GET https://api.github.com/repos/${options.repo}/installation (as the App)`)
-    if (await findInstallation(session, created, options.repo) === undefined) {
-      await askToInstall(session, slug, options.repo, options.yes)
-      session.io.info('Waiting for the installation...')
-      await waitForInstallation(session, created, options.repo, install)
-    }
-    session.say(`The App ${slug} is installed on ${options.repo}.`)
-  }
-  else if (previous === target) {
-    session.say(`The vault ${options.vault} syncs with ${target} already.`)
-  }
-  else {
-    await askToInstall(session, slug, options.repo, options.yes)
-    session.io.info('The seed step waits until the installation is done.')
-    seedPoll = install
-  }
-
-  session.say('5. Secrets')
   if (previous && previous !== target && !await session.io.confirm(`The vault ${options.vault} syncs with ${previous}. Replace it with ${target}?`, false))
     throw new Error(`The vault ${options.vault} keeps syncing with ${previous}. Nothing changed on the Worker.`)
+  let connected: ConnectedApp | undefined
+  if (hasApp) {
+    session.say(`The Worker has the secrets of the GitHub App${status.app
+      ? ` ${status.app.slug}`
+      : ''}. kioku sync init uses that App.`)
+  }
+  else {
+    connected = await connectSignInApp(session, { origin, privateKeyFile: options.privateKeyFile })
+  }
+
+  session.say('4. Secrets')
   const secrets: Partial<Record<SyncSecretName, string>> = {}
-  if (created) {
-    secrets.GITHUB_SYNC_APP_ID = created.id
-    secrets.GITHUB_SYNC_PRIVATE_KEY = created.privateKey
-    secrets.GITHUB_SYNC_WEBHOOK_SECRET = session.masker.add(created.webhookSecret)
+  if (connected) {
+    secrets.GITHUB_SYNC_APP_ID = connected.app.id
+    secrets.GITHUB_SYNC_PRIVATE_KEY = connected.app.privateKey
+    secrets.GITHUB_SYNC_WEBHOOK_SECRET = connected.webhookSecret
   }
   if (previous !== target || !existing.has('GITHUB_SYNC_REPOS')) {
     const remotes = { ...status.remotes, [options.vault]: target }
@@ -372,9 +405,34 @@ export async function syncInit(session: Session, options: SyncInitOptions): Prom
   }
   await uploadSecrets(session, cf, secrets)
 
+  session.say(`5. Install on ${options.repo}`)
+  let seedPoll = poll
+  if (session.dryRun) {
+    await askToInstall(session, connected?.app.slug ?? status.app?.slug ?? '<app slug>', options.repo, options.yes)
+    session.say(`Would wait until the App is installed on ${options.repo}.`)
+  }
+  else if (connected) {
+    session.say(`GET https://api.github.com/repos/${options.repo}/installation (as the App)`)
+    if (await findInstallation(session, connected.app, options.repo) === undefined) {
+      await askToInstall(session, connected.app.slug, options.repo, options.yes)
+      session.io.info('Waiting for the installation...')
+      await waitForInstallation(session, connected.app, options.repo, install)
+    }
+    session.say(`The App ${connected.app.slug} is installed on ${options.repo}.`)
+  }
+  else if (previous === target) {
+    session.say(`The vault ${options.vault} syncs with ${target} already.`)
+  }
+  else {
+    const slug = status.app?.slug ?? await waitForAppSlug(session, origin, options.token!, poll)
+    await askToInstall(session, slug, options.repo, options.yes)
+    session.io.info('The seed step waits until the installation is done.')
+    seedPoll = install
+  }
+
   session.say(`6. Seed ${options.repo}`)
   if (session.dryRun) {
-    session.say(`Would POST ${origin}/api/sync/seed?vault=${options.vault} with KIOKU_TOKEN, and retry while it answers 409 disabled or 503.`)
+    session.say(`Would POST ${origin}/api/sync/seed?vault=${options.vault} with KIOKU_TOKEN, and retry while it answers 409 disabled or not_installed, or 503.`)
     session.io.info('\nDry run complete. Nothing changed.')
     return
   }

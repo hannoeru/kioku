@@ -5,7 +5,7 @@ import { dirname } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createCf } from '../src/cf.ts'
 import { chooseOrigin, ensureVectorize, findCheckout, init, selectAccount } from '../src/init.ts'
-import { ACCOUNT, apiError, existingAccount, fake, freshAccount, ok, REPO_ROOT } from './fakes.ts'
+import { ACCOUNT, apiError, convertedApp, existingAccount, fake, freshAccount, ok, REPO_ROOT } from './fakes.ts'
 
 const poll = { intervalMs: 1, limitMs: 1000 }
 
@@ -218,8 +218,8 @@ describe('init', () => {
     freshAccount(f)
     const seen = recordSecretsFile(f)
     await init(f.session, { ...baseOptions, origin: 'https://kioku.example.com' })
-    const changes = f.cfCalls().filter(c => /^(?:deploy|vectorize create|vectorize metadata-index create)/.test(c))
-    expect(changes).toHaveLength(5)
+    const changes = f.cfCalls().filter(c => /^(?:deploy|vectorize create|vectorize metadata-index create|workers secrets bulk-edit)/.test(c))
+    expect(changes).toHaveLength(6)
     for (const change of changes)
       expect(change).toMatch(/--dry-run$/)
     expect(f.requests).toEqual([])
@@ -227,10 +227,12 @@ describe('init', () => {
     const output = f.output.join('\n')
     expect(output).not.toContain(seen.content!.COOKIE_SECRET)
     expect(output).toContain('"callback_urls": [\n    "https://kioku.example.com/oauth/github/callback",\n    "http://localhost:8788/oauth/github/callback"\n  ]')
+    expect(output).toContain('"default_permissions": {\n    "contents": "write"\n  }')
+    expect(output).toContain('"url": "https://kioku.example.com/api/sync/github",\n    "active": true')
     expect(output).toContain('Dry run complete. Nothing changed.')
   })
 
-  it('on a fresh account creates the GitHub App through the manifest flow and deploys its secrets', async () => {
+  it('on a fresh account creates the GitHub App, deploys the sign-in secrets, then uploads the sync App secrets from a 0600 file, without GITHUB_SYNC_REPOS', async () => {
     const f = fake()
     freshAccount(f)
     f.cf('vectorize metadata-index list', {
@@ -241,14 +243,14 @@ describe('init', () => {
       ],
     })
     f.answers['Public origin'] = 'https://kioku.example.com'
-    f.http('api.github.com/app-manifests/', () => Response.json({
-      id: 1,
-      slug: 'kioku-octocat',
-      client_id: 'Iv1.client',
-      client_secret: 'github-client-secret',
-      pem: 'PRIVATE KEY',
-      webhook_secret: 'hook',
-    }, { status: 201 }))
+    f.http('api.github.com/app-manifests/', () => Response.json(convertedApp(), { status: 201 }))
+    const upload: { path?: string, mode?: number, body?: { secrets: Record<string, { name: string, text: string }> } } = {}
+    f.cf('workers secrets bulk-edit', (call: Call) => {
+      upload.path = call.args[call.args.indexOf('--file') + 1]!
+      upload.mode = statSync(upload.path).mode & 0o777
+      upload.body = JSON.parse(readFileSync(upload.path, 'utf8'))
+      return ok('{}')
+    })
     f.listen((message) => {
       const url = message.match(/^Open (http:\/\/127\.0\.0\.1:\d+\/) /)?.[1]
       if (!url)
@@ -267,9 +269,19 @@ describe('init', () => {
       COOKIE_SECRET: expect.any(String),
       ALLOWED_GITHUB_IDS: '16288797',
     })
+    expect(f.cfCalls().filter(c => /^(?:deploy|workers secrets bulk-edit)/.test(c)).map(c => c.split(' --')[0])).toEqual(['deploy', 'workers secrets bulk-edit'])
+    expect(upload.mode).toBe(0o600)
+    expect(existsSync(upload.path!)).toBe(false)
+    const sync = upload.body!.secrets
+    expect(Object.keys(sync).sort()).toEqual(['GITHUB_SYNC_APP_ID', 'GITHUB_SYNC_PRIVATE_KEY', 'GITHUB_SYNC_WEBHOOK_SECRET'])
+    expect(sync.GITHUB_SYNC_APP_ID!.text).toBe('4242')
+    expect(sync.GITHUB_SYNC_PRIVATE_KEY!.text).toMatch(/^-----BEGIN PRIVATE KEY-----\n/)
+    expect(sync.GITHUB_SYNC_WEBHOOK_SECRET!.text).toBe('github-made-webhook-secret')
     const output = f.output.join('\n')
     expect(output).not.toContain('github-client-secret')
     expect(output).not.toContain('one-time-code')
+    expect(output).not.toContain('PRIVATE KEY')
+    expect(output).not.toContain('github-made-webhook-secret')
     expect(existsSync(dirname(seen.path!))).toBe(false)
   })
 

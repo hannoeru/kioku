@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import type { Session } from './session.ts'
+import { resolve } from 'node:path'
 import process from 'node:process'
 import { defineCommand, runMain } from 'citty'
 import { exportVault } from './export.ts'
@@ -102,6 +103,7 @@ const syncInitCommand = defineCommand({
     'branch': { type: 'string', default: 'main', description: 'Branch to sync.' },
     'origin': { type: 'string', description: 'Public origin of Kioku (default: ask, with the workers.dev URL as the default answer).' },
     'account': { type: 'string', description: 'Cloudflare account ID (default: ask when cf can reach several).' },
+    'private-key-file': { type: 'string', description: 'Private key (.pem) of the sign-in GitHub App. Needed only when the Worker has no GITHUB_SYNC_* App secrets (a Kioku set up before sign-in and sync used one App).' },
     'dry-run': { type: 'boolean', description: 'Print every command and request, with secrets masked, and change nothing.' },
     'yes': { type: 'boolean', description: 'Use the defaults and do not ask questions.' },
   },
@@ -116,6 +118,7 @@ const syncInitCommand = defineCommand({
       token: process.env.KIOKU_TOKEN,
       origin: args.origin,
       account: args.account,
+      privateKeyFile: args['private-key-file'] && resolve(process.env.INIT_CWD ?? process.cwd(), args['private-key-file']),
     }))
   },
 })

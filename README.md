@@ -35,7 +35,7 @@ One Worker does all the work. `@cloudflare/workers-oauth-provider` wraps it. `/m
 
 - A Cloudflare account. The Workers Paid plan is recommended, because OAuth and Markdown parsing can go past the 10 ms CPU limit of the Free plan.
 - Node 26 and pnpm. The repository pins Node in `mise.toml`.
-- One GitHub App with no permissions. It holds the callback URLs for local development and for production.
+- One GitHub App for sign-in and Git sync. It holds the callback URLs for local development and for production. It has the repository permission `contents: write` and the `push` event for Git sync ([docs/sync.md](docs/sync.md)). You install it only on your vault repositories, so the write access reaches only those. Sign-in does not use the permission: the Worker drops your GitHub user token right after `GET /user`.
 
 ## Run locally
 
@@ -48,8 +48,7 @@ One Worker does all the work. `@cloudflare/workers-oauth-provider` wraps it. `/m
 
 2. Create a GitHub App (GitHub, Settings, Developer settings, GitHub Apps, New GitHub App):
    - Callback URL: `http://localhost:8788/oauth/github/callback`. Add the production callback to the same app when you deploy.
-   - Webhook: off
-   - Permissions: none
+   - Webhook and permissions: as in [Manual steps](#manual-steps), step 3. Sign-in works without them, and Git sync needs them.
 
 3. Copy `worker/.dev.vars.example` to `worker/.dev.vars` and fill it in:
    - `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` from the GitHub App.
@@ -109,8 +108,9 @@ Use these steps if you cannot use `kioku init`, or to see what it does. Kioku us
 
 3. **Create one GitHub App** at GitHub, Settings, Developer settings, GitHub Apps, New GitHub App:
    - Callback URLs: `<origin>/oauth/github/callback` and `http://localhost:8788/oauth/github/callback`. One app can hold both, so local development and production share it.
-   - Webhook: off. Permissions: none. Installable: only on this account.
-   - Copy the Client ID and generate a client secret. You do not need the private key.
+   - Installable: only on this account.
+   - For Git sync ([docs/sync.md](docs/sync.md)): Repository permissions, Contents: Read and write. Subscribe to events: Push. Webhook: Active, URL `<origin>/api/sync/github`. Sign-in does not need these, and `kioku sync init` can add them later.
+   - Copy the Client ID and generate a client secret. For Git sync, also generate a private key; `kioku sync init --private-key-file` uses it.
 
 4. **Write the secrets** to a file outside the repository, in `.env` format:
 
