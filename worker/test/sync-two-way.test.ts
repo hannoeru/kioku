@@ -261,22 +261,33 @@ describe('inbound sync, slice 2 rules', () => {
     expect(await head(synced)).toBe(after)
   })
 
-  it('writes a new file without id back once with its full frontmatter, and applies the next edit of it without a conflict', async () => {
+  it('leaves a new file without id as the user wrote it, so the user can keep editing it without a merge, and adds the frontmatter on the next Kioku change', async () => {
     const synced = await seededVault()
     const path = '日記/会議 メモ 2026-11-22.md'
-    const after = await push(synced, { [path]: '今日の会議。\n' })
-    await deliver(synced, after)
+    const first = await push(synced, { [path]: '今日の会議。\n' })
+    await deliver(synced, first)
     const made = await readNote(synced, '日記/会議 メモ 2026-11-22')
+    expect(made).toMatchObject({ version: 1, body: '今日の会議。\n' })
+    expect(await head(synced)).toBe(first)
+    expect((await repoFiles(synced))[path]).toBe('今日の会議。\n')
+
+    const second = await push(synced, { [path]: '今日の会議。決定あり。\n' })
+    await deliver(synced, second)
+    expect(await readNote(synced, made!.id)).toMatchObject({ version: 2, body: '今日の会議。決定あり。\n' })
+    expect(await head(synced)).toBe(second)
+    expect((await synced.sync.status()).issues).toEqual([])
+
+    await synced.notes.edit(agent, {
+      id: made!.id,
+      if_version: 2,
+      ops: [
+        { op: 'append', text: '\n- [decision] ship it' },
+      ],
+    })
+    await runAlarms(synced)
     const files = await repoFiles(synced)
     expect(files[path]).toBe(await rendered(synced, made!.id))
     expect(files[path]).toContain(`id: ${made!.id}`)
-    expect(await head(synced)).not.toBe(after)
-
-    await deliver(synced, await push(synced, {
-      [path]: files[path]!.replace('今日の会議。', '今日の会議。決定あり。'),
-    }))
-    expect(await readNote(synced, made!.id)).toMatchObject({ version: 2, body: '今日の会議。決定あり。\n' })
-    expect((await synced.sync.status()).issues).toEqual([])
   })
 })
 
@@ -292,8 +303,8 @@ describe('catch-up runs', () => {
     await runAlarms(synced)
 
     expect(await readNote(synced, 'inbox/Lost webhook')).toMatchObject({ body: 'Lost.' })
-    expect(await synced.sync.status()).toMatchObject({ synced_commit: await head(synced), pending_outbound: 0, last_error: null })
-    expect(await head(synced)).not.toBe(lost)
+    expect(await synced.sync.status()).toMatchObject({ synced_commit: lost, pending_outbound: 0, last_error: null })
+    expect(await head(synced)).toBe(lost)
   })
 
   it('records the error of a failed run and clears it after the next run that succeeds', async () => {

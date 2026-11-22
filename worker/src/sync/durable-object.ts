@@ -372,9 +372,6 @@ export class GitSync extends DurableObject<Env> {
           sql.exec('DELETE FROM files WHERE note_id = ? AND path != ?', result.id, path)
           sql.exec('INSERT OR REPLACE INTO files (path, note_id, version, blob_sha) VALUES (?, ?, ?, ?)', path, result.id, result.version, blob_sha)
           sql.exec('DELETE FROM issues WHERE path = ?', path)
-          // A new note is written back once with its full frontmatter, so its `id` is in Git.
-          if (result.status === 'created')
-            this.addPending([result.id], true)
         })
         return
       case 'conflict':
