@@ -52,9 +52,9 @@ const restore = useMutation({
     outcome.value = result
     if (result.status === 'updated')
       toast.add({ title: `Restored. The note is now version ${result.version}.`, color: 'success', icon: 'i-pixelarticons-check' })
-    if (result.status === 'unchanged')
+    else if (result.status === 'unchanged')
       toast.add({ title: 'That version already matches the note. Nothing changed.', icon: 'i-pixelarticons-info-box' })
-    if (result.status === 'updated' || result.status === 'unchanged' || result.status === 'conflict')
+    if (result.status !== 'rejected')
       await noteChanged(props.vault, props.note.id)
   },
 })

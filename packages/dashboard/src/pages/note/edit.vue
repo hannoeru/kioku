@@ -83,14 +83,16 @@ const save = useMutation({
       conflict.value = result.current
       return
     }
+    if (result.status === 'rejected')
+      return
     if (result.status === 'updated') {
       savedVersion.value = result.version
       toast.add({ title: `Saved. This is now version ${result.version}.`, color: 'success', icon: 'i-pixelarticons-check' })
     }
-    if (result.status === 'unchanged')
+    else {
       toast.add({ title: 'The server already had this text. Nothing changed.', icon: 'i-pixelarticons-info-box' })
-    if (result.status === 'updated' || result.status === 'unchanged')
-      await noteChanged(props.vault, props.note.id)
+    }
+    await noteChanged(props.vault, props.note.id)
   },
 })
 
