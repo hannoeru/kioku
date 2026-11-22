@@ -5,7 +5,7 @@ import { findToken } from '../tokens/store'
 
 export const noStore = { 'Cache-Control': 'no-store' }
 
-export interface PatAccess {
+interface PatAccess {
   token: string
   record: TokenRecord
 }

@@ -12,9 +12,9 @@ import { byteLength } from '../vault/text'
 import { authenticatePat, noStore, plainText } from './pat'
 import { IMPORT_FILE_MAX_BYTES, IMPORT_REQUEST_MAX_BYTES, importBody } from './v1/contract'
 
-export type ImportBody = z.output<typeof importBody>
+type ImportBody = z.output<typeof importBody>
 
-export type ParsedBody
+type ParsedBody
   = | { ok: true, body: ImportBody }
     | { ok: false, status: 400 | 413, message: string }
 
