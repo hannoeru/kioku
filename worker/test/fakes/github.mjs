@@ -6,6 +6,7 @@ import { WorkerEntrypoint } from 'cloudflare:workers'
 const encoder = new TextEncoder()
 const COMPARE_FILE_LIMIT = 300
 const TOKEN_TTL_MS = 60 * 60_000
+const FAKE_APP_SLUG = 'kioku-sync-test'
 
 const repos = new Map()
 const tokens = new Map()
@@ -272,6 +273,67 @@ const SHA = '([0-9a-f]{40})'
 const routes = [
   {
     method: 'GET',
+    path: /^\/app$/,
+    auth: 'app',
+    handle: () => reply({ id: 1, slug: FAKE_APP_SLUG, name: 'Kioku sync (test)' }),
+  },
+  {
+    method: 'PUT',
+    path: /^\/repos\/[^/]+\/[^/]+\/contents\/(.+)$/,
+    auth: 'repo',
+    handle: async ({ request, repo, match }) => {
+      const { message, content, branch = repo.defaultBranch, sha: replaced } = await request.json()
+      const path = match[1].split('/').map(decodeURIComponent).join('/')
+      const base = repo.refs.get(branch)
+      if (!base && repo.refs.size > 0)
+        return fail(404, `Branch ${branch} not found`)
+      const files = base
+        ? flatten(repo, object(repo, base, 'commit').tree)
+        : new Map()
+      if (files.has(path) && files.get(path).sha !== replaced)
+        return fail(422, '"sha" wasn\'t supplied.')
+      const blob = await writeBlob(repo, unbase64(content))
+      files.set(path, { mode: '100644', sha: blob })
+      const tree = await buildTree(repo, files)
+      const commit = await writeCommit(repo, {
+        tree,
+        parents: base
+          ? [base]
+          : [],
+        message,
+      })
+      repo.refs.set(branch, commit)
+      return reply({
+        content: { path, sha: blob },
+        commit: {
+          sha: commit,
+          tree: { sha: tree },
+        },
+      }, base ? 200 : 201)
+    },
+  },
+  {
+    method: 'POST',
+    path: /^\/repos\/[^/]+\/[^/]+\/git\/refs$/,
+    auth: 'repo',
+    handle: async ({ request, repo }) => {
+      const { ref, sha } = await request.json()
+      const branch = ref.match(/^refs\/heads\/(.+)$/)?.[1]
+      if (!branch)
+        return fail(422, 'Reference name must start with refs/heads/')
+      if (repo.refs.has(branch))
+        return fail(422, 'Reference already exists')
+      if (!object(repo, sha, 'commit'))
+        return fail(422, 'Object does not exist')
+      repo.refs.set(branch, sha)
+      return reply({
+        ref,
+        object: { type: 'commit', sha },
+      }, 201)
+    },
+  },
+  {
+    method: 'GET',
     path: /^\/repos\/([^/]+)\/([^/]+)\/installation$/,
     auth: 'app',
     handle: ({ match }) => {
@@ -513,6 +575,8 @@ async function handle(request) {
       ? fail(404, 'Not Found')
       : fail(401, 'Bad credentials')
   }
+  if (repo.refs.size === 0 && /^\/repos\/[^/]+\/[^/]+\/(?:git|compare)\//.test(url.pathname))
+    return fail(409, 'Git Repository is empty.')
   return route.handle({ request, url, match, repo })
 }
 
@@ -546,14 +610,18 @@ export class FakeGitHub extends WorkerEntrypoint {
     }
   }
 
-  // Makes a repository where the sync App is installed, with one commit of `files` on `branch`.
-  async createRepository(owner, name, { branch = 'main', files = {} } = {}) {
+  // Makes a repository where the sync App is installed, with one commit of `files` on `branch`, and returns its SHA.
+  // `empty: true` makes a repository with no commit and no branch (as GitHub makes it without a README), and returns null.
+  async createRepository(owner, name, { branch = 'main', files = {}, empty = false } = {}) {
     const repo = {
       objects: new Map(),
       refs: new Map(),
+      defaultBranch: branch,
       installation: state.nextInstallation++,
     }
     repos.set(`${owner}/${name}`, repo)
+    if (empty)
+      return null
     const entries = new Map()
     for (const [path, content] of Object.entries(files))
       entries.set(path, { mode: '100644', sha: await writeBlob(repo, encoder.encode(content)) })
@@ -567,7 +635,9 @@ export class FakeGitHub extends WorkerEntrypoint {
   async push(owner, name, { branch = 'main', files = {}, message = 'Edit from Obsidian', parent } = {}) {
     const repo = repository(owner, name)
     const base = parent ?? repo.refs.get(branch)
-    const entries = flatten(repo, object(repo, base, 'commit').tree)
+    const entries = base
+      ? flatten(repo, object(repo, base, 'commit').tree)
+      : new Map()
     for (const [path, content] of Object.entries(files)) {
       if (content === null) {
         entries.delete(path)
@@ -580,7 +650,9 @@ export class FakeGitHub extends WorkerEntrypoint {
     }
     const sha = await writeCommit(repo, {
       tree: await buildTree(repo, entries),
-      parents: [base],
+      parents: base
+        ? [base]
+        : [],
       message,
     })
     repo.refs.set(branch, sha)
@@ -595,6 +667,8 @@ export class FakeGitHub extends WorkerEntrypoint {
   async files(owner, name, ref = 'main') {
     const repo = repository(owner, name)
     const commit = repo.refs.get(ref) ?? ref
+    if (!object(repo, commit, 'commit'))
+      return {}
     const decoder = new TextDecoder()
     return Object.fromEntries([
       ...flatten(repo, object(repo, commit, 'commit').tree),

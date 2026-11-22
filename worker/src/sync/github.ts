@@ -24,39 +24,28 @@ export interface GitHubApp {
 
 export interface InstallationToken {
   token: string
-  expiresAt: number
+  expires_at: string
 }
 
-export interface TreeEntry {
+export interface TreeBlob {
   path: string
-  mode: string
-  type: 'blob' | 'tree' | 'commit'
   sha: string
 }
 
-export interface Commit {
-  sha: string
-  tree: string
-  parents: string[]
-}
-
-export type TreeChange
-  = | { path: string, content: string }
-    | { path: string, sha: string | null }
-
-export type RefUpdate = { status: 'updated', sha: string } | { status: 'not_fast_forward' }
-
-export interface Comparison {
-  files: ChangedFile[]
-  // 'tree' when compare could not give the base-to-head diff (300-file limit, or the base is not an ancestor of head)
-  via: 'compare' | 'tree'
-}
+export type CompareStatus = 'ahead' | 'behind' | 'identical' | 'diverged'
 
 function base64url(bytes: Uint8Array): string {
   let binary = ''
   for (const byte of bytes)
     binary += String.fromCharCode(byte)
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function base64(text: string): string {
+  let binary = ''
+  for (const byte of encoder.encode(text))
+    binary += String.fromCharCode(byte)
+  return btoa(binary)
 }
 
 function hex(bytes: ArrayBuffer): string {
@@ -105,24 +94,47 @@ async function json<T>(route: string, credential: string, init?: { method?: stri
   return response.json<T>()
 }
 
-// Returns `cached` while it has more than 5 minutes left, otherwise a new token for the remote's repository only.
+function repoRoute(remote: SyncRemote): string {
+  return `/repos/${remote.owner}/${remote.repo}`
+}
+
+// https://docs.github.com/en/rest/apps/apps#get-the-authenticated-app
+export async function appSlug(app: GitHubApp): Promise<string> {
+  const found = await json<{ slug: string }>('/app', await createAppJwt(app))
+  return found.slug
+}
+
+// A new token that reaches the remote's repository only. Installation tokens last 1 hour; the caller keeps it
+// and asks again when `tokenExpiresSoon` says so.
 // https://docs.github.com/en/rest/apps/apps#get-a-repository-installation-for-the-authenticated-app
 // https://docs.github.com/en/rest/apps/apps#create-an-installation-access-token-for-an-app
-export async function installationToken(app: GitHubApp, remote: Pick<SyncRemote, 'owner' | 'repo'>, cached: InstallationToken | null, now = Date.now()): Promise<InstallationToken> {
-  if (cached && cached.expiresAt - TOKEN_REFRESH_MARGIN_MS > now)
-    return cached
-  const jwt = await createAppJwt(app, now)
-  const installation = await json<{ id: number }>(`/repos/${remote.owner}/${remote.repo}/installation`, jwt)
-  const created = await json<{ token: string, expires_at: string }>(`/app/installations/${installation.id}/access_tokens`, jwt, {
+export async function installationToken(app: GitHubApp, remote: SyncRemote): Promise<InstallationToken> {
+  const jwt = await createAppJwt(app)
+  const installation = await json<{ id: number }>(`${repoRoute(remote)}/installation`, jwt)
+  const created = await json<InstallationToken>(`/app/installations/${installation.id}/access_tokens`, jwt, {
     method: 'POST',
     body: {
       repositories: [remote.repo],
     },
   })
-  return {
-    token: created.token,
-    expiresAt: Date.parse(created.expires_at),
-  }
+  return { token: created.token, expires_at: created.expires_at }
+}
+
+export function tokenExpiresSoon(expiresAt: string, now = Date.now()): boolean {
+  return Date.parse(expiresAt) - TOKEN_REFRESH_MARGIN_MS <= now
+}
+
+// null when the branch does not exist or the repository is empty (the Git Data API answers 409 for an empty repository:
+// https://docs.github.com/en/rest/guides/using-the-rest-api-to-interact-with-your-git-database).
+// https://docs.github.com/en/rest/git/refs#get-a-reference
+export async function branchHead(token: string, remote: SyncRemote): Promise<string | null> {
+  const route = `${repoRoute(remote)}/git/ref/heads/${remote.branch}`
+  const response = await request(route, token)
+  if (response.status === 404 || response.status === 409)
+    return null
+  if (!response.ok)
+    throw new GitHubError(response.status, route, await response.text())
+  return (await response.json<{ object: { sha: string } }>()).object.sha
 }
 
 type DiffStatus = 'added' | 'removed' | 'modified' | 'renamed' | 'copied' | 'changed' | 'unchanged'
@@ -148,10 +160,9 @@ function changedFile(file: { filename: string, status: DiffStatus, sha: string, 
 }
 
 // Tree diff has no rename detection: a moved file is one removed and one added entry.
-function diffTrees(base: TreeEntry[], head: TreeEntry[]): ChangedFile[] {
-  const blobs = (entries: TreeEntry[]) => new Map(entries.filter(entry => entry.type === 'blob').map(entry => [entry.path, entry.sha]))
-  const before = blobs(base)
-  const after = blobs(head)
+export function diffTrees(base: TreeBlob[], head: TreeBlob[]): ChangedFile[] {
+  const before = new Map(base.map(entry => [entry.path, entry.sha]))
+  const after = new Map(head.map(entry => [entry.path, entry.sha]))
   const files: ChangedFile[] = []
   for (const [path, sha] of after) {
     const previous = before.get(path)
@@ -167,112 +178,135 @@ function diffTrees(base: TreeEntry[], head: TreeEntry[]): ChangedFile[] {
   return files
 }
 
-export class GitHubRepository {
-  private readonly prefix: string
-
-  constructor(private readonly token: string, remote: Pick<SyncRemote, 'owner' | 'repo'>) {
-    this.prefix = `/repos/${remote.owner}/${remote.repo}`
-  }
-
-  // https://docs.github.com/en/rest/git/refs#get-a-reference
-  async headCommit(branch: string): Promise<string> {
-    const ref = await json<{ object: { sha: string } }>(`${this.prefix}/git/ref/heads/${branch}`, this.token)
-    return ref.object.sha
-  }
-
-  // https://docs.github.com/en/rest/git/commits#get-a-commit-object
-  async commit(sha: string): Promise<Commit> {
-    const commit = await json<{ sha: string, tree: { sha: string }, parents: { sha: string }[] }>(`${this.prefix}/git/commits/${sha}`, this.token)
+// Three-dot compare diffs from the merge base, so its files are base-to-head only when head is ahead of base.
+// For 'behind' and 'diverged' the files are empty; the caller diffs the two trees.
+// Files appear only on the first page and stop at 300 for the whole comparison, so paging gives no more files:
+// the commit list is cut to one entry, and a comparison that reaches 300 files is answered by a tree diff here.
+// https://docs.github.com/en/rest/commits/commits#compare-two-commits
+export async function compareCommits(token: string, remote: SyncRemote, base: string, head: string): Promise<{ status: CompareStatus, files: ChangedFile[] }> {
+  const result = await json<{ status: CompareStatus, files?: Parameters<typeof changedFile>[0][] }>(
+    `${repoRoute(remote)}/compare/${base}...${head}?per_page=1`,
+    token,
+  )
+  if (result.status !== 'ahead' && result.status !== 'identical')
+    return { status: result.status, files: [] }
+  const files = result.files ?? []
+  if (files.length < COMPARE_FILE_LIMIT) {
     return {
-      sha: commit.sha,
-      tree: commit.tree.sha,
-      parents: commit.parents.map(parent => parent.sha),
+      status: result.status,
+      files: files.map(changedFile).filter(file => file !== null),
     }
   }
-
-  // Accepts a tree or a commit SHA. https://docs.github.com/en/rest/git/trees#get-a-tree
-  async tree(sha: string): Promise<TreeEntry[]> {
-    const tree = await json<{ truncated: boolean, tree: TreeEntry[] }>(`${this.prefix}/git/trees/${sha}?recursive=1`, this.token)
-    if (tree.truncated)
-      throw new Error(`GitHub tree ${sha} is larger than the recursive limit (100,000 entries or 7 MB)`)
-    return tree.tree.map(({ path, mode, type, sha }) => ({ path, mode, type, sha }))
+  const [before, after] = await Promise.all([
+    readTree(token, remote, base),
+    readTree(token, remote, head),
+  ])
+  return {
+    status: result.status,
+    files: diffTrees(before, after),
   }
+}
 
-  // https://docs.github.com/en/rest/commits/commits#compare-two-commits
-  // Files appear only on the first page and stop at 300, so the commit list is cut to one entry and
-  // a full or diverged comparison falls back to a diff of the two trees.
-  async compare(base: string, head: string): Promise<Comparison> {
-    const result = await json<{ status: 'ahead' | 'behind' | 'diverged' | 'identical', files?: Parameters<typeof changedFile>[0][] }>(
-      `${this.prefix}/compare/${base}...${head}?per_page=1`,
-      this.token,
-    )
-    const files = result.files ?? []
-    if ((result.status === 'ahead' || result.status === 'identical') && files.length < COMPARE_FILE_LIMIT) {
-      return {
-        files: files.map(changedFile).filter(file => file !== null),
-        via: 'compare',
-      }
-    }
-    const [before, after] = await Promise.all([
-      this.tree(base),
-      this.tree(head),
-    ])
-    return {
-      files: diffTrees(before, after),
-      via: 'tree',
-    }
-  }
+// Every blob under a commit (GitHub accepts a commit SHA for the tree endpoint, measured with `gh api`).
+// https://docs.github.com/en/rest/git/trees#get-a-tree
+export async function readTree(token: string, remote: SyncRemote, commit: string): Promise<TreeBlob[]> {
+  const tree = await json<{ truncated: boolean, tree: { path: string, type: string, sha: string }[] }>(
+    `${repoRoute(remote)}/git/trees/${commit}?recursive=1`,
+    token,
+  )
+  if (tree.truncated)
+    throw new Error(`GitHub tree ${commit} is larger than the recursive limit (100,000 entries or 7 MB)`)
+  return tree.tree.filter(entry => entry.type === 'blob').map(({ path, sha }) => ({ path, sha }))
+}
 
-  // https://docs.github.com/en/rest/git/blobs#get-a-blob (raw media type)
-  async blob(sha: string): Promise<Uint8Array> {
-    const route = `${this.prefix}/git/blobs/${sha}`
-    const response = await request(route, this.token, { accept: 'application/vnd.github.raw+json' })
-    if (!response.ok)
-      throw new GitHubError(response.status, route, await response.text())
-    return new Uint8Array(await response.arrayBuffer())
-  }
+// https://docs.github.com/en/rest/git/blobs#get-a-blob (raw media type)
+export async function readBlob(token: string, remote: SyncRemote, sha: string): Promise<Uint8Array> {
+  const route = `${repoRoute(remote)}/git/blobs/${sha}`
+  const response = await request(route, token, { accept: 'application/vnd.github.raw+json' })
+  if (!response.ok)
+    throw new GitHubError(response.status, route, await response.text())
+  return new Uint8Array(await response.arrayBuffer())
+}
 
-  // https://docs.github.com/en/rest/git/blobs#create-a-blob
-  async createBlob(content: string): Promise<string> {
-    const blob = await json<{ sha: string }>(`${this.prefix}/git/blobs`, this.token, {
-      method: 'POST',
-      body: { content, encoding: 'utf-8' },
-    })
-    return blob.sha
-  }
-
-  // `sha: null` deletes the path from the base tree. https://docs.github.com/en/rest/git/trees#create-a-tree
-  async createTree(baseTree: string | null, changes: TreeChange[]): Promise<string> {
-    const tree = await json<{ sha: string }>(`${this.prefix}/git/trees`, this.token, {
-      method: 'POST',
+// One commit that sets each file on top of `parent`'s tree. It does not move the branch, except for an empty
+// repository (`parent: null`): the Git Data API answers 409 there, so the first file goes in through the Contents API,
+// which makes the first commit and the branch, and the other files are committed on top of it.
+// https://docs.github.com/en/rest/guides/using-the-rest-api-to-interact-with-your-git-database
+// https://docs.github.com/en/rest/repos/contents#create-or-update-file-contents
+// https://docs.github.com/en/rest/git/trees#create-a-tree
+// https://docs.github.com/en/rest/git/commits#create-a-commit
+export async function createCommit(token: string, remote: SyncRemote, input: { parent: string | null, message: string, files: { path: string, content: string }[] }): Promise<string> {
+  let parent = input.parent
+  let files = input.files
+  if (parent === null) {
+    const [first, ...rest] = files
+    if (!first)
+      throw new Error('the first commit in an empty repository needs at least one file')
+    const created = await json<{ commit: { sha: string } }>(`${repoRoute(remote)}/contents/${first.path.split('/').map(encodeURIComponent).join('/')}`, token, {
+      method: 'PUT',
       body: {
-        ...(baseTree !== null && { base_tree: baseTree }),
-        tree: changes.map(change => ({ mode: '100644', type: 'blob', ...change })),
+        message: input.message,
+        content: base64(first.content),
+        branch: remote.branch,
       },
     })
-    return tree.sha
+    if (rest.length === 0)
+      return created.commit.sha
+    parent = created.commit.sha
+    files = rest
   }
+  const base = await json<{ tree: { sha: string } }>(`${repoRoute(remote)}/git/commits/${parent}`, token)
+  const tree = await json<{ sha: string }>(`${repoRoute(remote)}/git/trees`, token, {
+    method: 'POST',
+    body: {
+      base_tree: base.tree.sha,
+      tree: files.map(file => ({
+        path: file.path,
+        mode: '100644',
+        type: 'blob',
+        content: file.content,
+      })),
+    },
+  })
+  const commit = await json<{ sha: string }>(`${repoRoute(remote)}/git/commits`, token, {
+    method: 'POST',
+    body: {
+      message: input.message,
+      tree: tree.sha,
+      parents: [parent],
+    },
+  })
+  return commit.sha
+}
 
-  // https://docs.github.com/en/rest/git/commits#create-a-commit
-  async createCommit(input: { message: string, tree: string, parents: string[] }): Promise<string> {
-    const commit = await json<{ sha: string }>(`${this.prefix}/git/commits`, this.token, { method: 'POST', body: input })
-    return commit.sha
-  }
-
-  // Never forces. GitHub refuses a non-fast-forward update with 422. https://docs.github.com/en/rest/git/refs#update-a-reference
-  async updateRef(branch: string, sha: string): Promise<RefUpdate> {
-    const route = `${this.prefix}/git/refs/heads/${branch}`
-    const response = await request(route, this.token, {
-      method: 'PATCH',
-      body: { sha, force: false },
+// Moves the branch to `sha`, never forced. `create: true` makes the branch, and a branch that already exists
+// (an empty repository's first commit made it) is fast-forwarded instead. GitHub refuses a non-fast-forward with 422.
+// https://docs.github.com/en/rest/git/refs#create-a-reference
+// https://docs.github.com/en/rest/git/refs#update-a-reference
+export async function updateRef(token: string, remote: SyncRemote, input: { sha: string, create: boolean }): Promise<'updated' | 'not_fast_forward'> {
+  if (input.create) {
+    const route = `${repoRoute(remote)}/git/refs`
+    const response = await request(route, token, {
+      method: 'POST',
+      body: { ref: `refs/heads/${remote.branch}`, sha: input.sha },
     })
     if (response.ok)
-      return { status: 'updated', sha }
+      return 'updated'
     const body = await response.text()
-    if (response.status === 422 && /fast[ -]forward/i.test(body))
-      return { status: 'not_fast_forward' }
-    throw new GitHubError(response.status, route, body)
+    if (response.status !== 422 || !/already exists/i.test(body))
+      throw new GitHubError(response.status, route, body)
   }
+  const route = `${repoRoute(remote)}/git/refs/heads/${remote.branch}`
+  const response = await request(route, token, {
+    method: 'PATCH',
+    body: { sha: input.sha, force: false },
+  })
+  if (response.ok)
+    return 'updated'
+  const body = await response.text()
+  if (response.status === 422 && /fast[ -]forward/i.test(body))
+    return 'not_fast_forward'
+  throw new GitHubError(response.status, route, body)
 }
 
 function hexBytes(value: string): Uint8Array<ArrayBuffer> | null {
@@ -283,7 +317,7 @@ function hexBytes(value: string): Uint8Array<ArrayBuffer> | null {
 
 // HMAC-SHA256 of the raw body, compared in constant time by crypto.subtle.verify.
 // https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries
-export async function verifyWebhookSignature(secret: string, body: BufferSource, header: string | null): Promise<boolean> {
+export async function verifyWebhookSignature(secret: string, body: ArrayBuffer, header: string | null): Promise<boolean> {
   const signature = header?.startsWith('sha256=')
     ? hexBytes(header.slice('sha256='.length))
     : null
@@ -294,13 +328,10 @@ export async function verifyWebhookSignature(secret: string, body: BufferSource,
 }
 
 // Same value as `git hash-object`: SHA-1 of "blob <byte length>\0<content>".
-export async function gitBlobSha(content: string | Uint8Array): Promise<string> {
-  const bytes = typeof content === 'string'
-    ? encoder.encode(content)
-    : content
-  const header = encoder.encode(`blob ${bytes.byteLength}\0`)
-  const object = new Uint8Array(header.byteLength + bytes.byteLength)
+export async function gitBlobSha(content: Uint8Array): Promise<string> {
+  const header = encoder.encode(`blob ${content.byteLength}\0`)
+  const object = new Uint8Array(header.byteLength + content.byteLength)
   object.set(header)
-  object.set(bytes, header.byteLength)
+  object.set(content, header.byteLength)
   return hex(await crypto.subtle.digest('SHA-1', object))
 }

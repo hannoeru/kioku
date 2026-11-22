@@ -12,7 +12,7 @@ export declare class FakeGitHub extends WorkerEntrypoint {
   reset(): Promise<void>
   setNow(ms: number | null): Promise<void>
   stats(): Promise<{ tokensIssued: number, requests: string[] }>
-  createRepository(owner: string, name: string, options?: { branch?: string, files?: Record<string, string> }): Promise<string>
+  createRepository(owner: string, name: string, options?: { branch?: string, files?: Record<string, string>, empty?: boolean }): Promise<string | null>
   push(owner: string, name: string, push?: FakePush): Promise<string>
   head(owner: string, name: string, branch?: string): Promise<string | null>
   files(owner: string, name: string, ref?: string): Promise<Record<string, string>>
