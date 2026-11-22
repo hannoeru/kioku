@@ -161,14 +161,15 @@ describe('break-glass sign-in at /recover', () => {
     expect(limited.headers.getSetCookie()).toEqual([])
   })
 
-  it('counts attempts against the daily sign-in cap and refuses the correct token once the cap is reached', async () => {
+  it('accepts the correct token after strangers use up the daily sign-in cap, so recovery stays open', async () => {
     for (let index = 0; index < dailyCaps['sign-in']; index++)
-      expect((await submit('wrong-token')).status).toBe(403)
+      expect((await call(`${origin}/login`)).status).toBe(302)
+    expect((await call(`${origin}/login`)).status).toBe(429)
 
-    const refused = await submit(breakGlassToken)
+    const accepted = await submit(breakGlassToken)
 
-    expect(refused.status).toBe(429)
-    expect(refused.headers.getSetCookie()).toEqual([])
-    expect(await breakGlassAudit()).toEqual([])
+    expect(accepted.status).toBe(303)
+    expect(accepted.headers.getSetCookie()[0]).toMatch(/^__Host-kioku_session=/)
+    expect(await breakGlassAudit()).toHaveLength(1)
   })
 })

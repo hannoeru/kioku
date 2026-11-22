@@ -1,5 +1,6 @@
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { ApiError } from './contract'
+import { TokenTooLargeError } from '../../tokens/store'
 
 const statuses = {
   unauthorized: 401,
@@ -32,6 +33,8 @@ const vaultErrors: [RegExp, ApiError['error']][] = [
 export function toApiFailure(error: unknown): ApiFailure | undefined {
   if (error instanceof ApiFailure)
     return error
+  if (error instanceof TokenTooLargeError)
+    return new ApiFailure('invalid_request', error.message)
   const message = error instanceof Error
     ? error.message
     : ''

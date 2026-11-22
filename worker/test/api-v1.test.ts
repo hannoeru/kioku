@@ -109,6 +109,7 @@ const writeRoutes: [string, string, unknown][] = [
     },
   ],
   ['DELETE', `/tokens/${crypto.randomUUID()}`, undefined],
+  ['POST', '/session/sign-out', undefined],
   ['DELETE', `/clients/${encodeURIComponent('https://example.com/client')}`, undefined],
 ]
 
@@ -146,6 +147,17 @@ describe('session auth', () => {
     })
     const other = await dashboard()
     expect(other.csrf).not.toBe(session.csrfToken)
+  })
+
+  it('signs out with 204 and an expired session cookie, so the browser has no session afterwards', async () => {
+    const session = await dashboard()
+    const response = await api(session, '/session/sign-out', { method: 'POST' })
+    expect(response.status).toBe(204)
+    expect(response.headers.getSetCookie()).toEqual([
+      expect.stringMatching(/^__Host-kioku_session=; Max-Age=0; Path=\/; HttpOnly; Secure; SameSite=Lax$/),
+    ])
+    expect(session.browser.cookies.has('__Host-kioku_session')).toBe(false)
+    await apiError(await api(session, '/session'), 401, 'unauthorized')
   })
 
   it('answers 403 on every state-changing route without the CSRF header, with a foreign token or from a foreign Origin', async () => {

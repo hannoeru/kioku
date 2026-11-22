@@ -1,7 +1,7 @@
 import type { Context } from 'hono'
 import type { SignInConfig } from './config'
 import type { GithubIdentity } from './github'
-import { generateSignedCookie, getCookie, getSignedCookie } from 'hono/cookie'
+import { deleteCookie, generateSignedCookie, getCookie, getSignedCookie } from 'hono/cookie'
 import { z } from 'zod'
 import { hmac, randomToken } from './crypto'
 
@@ -29,6 +29,10 @@ export function sessionCookie(config: SignInConfig, identity: GithubIdentity): P
     sameSite: 'Lax',
     maxAge: sessionSeconds,
   })
+}
+
+export function clearSession(c: Context): void {
+  deleteCookie(c, cookieName, { prefix: 'host', httpOnly: true, sameSite: 'Lax' })
 }
 
 export async function sessionCsrfToken(c: Context, config: SignInConfig): Promise<string | undefined> {

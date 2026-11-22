@@ -26,6 +26,8 @@ export interface SessionResponse {
   csrfToken: string
 }
 
+// POST /session/sign-out -> 204 and an expired __Host-kioku_session cookie.
+
 // GET /vaults, POST /vaults (201, 409 when the name exists), POST /vaults/:vault/default.
 // The list puts the default vault first. M4 has no vault deletion.
 export type { VaultInfo }

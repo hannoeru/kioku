@@ -144,7 +144,7 @@ GitHub sign-in can stop. For example, someone deletes the GitHub App, GitHub is 
 - `BREAK_GLASS_TOKEN` is an optional Worker secret of at least 32 characters. When it is not set, `/recover` answers 404 and the feature is off. A value shorter than 32 characters makes `/recover` fail with 500.
 - `GET /recover` shows a form with one password field. `POST /recover` compares the token in constant time. The request must have the same `Origin` as the server.
 - A correct token sets the normal `__Host-kioku_session` cookie for the first ID in `ALLOWED_GITHUB_IDS`, with the login `break-glass`, and redirects to `/`. The session lasts 12 hours, the same as after GitHub sign-in.
-- The burst limit (10 requests for each address and minute) and the daily sign-in cap (100 attempts for each UTC day, shared with `/login` and `/authorize`) apply to `POST /recover`.
+- The burst limit (10 requests for each address and minute) applies to `POST /recover`. The daily sign-in cap does not, so strangers who use up the cap with `/login` cannot block recovery.
 - Each attempt writes a log line `break-glass sign-in` with `result` (`success`, `wrong_token` or `foreign_origin`) and the client address. The token is never logged. A success also writes an audit row with the op `break_glass_sign_in` in the `personal` vault.
 
 The production config does not declare `BREAK_GLASS_TOKEN` (`worker/cloudflare.config.ts`). A declared secret must exist before `cf deploy`, so a declaration would make the secret required. A secret that you set with `cf workers secrets update` stays on the Worker after later deploys. Local `cf dev` declares it, so that `.dev.vars` can load it. When it is not in `.dev.vars`, `cf dev` prints a warning about a missing secret, and `/recover` stays off.
@@ -185,6 +185,6 @@ The Worker cannot change its own secrets. To change who can sign in, update `ALL
 pnpm exec cf workers secrets update ALLOWED_GITHUB_IDS --worker kioku --type secret_text --text '<numeric GitHub user IDs, separated by commas>'
 ```
 
-Get a numeric ID with `gh api users/<login> --jq .id`. The break-glass sign-in uses the first ID in the list. A session for an ID that is no longer in the list stops working at once.
+Get a numeric ID with `gh api users/<login> --jq .id`. The break-glass sign-in uses the first ID in the list. A session, an OAuth access token and a personal access token for an ID that is no longer in the list stop working at once. The next refresh of an OAuth grant for that ID fails with `invalid_grant`, and Kioku deletes the grant.
 
 To repair GitHub sign-in itself, make a new GitHub App or a new client secret as in the README "Deploy" section. Then update `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` with the same command.

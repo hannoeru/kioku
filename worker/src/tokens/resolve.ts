@@ -1,6 +1,5 @@
 import type { OAuthResourceAuth, OAuthResourceContext, ResolveExternalTokenInput, ResolveExternalTokenResult } from '@cloudflare/workers-oauth-provider'
 import type { AuthProps } from '../auth/props'
-import { parseSignInConfig } from '../auth/config'
 import { grantUserIdFor, normalizeClientName } from '../auth/props'
 import { findToken } from './store'
 
@@ -11,7 +10,7 @@ interface ApiHandler {
 export function resolvePersonalAccessToken(resource: string) {
   return async ({ token, env }: ResolveExternalTokenInput<Env>): Promise<ResolveExternalTokenResult | null> => {
     const record = await findToken(env.OAUTH_KV, token)
-    if (!record || !parseSignInConfig(env).allowedGithubIds.has(record.githubId))
+    if (!record)
       return null
     const clientName = normalizeClientName(record.name)
     const props: AuthProps = {

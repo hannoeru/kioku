@@ -17,7 +17,7 @@ const testEnv = {
   GITHUB_CLIENT_ID: 'Iv1.test-client',
   GITHUB_CLIENT_SECRET: 'github-client-secret',
   COOKIE_SECRET: 'a-cookie-secret-that-is-long-enough-for-hmac',
-  ALLOWED_GITHUB_IDS: `${owner.id}, 42`,
+  ALLOWED_GITHUB_IDS: '',
 }
 
 let githubUser: { id: number, login: string } = owner
@@ -262,6 +262,7 @@ beforeEach(async () => {
   githubUser = owner
   githubChallenges = new Map()
   seen.length = 0
+  testEnv.ALLOWED_GITHUB_IDS = `${owner.id}, 42`
   mockOutboundFetch()
 })
 
@@ -371,6 +372,34 @@ describe('dynamic client registration flow', () => {
     })
     expect(revoked.status).toBe(200)
     expect((await mcpCall(second.access_token, 'tools/list')).status).toBe(401)
+  })
+
+  it('answers 401 invalid_token on /mcp, with the challenge of an unknown token, once the GitHub ID leaves the allowlist', async () => {
+    const { tokens } = await fullSignIn(new Browser(call), await registerClient())
+    expect((await mcpCall(tokens.access_token, 'tools/list')).status).toBe(200)
+    const unknown = await mcpCall(`${tokens.access_token.split(':').slice(0, 2).join(':')}:forged`, 'tools/list')
+    testEnv.ALLOWED_GITHUB_IDS = '42'
+    const response = await mcpCall(tokens.access_token, 'tools/list')
+    expect(response.status).toBe(401)
+    expect(await response.json()).toMatchObject({ error: 'invalid_token' })
+    expect(response.headers.get('WWW-Authenticate')).toBe(unknown.headers.get('WWW-Authenticate'))
+  })
+
+  it('refuses a refresh with invalid_grant and revokes the grant once the GitHub ID leaves the allowlist', async () => {
+    const clientId = await registerClient()
+    const { tokens } = await fullSignIn(new Browser(call), clientId)
+    const refresh = async () => call(`${origin}/oauth/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: clientId }),
+    })
+    testEnv.ALLOWED_GITHUB_IDS = '42'
+    const refused = await refresh()
+    expect(refused.status).toBe(400)
+    expect(await refused.json()).toMatchObject({ error: 'invalid_grant' })
+    testEnv.ALLOWED_GITHUB_IDS = String(owner.id)
+    expect((await refresh()).status).toBe(400)
+    expect((await mcpCall(tokens.access_token, 'tools/list')).status).toBe(401)
   })
 
   it('answers a token without memory:read with insufficient_scope', async () => {

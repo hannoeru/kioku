@@ -4,7 +4,6 @@ import type { AuthBindings } from './routes'
 import { Hono } from 'hono'
 import { html } from 'hono/html'
 import { z } from 'zod'
-import { signInCap } from '../limits/daily'
 import { registeredVaults } from '../vault/registry'
 import { vaultStub } from '../vault/stub'
 import { parseSignInConfig } from './config'
@@ -43,7 +42,7 @@ export function recoverRoutes(publicOrigin: string) {
 
   app.get(recoverPath, c => c.html(recoverPage()))
 
-  app.post(recoverPath, signInCap, async (c) => {
+  app.post(recoverPath, async (c) => {
     const ip = c.req.header('cf-connecting-ip') ?? null
     if (c.req.header('Origin') !== publicOrigin) {
       logAttempt('foreign_origin', ip)

@@ -31,7 +31,7 @@ export function isLoginState(state: string): boolean {
 export function parseReturnTo(value: string | undefined, publicOrigin: string): string | undefined {
   if (value === undefined)
     return '/'
-  if (!value.startsWith('/') || value.startsWith('//') || value.includes('\\'))
+  if (!value.startsWith('/'))
     return undefined
   let url: URL
   try {
@@ -40,9 +40,9 @@ export function parseReturnTo(value: string | undefined, publicOrigin: string): 
   catch {
     return undefined
   }
-  return url.origin === publicOrigin
-    ? url.pathname + url.search
-    : undefined
+  if (url.origin !== publicOrigin || url.pathname.startsWith('//') || url.pathname.includes('\\'))
+    return undefined
+  return url.pathname + url.search
 }
 
 export async function beginLogin(c: Context<{ Bindings: AuthBindings }>, config: SignInConfig, redirectUri: string, returnTo: string): Promise<string> {
