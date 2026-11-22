@@ -22,6 +22,7 @@ import type {
   SearchNotesParams,
   SearchNotesResponse,
   SessionResponse,
+  SyncStatusResponse,
   TokensResponse,
   VaultsResponse,
   VersionsResponse,
@@ -152,6 +153,12 @@ export function createApi(options: ApiOptions) {
       call<AuditResponse>('GET', `${vaultPath(vault)}/audit`, { query }),
     drift: (vault: string) =>
       call<DriftReport>('GET', `${vaultPath(vault)}/drift`),
+    syncStatus: (vault: string) =>
+      call<SyncStatusResponse>('GET', `${vaultPath(vault)}/sync`),
+    runSync: (vault: string) =>
+      call<SyncStatusResponse>('POST', `${vaultPath(vault)}/sync/run`),
+    clearSyncIssues: (vault: string) =>
+      call<unknown>('DELETE', `${vaultPath(vault)}/sync/issues`),
     exportUrl: (vault: string) => `${API_BASE}${vaultPath(vault)}/export`,
     tokens: () => call<TokensResponse>('GET', '/tokens'),
     createToken: (body: CreateTokenBody) => call<CreateTokenResponse>('POST', '/tokens', { body }),
