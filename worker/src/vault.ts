@@ -124,6 +124,10 @@ function sameNote(a: MirrorNote, b: MirrorNote): boolean {
   return canonical(a) === canonical(b)
 }
 
+function revivable(note: Note): boolean {
+  return note.status === 'archived' && note.superseded_by === null
+}
+
 function toMirror(note: Note): MirrorNote {
   const { content_hash: _hash, ...mirror } = note
   return mirror
@@ -347,16 +351,21 @@ export class VaultDurableObject extends DurableObject<Env> {
     checkBodySize(file.body)
     const { title, type, tags, topic_key, pinned } = file.fields
     const hash = await contentHash(title, file.body)
-    const target = file.id === null
-      ? undefined
-      : this.store.byId(file.id)
     const holder = this.store.byPath(file.path)
+    const target = file.id === null
+      ? (holder && revivable(holder)
+          ? holder
+          : undefined)
+      : this.store.byId(file.id)
     if (holder && holder.id !== target?.id) {
       return target
         ? { status: 'invalid', message: `path ${file.path} is in use by note ${holder.id}` }
         : { status: 'conflict', id: holder.id, current_version: holder.version }
     }
-    if (target && target.version !== file.base_version)
+    const revival = target && revivable(target)
+      ? this.revival(target)
+      : undefined
+    if (target && target.version !== (revival ? revival.base_version : file.base_version))
       return { status: 'conflict', id: target.id, current_version: target.version }
 
     const rejected = this.rejectSecrets(who, 'sync', target?.id ?? null, title, file.body, file.extra_frontmatter)
@@ -395,7 +404,9 @@ export class VaultDurableObject extends DurableObject<Env> {
       path: file.path,
       extra_frontmatter: file.extra_frontmatter,
     }
-    const change: NoteChange = {}
+    const change: NoteChange = revival
+      ? { status: 'active' }
+      : {}
     for (const [key, value] of Object.entries(wanted)) {
       if (JSON.stringify(value) !== JSON.stringify(target[key as keyof typeof wanted]))
         Object.assign(change, { [key]: value })
@@ -404,9 +415,25 @@ export class VaultDurableObject extends DurableObject<Env> {
       return { status: 'unchanged', id: target.id, version: target.version }
     if (hash !== target.content_hash)
       change.contentHash = hash
-    const committed = this.ctx.storage.transactionSync(() => this.store.update(target, change, who, 'sync', `changed ${changeSummary(change)}`))
+    const summary = revival
+      ? `${revival.reason}; changed ${changeSummary(change)}`
+      : `changed ${changeSummary(change)}`
+    const committed = this.ctx.storage.transactionSync(() => this.store.update(target, change, who, 'sync', summary))
     await this.send([committed.job], who)
     return { status: 'updated', id: target.id, version: committed.note.version }
+  }
+
+  // A file that comes back in Git un-archives its note. After a Git sync archive (the file was removed), the version that
+  // archive made is the base, so a plain revert applies and a later Kioku change still makes a conflict copy. After an
+  // archive in Kioku, the file is the user's explicit intent: no version check.
+  private revival(note: Note): { base_version: number, reason: string } {
+    const archive = this.store.latestArchive(note.id)
+    if (archive?.actorClient === SYNC_ACTOR_CLIENT)
+      return { base_version: archive.version, reason: `un-archived: the file came back in Git after Git sync archived the note in v${archive.version}` }
+    const by = archive
+      ? `${archive.actorName ?? archive.actorClient} archived the note in Kioku in v${archive.version}`
+      : 'the note was archived in Kioku'
+    return { base_version: note.version, reason: `un-archived: the file came back in Git after ${by}; applied as the user's intent, with no version check` }
   }
 
   versions(id: string): VersionSummary[] | null {
