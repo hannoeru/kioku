@@ -1,54 +1,15 @@
 import type { DriftReport } from '../api/v1/contract'
-import { mirrorKey, mirrorPrefix } from '../indexer/mirror'
-import { deleteVectors } from '../indexer/vectors'
+import type { MirrorObject } from '../indexer/mirror'
+import { listMirrors, mirrorKey } from '../indexer/mirror'
+import { deleteVectors, getVectors } from '../indexer/vectors'
 import { vectorId } from '../semantic/vectors'
 import { vaultStub } from '../vault/stub'
 
 const LIST_PAGE = 1000
-const VECTOR_ID_BATCH = 20
-
-interface MirrorObject {
-  id: string | undefined
-  version: number
-  etag: string
-}
 
 interface ExpectedVector {
   noteId: string
   version: number
-}
-
-async function listMirrors(bucket: R2Bucket, vault: string): Promise<Map<string, MirrorObject>> {
-  const found = new Map<string, MirrorObject>()
-  let cursor: string | undefined
-  do {
-    const page = await bucket.list({
-      prefix: mirrorPrefix(vault),
-      cursor,
-      limit: LIST_PAGE,
-      include: ['customMetadata'],
-    })
-    for (const object of page.objects) {
-      found.set(object.key, {
-        id: object.customMetadata?.id,
-        version: Number(object.customMetadata?.version),
-        etag: object.etag,
-      })
-    }
-    cursor = page.truncated
-      ? page.cursor
-      : undefined
-  } while (cursor)
-  return found
-}
-
-async function getVectors(vectorize: VectorizeIndex, ids: string[]): Promise<Map<string, VectorizeVector>> {
-  const found = new Map<string, VectorizeVector>()
-  for (let at = 0; at < ids.length; at += VECTOR_ID_BATCH) {
-    for (const vector of await vectorize.getByIds(ids.slice(at, at + VECTOR_ID_BATCH)))
-      found.set(vector.id, vector)
-  }
-  return found
 }
 
 // A new note can take an orphan's path after the listing; its mirror then has another etag and stays.

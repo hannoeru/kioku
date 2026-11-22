@@ -41,8 +41,14 @@ export async function deleteOwnMirrorAt(bucket: R2Bucket, vault: string, path: s
     await bucket.delete(key)
 }
 
-export async function deleteNoteMirrors(bucket: R2Bucket, vault: string, noteId: string): Promise<void> {
-  const keys: string[] = []
+export interface MirrorObject {
+  id: string | undefined
+  version: number
+  etag: string
+}
+
+export async function listMirrors(bucket: R2Bucket, vault: string): Promise<Map<string, MirrorObject>> {
+  const found = new Map<string, MirrorObject>()
   let cursor: string | undefined
   do {
     const page = await bucket.list({
@@ -52,11 +58,23 @@ export async function deleteNoteMirrors(bucket: R2Bucket, vault: string, noteId:
       include: ['customMetadata'],
     })
     for (const object of page.objects) {
-      if (object.customMetadata?.id === noteId)
-        keys.push(object.key)
+      found.set(object.key, {
+        id: object.customMetadata?.id,
+        version: Number(object.customMetadata?.version),
+        etag: object.etag,
+      })
     }
-    cursor = page.truncated ? page.cursor : undefined
+    cursor = page.truncated
+      ? page.cursor
+      : undefined
   } while (cursor)
+  return found
+}
+
+export async function deleteNoteMirrors(bucket: R2Bucket, vault: string, noteId: string): Promise<void> {
+  const keys = [
+    ...await listMirrors(bucket, vault),
+  ].filter(([, mirror]) => mirror.id === noteId).map(([key]) => key)
   if (keys.length > 0)
     await bucket.delete(keys)
 }

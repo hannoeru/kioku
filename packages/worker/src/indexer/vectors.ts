@@ -95,14 +95,21 @@ export async function deleteVectors(vectorize: VectorizeIndex, ids: Iterable<str
     await vectorize.deleteByIds(batch)
 }
 
+export async function getVectors(vectorize: VectorizeIndex, ids: string[]): Promise<Map<string, VectorizeVector>> {
+  const found = new Map<string, VectorizeVector>()
+  for (const batch of batches(ids, VECTOR_ID_BATCH)) {
+    for (const vector of await vectorize.getByIds(batch))
+      found.set(vector.id, vector)
+  }
+  return found
+}
+
 async function reusableValues(vectorize: VectorizeIndex, vault: string, noteId: string, ids: string[]): Promise<Map<string, VectorizeVector['values']>> {
   const values = new Map<string, VectorizeVector['values']>()
-  for (const batch of batches(ids, VECTOR_ID_BATCH)) {
-    for (const vector of await vectorize.getByIds(batch)) {
-      const hash = vector.metadata?.chunk_hash
-      if (vector.namespace === vault && vector.metadata?.note_id === noteId && typeof hash === 'string')
-        values.set(hash, vector.values)
-    }
+  for (const vector of (await getVectors(vectorize, ids)).values()) {
+    const hash = vector.metadata?.chunk_hash
+    if (vector.namespace === vault && vector.metadata?.note_id === noteId && typeof hash === 'string')
+      values.set(hash, vector.values)
   }
   return values
 }

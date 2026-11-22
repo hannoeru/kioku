@@ -4,8 +4,8 @@ import { reconcileVault } from './reconcile'
 import { writeSnapshot } from './snapshot'
 
 const steps = {
-  snapshot: (env: Env, vault: string, scheduledTime: Date) => writeSnapshot(env, vault, scheduledTime),
-  reconcile: (env: Env, vault: string) => reconcileVault(env, vault),
+  snapshot: writeSnapshot,
+  reconcile: reconcileVault,
   // Catch-up for a lost webhook or a failed run: inbound when the branch head is not the synced commit, then outbound.
   sync: async (env: Env, vault: string) => {
     if (syncRemote(env, vault))

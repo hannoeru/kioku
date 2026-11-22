@@ -39,18 +39,15 @@ export type CommitFile
   = | { path: string, content: string }
     | { path: string, sha: string | null }
 
-function base64url(bytes: Uint8Array): string {
+function base64(bytes: Uint8Array): string {
   let binary = ''
   for (const byte of bytes)
     binary += String.fromCharCode(byte)
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  return btoa(binary)
 }
 
-function base64(text: string): string {
-  let binary = ''
-  for (const byte of encoder.encode(text))
-    binary += String.fromCharCode(byte)
-  return btoa(binary)
+function base64url(bytes: Uint8Array): string {
+  return base64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
 function hex(bytes: ArrayBuffer): string {
@@ -258,7 +255,7 @@ export async function createCommit(token: string, remote: SyncRemote, input: { p
       method: 'PUT',
       body: {
         message: input.message,
-        content: base64(first.content),
+        content: base64(encoder.encode(first.content)),
         branch: remote.branch,
       },
     })

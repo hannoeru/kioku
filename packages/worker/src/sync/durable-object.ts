@@ -278,8 +278,8 @@ export class GitSync extends DurableObject<Env> {
       synced_commit: kv.get<string>(SYNCED_KEY) ?? null,
       last_run_at: kv.get<string>(LAST_RUN_KEY) ?? null,
       last_error: kv.get<string>(LAST_ERROR_KEY) ?? null,
-      pending_outbound: sql.exec<{ count: number }>('SELECT count(*) AS count FROM pending').one().count,
-      issues: this.ctx.storage.sql.exec<IssueRow>('SELECT path, reason, message, commit_sha, at FROM issues ORDER BY at DESC, path').toArray().map(row => ({
+      pending_outbound: this.pendingCount(),
+      issues: sql.exec<IssueRow>('SELECT path, reason, message, commit_sha, at FROM issues ORDER BY at DESC, path').toArray().map(row => ({
         path: row.path,
         reason: row.reason,
         message: row.message,
@@ -287,6 +287,10 @@ export class GitSync extends DurableObject<Env> {
         at: row.at,
       })),
     }
+  }
+
+  private pendingCount(): number {
+    return this.ctx.storage.sql.exec<{ count: number }>('SELECT count(*) AS count FROM pending').one().count
   }
 
   files(): SyncFile[] {
@@ -677,7 +681,7 @@ export class GitSync extends DurableObject<Env> {
         }
       }
       this.landed(outbound)
-      return sql.exec<{ count: number }>('SELECT count(*) AS count FROM pending').one().count > 0
+      return this.pendingCount() > 0
         ? 'more'
         : 'done'
     }
