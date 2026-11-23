@@ -44,7 +44,7 @@ const PULL_COST = 6
 // Each read file costs a blob fetch and a vault call. A removed file costs a vault call.
 const FILE_COST = 2
 const REMOVE_COST = 1
-const PUSH_COST = 8
+const PUSH_COST = 9
 const CATCH_UP_COST = 1
 // A failed alarm schedules the next one itself, because Cloudflare stops retrying a throwing alarm after 6 retries.
 const RETRY_FIRST_MS = 10_000
@@ -636,11 +636,22 @@ export class GitSync extends DurableObject<Env> {
         ...plan.writes.map(write => write.path),
         ...plan.deletes,
       ])
+      const extraFiles = extras.filter(extra => !paths.has(extra.path))
+      const deletes = [
+        ...plan.deletes,
+        ...extraFiles.filter(extra => extra.blob_sha === null).map(extra => extra.path),
+      ]
+      const token = plan.writes.length > 0 || kept.length > 0 || extraFiles.length > 0 || plan.deletes.length > 0
+        ? await this.token(config, remote)
+        : undefined
+      const missing = token && deletes.length > 0
+        ? await this.missingPaths(token, remote, parent, deletes)
+        : new Set<string>()
       const files: CommitFile[] = [
-        ...extras.filter(extra => !paths.has(extra.path)).map(extra => ({ path: extra.path, sha: extra.blob_sha })),
+        ...extraFiles.filter(extra => !missing.has(extra.path)).map(extra => ({ path: extra.path, sha: extra.blob_sha })),
         ...kept.map(file => ({ path: file.copy, sha: file.blob_sha })),
         ...plan.writes.map(({ path, content }) => ({ path, content })),
-        ...plan.deletes.map(path => ({ path, sha: null })),
+        ...plan.deletes.filter(path => !missing.has(path)).map(path => ({ path, sha: null })),
       ]
       const outbound: Outbound = {
         commit: parent,
@@ -655,11 +666,10 @@ export class GitSync extends DurableObject<Env> {
         extras: extras.map(extra => extra.path),
         kept,
       }
-      if (files.length > 0) {
-        const token = await this.token(config, remote)
+      if (token && files.length > 0) {
         outbound.commit = await createCommit(token, remote, {
           parent,
-          message: this.commitMessage(plan.writes.length, plan.deletes.length, [
+          message: this.commitMessage(plan.writes.length, plan.deletes.length - plan.deletes.filter(path => missing.has(path)).length, [
             ...extras.flatMap(extra => extra.blob_sha === null
               ? []
               : [extra.path]),
@@ -681,6 +691,20 @@ export class GitSync extends DurableObject<Env> {
         : 'done'
     }
     throw new Error(`branch ${remote.branch} of ${remote.owner}/${remote.repo} moved during each of ${PUSH_ATTEMPTS} outbound commits; the next run tries again`)
+  }
+
+  // GitHub refuses a tree that deletes a path its base does not have (422 GitRPC::BadObjectState), so a sync state that lists
+  // a file Git no longer has would fail every commit. The file is already gone, so the delete is dropped and its row is cleared.
+  private async missingPaths(token: string, remote: SyncRemote, parent: string, deletes: readonly string[]): Promise<Set<string>> {
+    const present = new Set((await readTree(token, remote, parent)).map(entry => entry.path))
+    const missing = new Set(deletes.filter(path => !present.has(path)))
+    if (missing.size > 0) {
+      console.warn('git sync skipped deletes of files that Git does not have', {
+        vault: this.vault,
+        paths: [...missing],
+      })
+    }
+    return missing
   }
 
   // The skipped files (see KeptFile) at the paths that the outbound commit writes.

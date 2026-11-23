@@ -264,14 +264,14 @@ describe('inbound sync', () => {
     expect((await synced.sync.status()).issues.map(issue => issue.path)).toEqual(['inbox/leak.md'])
   })
 
-  it('reads 18 blobs in one alarm, which keeps the subrequests of an outbound commit inside the 50 of one invocation, and finishes a large push in the next alarm', async () => {
+  it('reads 17 blobs in one alarm, which keeps the subrequests of an outbound commit inside the 50 of one invocation, and finishes a large push in the next alarm', async () => {
     const synced = await syncedVault()
     await seeded(synced)
     const files = Object.fromEntries(Array.from({ length: 25 }, (_, index) => [`bulk/note ${String(index).padStart(2, '0')}.md`, `Body ${index}.`]))
     const after = await push(synced, files)
     await synced.sync.notify(after)
     expect(await runDurableObjectAlarm(synced.sync)).toBe(true)
-    expect(await synced.sync.files()).toHaveLength(18)
+    expect(await synced.sync.files()).toHaveLength(17)
     expect((await synced.sync.status()).synced_commit).not.toBe(after)
     await runDurableObjectAlarm(synced.sync)
     expect(await synced.sync.files()).toHaveLength(25)

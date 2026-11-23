@@ -100,6 +100,64 @@ describe('outbound catch-up', () => {
     expect((await synced.sync.files()).map(row => row.note_id)).toEqual([kept.id])
   })
 
+  it('skips the delete of a file that Git no longer has, clears its row and still commits the other changes', async () => {
+    const synced = await seededVault()
+    const kept = await syncedNote(synced, 'Kept', 'inbox/kept')
+    const restore = await dropNotifies(synced)
+    const ghost = await created(synced.notes, note('Ghost', 'Ghost body.', { path: 'inbox/ghost' }))
+    await synced.notes.forget(actor, {
+      ids: [ghost.id],
+      mode: 'archive',
+      reason: 'test',
+    })
+    await synced.notes.edit(actor, {
+      id: kept.id,
+      if_version: 1,
+      ops: [
+        { op: 'append', text: 'More.' },
+      ],
+    })
+    await restore()
+    await runInDurableObject(synced.sync, (_instance, state) => {
+      state.storage.sql.exec('INSERT INTO files (path, note_id, version, blob_sha) VALUES (?, ?, 1, ?)', 'inbox/ghost.md', ghost.id, '0'.repeat(40))
+    })
+    const warn = vi.spyOn(console, 'warn')
+
+    await synced.sync.run()
+    await runAlarms(synced)
+
+    expect(warn).toHaveBeenCalledWith('git sync skipped deletes of files that Git does not have', {
+      vault: synced.vault,
+      paths: ['inbox/ghost.md'],
+    })
+    expect(parseNoteFile((await repoFiles(synced))['inbox/kept.md']!)).toMatchObject({ id: kept.id, version: 2 })
+    expect((await synced.sync.files()).map(row => row.note_id)).toEqual([kept.id])
+    expect(await synced.sync.status()).toMatchObject({ pending_outbound: 0, last_error: null, synced_commit: await fakeGitHub().head(repoOwner, synced.repo) })
+  })
+
+  it('clears the row of a file that Git no longer has without a commit when nothing else changed', async () => {
+    const synced = await seededVault()
+    const restore = await dropNotifies(synced)
+    const ghost = await created(synced.notes, note('Ghost', 'Ghost body.', { path: 'inbox/ghost' }))
+    await synced.notes.forget(actor, {
+      ids: [ghost.id],
+      mode: 'archive',
+      reason: 'test',
+    })
+    await restore()
+    await runInDurableObject(synced.sync, (_instance, state) => {
+      state.storage.sql.exec('INSERT INTO files (path, note_id, version, blob_sha) VALUES (?, ?, 1, ?)', 'inbox/ghost.md', ghost.id, '0'.repeat(40))
+    })
+    const updates = await refUpdates()
+
+    await synced.sync.run()
+    await runAlarms(synced)
+
+    expect(await refUpdates()).toBe(updates)
+    expect(await synced.sync.files()).toEqual([])
+    expect(await synced.sync.status()).toMatchObject({ pending_outbound: 0, last_error: null })
+  })
+
   it('enqueues nothing and makes no commit for a vault that Git already has', async () => {
     const synced = await seededVault()
     await syncedNote(synced, 'One', 'inbox/one')
