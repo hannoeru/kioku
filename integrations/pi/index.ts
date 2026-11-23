@@ -5,6 +5,7 @@ import process from 'node:process'
 import { getAgentDir } from '@earendil-works/pi-coding-agent'
 
 const SERVER = 'kioku'
+const CONTEXT_MESSAGE = 'kioku-context'
 const configPath = () => join(getAgentDir(), 'kioku.json')
 
 function parseOrigin(value: string): string {
@@ -65,8 +66,8 @@ export default async function kioku(pi: ExtensionAPI) {
   if (origin)
     pi.registerMcpServer(SERVER, serverConfig(origin))
 
-  pi.on('session_start', () => {
-    contextLoaded = false
+  pi.on('session_start', (_event, ctx) => {
+    contextLoaded = ctx.sessionManager.getBranch().some(entry => entry.type === 'custom_message' && entry.customType === CONTEXT_MESSAGE)
   })
 
   pi.on('before_agent_start', async (event, ctx) => {
@@ -76,7 +77,7 @@ export default async function kioku(pi: ExtensionAPI) {
     const context = await loadContext(origin, ctx.cwd, ctx.signal)
     if (context) {
       return {
-        message: { customType: 'kioku-context', content: `Kioku memory loaded at session start:\n\n${context}`, display: false },
+        message: { customType: CONTEXT_MESSAGE, content: `Kioku memory loaded at session start:\n\n${context}`, display: false },
       }
     }
   })
@@ -94,6 +95,8 @@ export default async function kioku(pi: ExtensionAPI) {
       await mkdir(dirname(configPath()), { recursive: true })
       await writeFile(configPath(), `${JSON.stringify({ origin }, null, 2)}\n`)
       pi.registerMcpServer(SERVER, serverConfig(origin))
+      if (process.env.KIOKU_ORIGIN)
+        ctx.ui.notify(`KIOKU_ORIGIN is set to ${process.env.KIOKU_ORIGIN}. It replaces the saved origin when Pi starts again.`, 'warning')
       ctx.ui.notify(process.env.KIOKU_TOKEN
         ? `Kioku set to ${origin}. It uses the token in KIOKU_TOKEN.`
         : `Kioku set to ${origin}. Run /mcp login kioku to sign in with GitHub.`, 'info')

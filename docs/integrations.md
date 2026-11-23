@@ -23,7 +23,7 @@ In Claude Code:
 Claude Code asks for two values:
 
 - **Kioku origin:** your address with no path and no trailing slash, for example `https://kioku.example.workers.dev`.
-- **Context token (optional):** a personal access token with only `memory:read` ([tokens.md](tokens.md)). Claude Code keeps it in the system keychain. With a token, each session starts with your pinned and recent notes and the notes about the project folder, as in [Load memory at the start of a Claude Code session](tokens.md#load-memory-at-the-start-of-a-claude-code-session). Without it, the agent calls `memory_context` itself.
+- **Context token (optional):** a personal access token with only `memory:read` ([tokens.md](tokens.md)). Claude Code keeps it in the secure credential store of your system. With a token, each session starts with your pinned and recent notes and the notes about the project folder, as in [Load memory at the start of a Claude Code session](tokens.md#load-memory-at-the-start-of-a-claude-code-session). Without it, Kioku's server instructions tell the agent to call `memory_context` itself.
 
 Then run `/mcp`, choose `plugin:kioku:kioku` and sign in with GitHub. The plugin asks for `memory:read memory:write`. To change a value later, run `/plugin configure kioku@kioku`.
 
@@ -32,7 +32,7 @@ From a terminal, `claude plugin marketplace add hannoeru/kioku` and `claude plug
 The plugin has:
 
 - `.mcp.json`: the `kioku` server at `${user_config.origin}/mcp`.
-- `hooks/hooks.json` and `scripts/context.sh`: the `SessionStart` hook. It prints nothing and exits 0 when the token is not set, when Kioku is down or after 5 seconds, so it never stops a session.
+- `hooks/hooks.json` and `scripts/context.sh`: the `SessionStart` hook. It prints nothing and exits 0 when the token is not set, when Kioku is down or after 5 seconds, so it never stops a session. An origin with a trailing slash makes the MCP URL `//mcp`, which Kioku refuses, so the hook then tells Claude to ask you to fix the origin.
 - `skills/kioku-memory/`: the skill.
 
 ## Pi
