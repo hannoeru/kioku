@@ -7,7 +7,7 @@ Any MCP client can use Kioku with the URL `<origin>/mcp`. The plugins in `integr
 | Claude Code | `integrations/claude/`, listed in `.claude-plugin/marketplace.json` | OAuth with GitHub | With an optional read-only token |
 | Pi | `integrations/pi/` | OAuth with GitHub, or a token in `KIOKU_TOKEN` | When `KIOKU_TOKEN` is set |
 | ChatGPT desktop app and Codex | Written by `pnpm kioku plugin chatgpt` | OAuth with GitHub | No |
-| ChatGPT on the web, claude.ai | No plugin: add a connector with the URL | OAuth with GitHub | No |
+| ChatGPT on the web, Claude apps | No plugin: add a custom connector ([chatgpt-and-claude.md](chatgpt-and-claude.md)) | OAuth with GitHub | No |
 
 The skill is `integrations/claude/skills/kioku-memory/SKILL.md`. All three plugins use this one file.
 
@@ -74,4 +74,4 @@ codex plugin marketplace add ./kioku-chatgpt-plugin
 
 Restart the ChatGPT desktop app, open Plugins, choose the Kioku source and install the plugin. ChatGPT asks you to sign in with GitHub.
 
-A local marketplace loads only in the ChatGPT desktop app and Codex. On ChatGPT on the web, add Kioku as a custom MCP server (Plugins, the plus button, Add custom MCP server) with the URL `<origin>/mcp` and OAuth.
+A local marketplace loads only in the ChatGPT desktop app and Codex. On ChatGPT on the web, add Kioku as a custom MCP server: [chatgpt-and-claude.md](chatgpt-and-claude.md#connect-chatgpt).

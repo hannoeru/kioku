@@ -47,8 +47,7 @@ Use the address of your Kioku with `/mcp` at the end, for example `https://kioku
 - **Claude Code:** run `/plugin marketplace add hannoeru/kioku` and `/plugin install kioku@kioku`, enter your address, then sign in from `/mcp`.
 - **Pi:** run `pi install ./integrations/pi` in your Kioku checkout, then `/kioku https://<your-host>` and `/mcp login kioku` in Pi.
 - **ChatGPT desktop app and Codex:** run `pnpm kioku plugin chatgpt --origin https://<your-host>`, then `codex plugin marketplace add ./kioku-chatgpt-plugin`, and install Kioku from Plugins.
-- **ChatGPT on the web:** Plugins, the plus button, Add custom MCP server, with the URL and OAuth.
-- **claude.ai and the Claude apps:** Settings, Connectors, Add custom connector.
+- **ChatGPT and Claude:** add Kioku as a custom connector, sign in with GitHub, and paste a short text into the app's custom instructions. [docs/chatgpt-and-claude.md](docs/chatgpt-and-claude.md) gives each step and which plans can save.
 - **Scripts and other headless agents:** create a personal access token in the dashboard under Settings, Tokens, then follow [docs/tokens.md](docs/tokens.md).
 
 To check the connection, ask the agent to call `whoami`.
@@ -76,6 +75,7 @@ The dashboard shows note text safely: it never runs HTML or scripts from a note 
 
 - [docs/tools.md](docs/tools.md): the tools, their arguments and output, and the access scopes.
 - [docs/tokens.md](docs/tokens.md): personal access tokens, the context endpoint and the Claude Code hook.
+- [docs/chatgpt-and-claude.md](docs/chatgpt-and-claude.md): connect ChatGPT and Claude, with custom instructions to paste.
 - [docs/integrations.md](docs/integrations.md): the plugins for Claude Code, Pi, ChatGPT and Codex.
 - [docs/cli.md](docs/cli.md): `kioku init`, `import`, `export`, `sync init` and `plugin chatgpt`.
 - [docs/sync.md](docs/sync.md): Git sync with Obsidian.
