@@ -349,7 +349,7 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
         "version": {
           "description": "Read this version of each note instead of the current one.",
           "exclusiveMinimum": 0,
-          "maximum": 9007199254740991,
+          "maximum": 2147483647,
           "type": "integer",
         },
       },
@@ -1103,7 +1103,7 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
           "items": {
             "maxLength": 64,
             "minLength": 1,
-            "pattern": "^[^\\s"\\\\\\p{Cc}]+$",
+            "pattern": "^[^\\s"\\\\\\x00-\\x1F\\x7F-\\x9F]+$",
             "type": "string",
           },
           "maxItems": 32,
@@ -1297,7 +1297,7 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
         "if_version": {
           "description": "The version you read. The edit applies only if the note is still at this version.",
           "exclusiveMinimum": 0,
-          "maximum": 9007199254740991,
+          "maximum": 2147483647,
           "type": "integer",
         },
         "ops": {
@@ -1409,7 +1409,7 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
                     "items": {
                       "maxLength": 64,
                       "minLength": 1,
-                      "pattern": "^[^\\s"\\\\\\p{Cc}]+$",
+                      "pattern": "^[^\\s"\\\\\\x00-\\x1F\\x7F-\\x9F]+$",
                       "type": "string",
                     },
                     "maxItems": 32,

@@ -21,7 +21,7 @@ function asList<T extends z.ZodType>(item: T) {
 
 export const bodySchema = z.string()
 export const editOpsSchema = z.array(editOpSchema).min(1).max(50)
-export const ifVersionSchema = z.int().positive()
+export const versionSchema = z.int().positive().max(2_147_483_647)
 export const refsSchema = z.array(z.string().trim().min(1).max(400)).min(1).max(50)
 export const pathPrefixSchema = z.string().min(1).max(300)
 export const listCursorSchema = z.string().max(1000)
@@ -75,7 +75,7 @@ export const writeInputSchema = z.strictObject({
 
 export const editInputSchema = z.strictObject({
   id: noteIdSchema,
-  if_version: ifVersionSchema,
+  if_version: versionSchema,
   ops: editOpsSchema,
 })
 
@@ -128,13 +128,13 @@ export const forgetInputSchema = z.strictObject({
 
 export const restoreInputSchema = z.strictObject({
   id: noteIdSchema,
-  version: ifVersionSchema,
-  if_version: ifVersionSchema,
+  version: versionSchema,
+  if_version: versionSchema,
 })
 
 export const unarchiveInputSchema = z.strictObject({
   id: noteIdSchema,
-  if_version: ifVersionSchema,
+  if_version: versionSchema,
   reason: forgetReasonSchema.optional(),
 })
 

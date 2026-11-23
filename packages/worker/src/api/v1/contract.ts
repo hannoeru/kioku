@@ -6,7 +6,7 @@ import type { VaultInfo } from '../../vault/registry'
 import { z } from 'zod'
 import { memoryScopes } from '../../auth/scopes'
 import { expiryDays } from '../../tokens/store'
-import { editOpsSchema, forgetReasonSchema, ifVersionSchema, listCursorSchema, listLimitSchema, pathPrefixSchema, searchLimitSchema, searchQuerySchema, searchTagsSchema, sinceSchema } from '../../vault/inputs'
+import { editOpsSchema, forgetReasonSchema, listCursorSchema, listLimitSchema, pathPrefixSchema, searchLimitSchema, searchQuerySchema, searchTagsSchema, sinceSchema, versionSchema } from '../../vault/inputs'
 import { notePathSchema, noteStatusSchema, noteTypeSchema, tagsSchema, titleSchema, topicKeySchema } from '../../vault/model'
 import { VAULT_NAME } from '../../vault/stub'
 
@@ -119,7 +119,7 @@ export type CreateNoteResponse = WriteResult
 
 // PATCH /vaults/:vault/notes/:id
 export const editNoteBody = z.strictObject({
-  if_version: ifVersionSchema,
+  if_version: versionSchema,
   ops: editOpsSchema,
 })
 export type EditNoteResponse = EditResult
@@ -127,8 +127,8 @@ export type EditNoteResponse = EditResult
 // POST /vaults/:vault/notes/:id/restore
 // Makes a new version whose title, type, tags, path, topic_key and body equal the chosen old version.
 export const restoreNoteBody = z.strictObject({
-  version: ifVersionSchema,
-  if_version: ifVersionSchema,
+  version: versionSchema,
+  if_version: versionSchema,
 })
 export type RestoreNoteResponse = EditResult
 
@@ -143,7 +143,7 @@ export type ForgetNoteResponse = ForgetResult
 // Makes an archived note active again as a new version, at its own path. 409 for a note that is not archived or was superseded,
 // 404 for a hard-deleted note, and status conflict with the current note when if_version is not the current version.
 export const unarchiveNoteBody = z.strictObject({
-  if_version: ifVersionSchema,
+  if_version: versionSchema,
 })
 export type UnarchiveNoteResponse = UnarchiveResult
 

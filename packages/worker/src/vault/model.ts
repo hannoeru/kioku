@@ -29,7 +29,8 @@ export const noteTypeSchema = z.enum(noteTypes)
 export const noteStatusSchema = z.enum(noteStatuses)
 
 export const titleSchema = z.string().trim().min(1).max(300)
-const tagSchema = z.string().trim().min(1).max(64).regex(/^[^\s"\\\p{Cc}]+$/u, 'a tag has no whitespace, quotes or backslashes')
+// eslint-disable-next-line no-control-regex -- OpenAI function calling refuses \p{Cc} in a tool schema, so the control characters are spelled out.
+const tagSchema = z.string().trim().min(1).max(64).regex(/^[^\s"\\\x00-\x1F\x7F-\x9F]+$/, 'a tag has no whitespace, quotes or backslashes')
 export const tagsSchema = z.array(tagSchema).max(32)
 export const topicKeySchema = z.string().trim().min(1).max(200)
 // Spaces (U+0020 and the ideographic U+3000) are allowed inside a segment so that Obsidian file names keep their names. The refused characters are the ones Windows refuses in file names.

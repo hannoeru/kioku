@@ -14,7 +14,7 @@ import { hybridSearch, writeWithDedup } from '../../search/hybrid'
 import { syncRemote } from '../../sync/config'
 import { gitSyncStub } from '../../sync/stub'
 import { createToken, listTokens, revokeToken } from '../../tokens/store'
-import { ifVersionSchema, noteIdSchema } from '../../vault/inputs'
+import { noteIdSchema, versionSchema } from '../../vault/inputs'
 import { registeredVaults, vaultNames, vaultRegistry } from '../../vault/registry'
 import { vaultStub } from '../../vault/stub'
 import { exportResponse } from '../export'
@@ -40,7 +40,7 @@ const syncOff: SyncStatusResponse = {
   pending_outbound: 0,
   issues: [],
 }
-const versionParam = z.coerce.number().pipe(ifVersionSchema)
+const versionParam = z.coerce.number().pipe(versionSchema)
 
 function parsed<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
   const result = schema.safeParse(value)

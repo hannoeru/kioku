@@ -341,6 +341,28 @@ describe('dynamic client registration flow', () => {
     ])
   })
 
+  it('lists input schemas that OpenAI function calling accepts: no \\p{} regex classes and no number bounds above 2^31 - 1', async () => {
+    const { tokens } = await fullSignIn(new Browser(call), await registerClient())
+    const listed = await rpcResult(await mcpCall(tokens.access_token, 'tools/list'))
+    const problems: string[] = []
+    const walk = (value: unknown, path: string): void => {
+      if (Array.isArray(value))
+        return value.forEach((item, index) => walk(item, `${path}[${index}]`))
+      if (typeof value !== 'object' || value === null)
+        return
+      for (const [key, child] of Object.entries(value)) {
+        if (key === 'pattern' && typeof child === 'string' && /\\p\{/i.test(child))
+          problems.push(`${path}.${key}`)
+        if (typeof child === 'number' && Math.abs(child) > 2_147_483_647)
+          problems.push(`${path}.${key}`)
+        walk(child, `${path}.${key}`)
+      }
+    }
+    for (const tool of listed.result.tools as { name: string, inputSchema: unknown }[])
+      walk(tool.inputSchema, tool.name)
+    expect(problems).toEqual([])
+  })
+
   it('rejects a code exchange without the right PKCE verifier', async () => {
     const browser = new Browser(call)
     const { response: consent, authorization } = await startAuthorization(browser, await registerClient())

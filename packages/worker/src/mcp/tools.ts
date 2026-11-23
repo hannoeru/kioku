@@ -5,7 +5,7 @@ import type { Caller } from './access'
 import { env } from 'cloudflare:workers'
 import { z } from 'zod'
 import { writeWithDedup } from '../search/hybrid'
-import { bodySchema, budgetTokensSchema, contextDepthSchema, contextTopicSchema, editOpsSchema, forgetIdsSchema, forgetModes, forgetReasonSchema, ifVersionSchema, listCursorSchema, listLimitSchema, listSorts, noteIdSchema, onDuplicateModes, oneOrMany, pathPrefixSchema, refsSchema, searchLimitSchema, searchModes, searchModesUsed, searchQuerySchema, searchTagsSchema, sinceSchema, timeframeSchema } from '../vault/inputs'
+import { bodySchema, budgetTokensSchema, contextDepthSchema, contextTopicSchema, editOpsSchema, forgetIdsSchema, forgetModes, forgetReasonSchema, listCursorSchema, listLimitSchema, listSorts, noteIdSchema, onDuplicateModes, oneOrMany, pathPrefixSchema, refsSchema, searchLimitSchema, searchModes, searchModesUsed, searchQuerySchema, searchTagsSchema, sinceSchema, timeframeSchema, versionSchema } from '../vault/inputs'
 import { notePathSchema, noteStatusSchema, noteTypeSchema, sourceSchema, tagsSchema, titleSchema, topicKeySchema } from '../vault/model'
 import { duplicateReasons } from '../vault/store'
 import { vaultStub } from '../vault/stub'
@@ -243,7 +243,7 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
       ids: refsSchema.describe('Note IDs, paths such as decision/primary-store, or memory://vault/path URLs.'),
       vault: vaultInput,
       include_links: z.boolean().default(true),
-      version: z.int().positive().optional().describe('Read this version of each note instead of the current one.'),
+      version: versionSchema.optional().describe('Read this version of each note instead of the current one.'),
     }),
     outputSchema: z.object({
       vault: z.string(),
@@ -449,7 +449,7 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
     description: 'Change part of an existing note: append, prepend, replace_section (a Markdown heading and its content), find_replace, or set_frontmatter (title, type, tags, path, topic_key, pinned). Read the note first and pass its version as if_version. If the note changed since then, nothing is written and the result holds the current version and text, so you can merge and try again. Each edit makes a new version; old versions stay readable.',
     inputSchema: z.object({
       id: noteIdSchema,
-      if_version: ifVersionSchema.describe('The version you read. The edit applies only if the note is still at this version.'),
+      if_version: versionSchema.describe('The version you read. The edit applies only if the note is still at this version.'),
       ops: editOpsSchema,
       vault: vaultInput,
     }),

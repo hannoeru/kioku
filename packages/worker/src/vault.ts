@@ -27,7 +27,7 @@ import { applyChunksInputSchema, chunkRows, replaceChunkRows } from './vault/chu
 import { applyEditOps } from './vault/edit-ops'
 import { auditPage, versionSummaries } from './vault/history'
 import { importNoteInputSchema } from './vault/import'
-import { applyDerivedInputSchema, auditInputSchema, contextInputSchema, editInputSchema, forgetInputSchema, ifVersionSchema, listInputSchema, noteIdSchema, readInputSchema, restoreInputSchema, searchInputSchema, unarchiveInputSchema, writeInputSchema } from './vault/inputs'
+import { applyDerivedInputSchema, auditInputSchema, contextInputSchema, editInputSchema, forgetInputSchema, listInputSchema, noteIdSchema, readInputSchema, restoreInputSchema, searchInputSchema, unarchiveInputSchema, versionSchema, writeInputSchema } from './vault/inputs'
 import { actorSchema, NOTE_BODY_MAX_BYTES } from './vault/model'
 import { buildContext, listNotes, noteLinks, searchVault } from './vault/recall'
 import * as schema from './vault/schema'
@@ -516,7 +516,7 @@ export class VaultDurableObject extends DurableObject<Env> {
 
   version(id: string, version: number): NoteVersionResponse['version'] | null {
     parse(noteIdSchema, id)
-    const note = this.store.version(id, parse(ifVersionSchema, version))
+    const note = this.store.version(id, parse(versionSchema, version))
     return note
       ? {
           version: note.version,
