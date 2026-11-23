@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "kioku": {
+      "type": "http",
+      "url": "${user_config.origin}/mcp",
+      "oauth": { "scopes": "memory:read memory:write" }
+    }
+  }
+}

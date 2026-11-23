@@ -1,6 +1,6 @@
 # The kioku CLI
 
-The `kioku` CLI is in `packages/cli/`. It sets up Kioku in your Cloudflare account, downloads your memory and imports Markdown notes. Run it from the root of a Kioku checkout:
+The `kioku` CLI is in `packages/cli/`. It sets up Kioku in your Cloudflare account, downloads your memory, imports Markdown notes and writes the ChatGPT plugin. Run it from the root of a Kioku checkout:
 
 ```sh
 pnpm kioku init
@@ -80,3 +80,11 @@ An export imported into an empty vault gives the same export again. Each note fi
 ## kioku sync init
 
 `kioku sync init` connects a vault to a private GitHub repository for Git sync with Obsidian. It uses the GitHub App that `kioku init` made. [sync.md](sync.md) describes each step and flag.
+
+## kioku plugin chatgpt
+
+```sh
+pnpm kioku plugin chatgpt --origin https://kioku.example.com [--out kioku-chatgpt-plugin]
+```
+
+`kioku plugin chatgpt` writes a plugin for the ChatGPT desktop app and Codex that connects to `<origin>/mcp`, as a local plugin marketplace. It needs no token and changes nothing in your accounts. [integrations.md](integrations.md#chatgpt-desktop-app-and-codex) shows how to install it.

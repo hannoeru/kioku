@@ -42,12 +42,14 @@ pnpm kioku init
 
 ## Connect your AI tools
 
-Use the address of your Kioku with `/mcp` at the end, for example `https://kioku.<you>.workers.dev/mcp`. Each tool asks you to sign in with GitHub the first time.
+Use the address of your Kioku with `/mcp` at the end, for example `https://kioku.<you>.workers.dev/mcp`. Each tool asks you to sign in with GitHub the first time. The plugins also add a skill that tells the agent when to recall and when to save ([docs/integrations.md](docs/integrations.md)).
 
+- **Claude Code:** run `/plugin marketplace add hannoeru/kioku` and `/plugin install kioku@kioku`, enter your address, then sign in from `/mcp`.
+- **Pi:** run `pi install ./integrations/pi` in your Kioku checkout, then `/kioku https://<your-host>` and `/mcp login kioku` in Pi.
+- **ChatGPT desktop app and Codex:** run `pnpm kioku plugin chatgpt --origin https://<your-host>`, then `codex plugin marketplace add ./kioku-chatgpt-plugin`, and install Kioku from Plugins.
+- **ChatGPT on the web:** Plugins, the plus button, Add custom MCP server, with the URL and OAuth.
 - **claude.ai and the Claude apps:** Settings, Connectors, Add custom connector.
-- **ChatGPT:** turn on Developer mode, then create a connector with the URL and OAuth.
-- **Pi:** add `{"url": "<origin>/mcp", "oauth": {"clientRegistration": "cimd", "scope": "memory:read memory:write"}}` as `kioku` under `mcpServers` in `~/.pi/agent/mcp.json`, then run `pi mcp login kioku`. Without `scope`, Pi asks only for read access.
-- **Claude Code, scripts and other headless agents:** create a personal access token in the dashboard under Settings, Tokens, then follow [docs/tokens.md](docs/tokens.md). It also shows a hook that loads your memory at the start of each Claude Code session.
+- **Scripts and other headless agents:** create a personal access token in the dashboard under Settings, Tokens, then follow [docs/tokens.md](docs/tokens.md).
 
 To check the connection, ask the agent to call `whoami`.
 
@@ -74,7 +76,8 @@ The dashboard shows note text safely: it never runs HTML or scripts from a note 
 
 - [docs/tools.md](docs/tools.md): the tools, their arguments and output, and the access scopes.
 - [docs/tokens.md](docs/tokens.md): personal access tokens, the context endpoint and the Claude Code hook.
-- [docs/cli.md](docs/cli.md): `kioku init`, `import`, `export` and `sync init`.
+- [docs/integrations.md](docs/integrations.md): the plugins for Claude Code, Pi, ChatGPT and Codex.
+- [docs/cli.md](docs/cli.md): `kioku init`, `import`, `export`, `sync init` and `plugin chatgpt`.
 - [docs/sync.md](docs/sync.md): Git sync with Obsidian.
 - [docs/deploy.md](docs/deploy.md): manual deploy, deploy on every push, and the limits on the public sign-in endpoints.
 - [docs/operations.md](docs/operations.md): nightly snapshots and checks, and how to get back in if GitHub sign-in breaks.

@@ -6,6 +6,7 @@ import { defineCommand, runMain } from 'citty'
 import { exportVault } from './export.ts'
 import { importNotes } from './import.ts'
 import { init } from './init.ts'
+import { chatgptPlugin } from './plugin.ts'
 import { createSession } from './session.ts'
 import { syncInit } from './sync.ts'
 import { closeTerminal, terminalDeps } from './terminal.ts'
@@ -128,6 +129,27 @@ const syncCommand = defineCommand({
   subCommands: { init: syncInitCommand },
 })
 
+const chatgptPluginCommand = defineCommand({
+  meta: { name: 'chatgpt', description: 'Write a ChatGPT and Codex plugin for your Kioku, as a local plugin marketplace.' },
+  args: {
+    origin: { type: 'string', required: true, description: 'Public origin of Kioku, for example https://kioku.example.com.' },
+    out: { type: 'string', description: 'Folder to write (default: kioku-chatgpt-plugin).' },
+  },
+  async run({ args }) {
+    const session = createSession(terminalDeps(false), false)
+    await guarded(session, () => chatgptPlugin(session, {
+      origin: args.origin,
+      out: args.out,
+      cwd: process.env.INIT_CWD ?? process.cwd(),
+    }))
+  },
+})
+
+const pluginCommand = defineCommand({
+  meta: { name: 'plugin', description: 'Write plugins that connect other AI tools to your Kioku.' },
+  subCommands: { chatgpt: chatgptPluginCommand },
+})
+
 await runMain(defineCommand({
   meta: { name: 'kioku', description: 'Set up, deploy, export, import and sync a self-hosted Kioku memory server.' },
   subCommands: {
@@ -135,5 +157,6 @@ await runMain(defineCommand({
     export: exportCommand,
     import: importCommand,
     sync: syncCommand,
+    plugin: pluginCommand,
   },
 }))

@@ -1,0 +1,15 @@
+{
+  "name": "kioku",
+  "description": "Plugins that connect your AI tools to a self-hosted Kioku memory.",
+  "owner": {
+    "name": "hannoeru",
+    "url": "https://github.com/hannoeru"
+  },
+  "plugins": [
+    {
+      "name": "kioku",
+      "source": "./integrations/claude",
+      "description": "Your self-hosted Kioku memory in Claude Code: the memory tools, a skill for when to use them, and your notes at the start of each session."
+    }
+  ]
+}

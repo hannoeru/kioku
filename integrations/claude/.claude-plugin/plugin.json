@@ -1,0 +1,33 @@
+{
+  "name": "kioku",
+  "displayName": "Kioku",
+  "version": "0.1.0",
+  "description": "Connect Claude Code to your self-hosted Kioku memory: the memory tools, a skill for when to use them, and your notes loaded at the start of each session.",
+  "author": {
+    "name": "hannoeru",
+    "url": "https://github.com/hannoeru"
+  },
+  "homepage": "https://github.com/hannoeru/kioku",
+  "repository": "https://github.com/hannoeru/kioku",
+  "license": "MIT",
+  "keywords": [
+    "memory",
+    "mcp",
+    "kioku"
+  ],
+  "icon": "./assets/icon.png",
+  "userConfig": {
+    "origin": {
+      "type": "string",
+      "title": "Kioku origin",
+      "description": "The address of your Kioku, with no path and no trailing slash, for example https://kioku.example.workers.dev",
+      "required": true
+    },
+    "context_token": {
+      "type": "string",
+      "title": "Context token (optional)",
+      "description": "A personal access token with only memory:read, from <origin>/settings/tokens. With it, each session starts with your pinned, recent and project notes. Leave it empty to skip this.",
+      "sensitive": true
+    }
+  }
+}

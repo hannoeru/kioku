@@ -1,0 +1,1 @@
+`icon.png` is the brain emoji (U+1F9E0) from [Noto Emoji](https://github.com/googlefonts/noto-emoji) (`2D/png/512/emoji_u1f9e0.png`), Copyright Google LLC, under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
