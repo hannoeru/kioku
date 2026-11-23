@@ -43,9 +43,11 @@ From your Kioku checkout:
 pi install ./integrations/pi
 ```
 
-Then, in Pi, run `/kioku https://<your-host>` and `/mcp login kioku`. Pi saves the origin in `~/.pi/agent/kioku.json`. Run `/kioku` alone to see the connection.
+Then, in Pi, run `/kioku https://<your-host>` and `/mcp login kioku`. The extension saves the origin in `~/.pi/agent/kioku.json`. Run `/kioku` alone to see the connection.
 
 The extension registers the MCP server `kioku` with `direct` exposure, so the model sees the memory tools without a search. It signs in with OAuth through Pi's Client ID Metadata Document and asks for `memory:read memory:write`.
+
+Pi does not give the model the instructions of a `direct` server, so the extension adds them to the system prompt as a `<kioku_memory>` section. Pi connects the server only after the extension builds the first prompt of a session. So the extension saves the instructions in `kioku.json` when the server is connected, and later sessions use the saved copy from their first prompt. The first prompt after setup has only the skill.
 
 For a headless Pi, set two environment variables instead:
 

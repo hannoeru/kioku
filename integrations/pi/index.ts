@@ -16,11 +16,21 @@ function parseOrigin(value: string): string {
   return url.origin
 }
 
-async function savedOrigin(): Promise<string | undefined> {
+interface Config {
+  origin?: string
+  instructions?: string
+}
+
+async function readConfig(): Promise<Config> {
   const text = await readFile(configPath(), 'utf8').catch(() => undefined)
   return text === undefined
-    ? undefined
-    : (JSON.parse(text) as { origin?: string }).origin
+    ? {}
+    : JSON.parse(text) as Config
+}
+
+async function writeConfig(config: Config): Promise<void> {
+  await mkdir(dirname(configPath()), { recursive: true })
+  await writeFile(configPath(), `${JSON.stringify(config, null, 2)}\n`)
 }
 
 function serverConfig(origin: string): McpServerConfig {
@@ -58,19 +68,34 @@ async function loadContext(origin: string, cwd: string, signal: AbortSignal | un
 }
 
 export default async function kioku(pi: ExtensionAPI) {
+  const config = await readConfig()
   let origin = process.env.KIOKU_ORIGIN
     ? parseOrigin(process.env.KIOKU_ORIGIN)
-    : await savedOrigin()
+    : config.origin
   let contextLoaded = false
 
   if (origin)
     pi.registerMcpServer(SERVER, serverConfig(origin))
+
+  // Pi connects direct MCP servers after before_agent_start on the first prompt, so that prompt gets the instructions saved by an earlier run.
+  async function refreshInstructions(): Promise<void> {
+    const live = pi.getAllTools().find(tool => tool.namespace?.name === `mcp__${SERVER}`)?.namespace?.instructions
+    if (live && live !== config.instructions) {
+      config.instructions = live
+      await writeConfig(config)
+    }
+  }
+
+  pi.on('agent_end', refreshInstructions)
 
   pi.on('session_start', (_event, ctx) => {
     contextLoaded = ctx.sessionManager.getBranch().some(entry => entry.type === 'custom_message' && entry.customType === CONTEXT_MESSAGE)
   })
 
   pi.on('before_agent_start', async (event, ctx) => {
+    await refreshInstructions()
+    if (origin && config.instructions)
+      event.systemPromptOptions.sections.kioku_memory = config.instructions
     if (contextLoaded || !origin || !process.env.KIOKU_TOKEN || event.messageType !== 'user')
       return
     contextLoaded = true
@@ -92,8 +117,8 @@ export default async function kioku(pi: ExtensionAPI) {
         return
       }
       origin = parseOrigin(args)
-      await mkdir(dirname(configPath()), { recursive: true })
-      await writeFile(configPath(), `${JSON.stringify({ origin }, null, 2)}\n`)
+      config.origin = origin
+      await writeConfig(config)
       pi.registerMcpServer(SERVER, serverConfig(origin))
       if (process.env.KIOKU_ORIGIN)
         ctx.ui.notify(`KIOKU_ORIGIN is set to ${process.env.KIOKU_ORIGIN}. It replaces the saved origin when Pi starts again.`, 'warning')
