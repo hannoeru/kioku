@@ -12,7 +12,7 @@ import { createPkcePair, fetchGithubIdentity, githubAuthorizeUrl } from './githu
 import { beginLogin, finishLogin, isLoginState, LoginError, parseReturnTo } from './login'
 import { grantUserIdFor, normalizeClientName, subjectFor } from './props'
 import { clearClientRevoked, isClientRevoked } from './revoked'
-import { isMemoryScope } from './scopes'
+import { defaultScopes, isMemoryScope } from './scopes'
 import { readSession, sessionCookie } from './session'
 
 export interface AuthBindings extends Env {
@@ -155,7 +155,7 @@ function requestedScopes(requested: string[]): string[] {
   const known = requested.filter(isMemoryScope)
   return known.length > 0
     ? known
-    : ['memory:read']
+    : [...defaultScopes]
 }
 
 // The registry orders the default vault first, so the first ticked vault is the connection's default.

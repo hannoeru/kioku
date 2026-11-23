@@ -625,6 +625,14 @@ describe('state and redirect URI checks', () => {
     expect(response.headers.get('Location')).toBeNull()
   })
 
+  it('offers memory:read and memory:write on the consent page to a client that asks for no scope', async () => {
+    const { response } = await startAuthorization(new Browser(call), await registerClient(), claudeCallback, '')
+    const scopes = [
+      ...(await response.text()).matchAll(/name="scope" value="([^"]+)" checked/g),
+    ].map(match => match[1])
+    expect(scopes).toEqual(['memory:read', 'memory:write'])
+  })
+
   it('rejects a consent form posted from another browser', async () => {
     const { response: consent } = await startAuthorization(new Browser(call), await registerClient())
     const response = await submitConsent(new Browser(call), await consent.text(), 'approve')

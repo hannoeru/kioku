@@ -2,6 +2,8 @@ export const memoryScopes = ['memory:read', 'memory:write', 'memory:admin'] as c
 
 export type MemoryScope = typeof memoryScopes[number]
 
+export const defaultScopes: readonly MemoryScope[] = ['memory:read', 'memory:write']
+
 const implied: Record<MemoryScope, readonly MemoryScope[]> = {
   'memory:read': ['memory:read'],
   'memory:write': ['memory:read', 'memory:write'],

@@ -63,7 +63,7 @@ When an app connects, Kioku shows its own approval page. It lists what the app a
 - **Scopes.** `memory:read` lets the app search and read. `memory:write` lets it save, edit and archive. `memory:admin` also lets it delete notes for good. Keep `memory:read` and `memory:write` ticked. Untick `memory:admin` unless you want the app to delete.
 - **Vaults.** Tick the vaults the app can use. The first ticked vault is where it saves by default.
 
-Kioku shows only the scopes that the app asked for. If the page shows `memory:read` and nothing else, the app will only be able to read. Approve anyway, then see [The agent cannot save](#the-agent-cannot-save).
+Kioku tells apps to ask for `memory:read` and `memory:write`, and shows only the scopes that the app asked for. If the page shows `memory:read` and nothing else, the app will only be able to read. Approve anyway, then see [The agent cannot save](#the-agent-cannot-save).
 
 ## Add custom instructions
 

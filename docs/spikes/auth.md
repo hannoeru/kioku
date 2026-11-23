@@ -21,7 +21,7 @@ Still open: the owner must connect claude.ai, ChatGPT and Grok to a deployed Wor
 
 | Route | Owner | Purpose |
 | --- | --- | --- |
-| `GET /.well-known/oauth-protected-resource/mcp` | library | RFC 9728 metadata. `resource` is `${PUBLIC_ORIGIN}/mcp`, `scopes_supported` is `["memory:read"]`. |
+| `GET /.well-known/oauth-protected-resource/mcp` | library | RFC 9728 metadata. `resource` is `${PUBLIC_ORIGIN}/mcp`, `scopes_supported` is `["memory:read", "memory:write"]`. |
 | `GET /.well-known/oauth-authorization-server` | library | RFC 8414 metadata. Advertises `client_id_metadata_document_supported: true`, `none` in `token_endpoint_auth_methods_supported`, the registration endpoint, `S256`, revocation and `iss` in responses. |
 | `POST /oauth/register` | library | DCR (RFC 7591). The fallback for clients without CIMD. |
 | `POST /oauth/token` | library | Code exchange with PKCE, rotating refresh tokens and revocation (RFC 7009). |
@@ -33,7 +33,7 @@ Still open: the owner must connect claude.ai, ChatGPT and Grok to a deployed Wor
 
 ## Flow
 
-1. The client calls `/mcp` without a token and gets `401` with `WWW-Authenticate: Bearer ... resource_metadata="<origin>/.well-known/oauth-protected-resource/mcp", scope="memory:read"`.
+1. The client calls `/mcp` without a token and gets `401` with `WWW-Authenticate: Bearer ... resource_metadata="<origin>/.well-known/oauth-protected-resource/mcp", scope="memory:read memory:write"`.
 2. The client reads both metadata documents. It then uses its CIMD URL as `client_id`, or registers at `/oauth/register`.
 3. The client opens `/authorize`. `parseAuthRequest()` resolves the client and matches the redirect URI exactly. A bad redirect URI shows a local `400` page and never redirects.
 4. Kioku keeps only the requested scopes it knows (`memory:read`, `memory:write`, `memory:admin`). If none remain, it asks for `memory:read`.

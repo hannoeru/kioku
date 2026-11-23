@@ -12,7 +12,7 @@ import { apiV1Routes } from './api/v1/routes'
 import { parsePublicOrigin, parseSignInConfig } from './auth/config'
 import { recoverRoutes } from './auth/recover'
 import { authRoutes } from './auth/routes'
-import { memoryScopes } from './auth/scopes'
+import { defaultScopes, memoryScopes } from './auth/scopes'
 import { burstLimit } from './limits/burst'
 import { registrationCap, signInCap } from './limits/daily'
 import { mcpApiHandler } from './mcp/handler'
@@ -67,7 +67,7 @@ const oauthProvider = new OAuthProvider<Env>({
   },
   clientIdMetadataDocumentEnabled: true,
   scopesSupported: [...memoryScopes],
-  requiredScopes: ['memory:read'],
+  requiredScopes: [...defaultScopes],
   resolveExternalToken: resolvePersonalAccessToken(resource),
   resourceMetadata: {
     resource,

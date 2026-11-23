@@ -3,7 +3,7 @@ import type { AuthProps } from '../auth/props'
 import { insufficientScope } from '@cloudflare/workers-oauth-provider'
 import { createMcpHandler } from 'agents/mcp/server'
 import { parseSignInConfig } from '../auth/config'
-import { hasScopes } from '../auth/scopes'
+import { defaultScopes, hasScopes } from '../auth/scopes'
 import { createKiokuServer } from './server'
 
 export function mcpApiHandler(publicOrigin: string) {
@@ -33,7 +33,7 @@ function invalidToken(auth: OAuthResourceAuth): Response {
     headers: {
       'Cache-Control': 'no-store',
       'Pragma': 'no-cache',
-      'WWW-Authenticate': `Bearer realm="OAuth", resource_metadata="${metadata}", error="invalid_token", scope="memory:read"`,
+      'WWW-Authenticate': `Bearer realm="OAuth", resource_metadata="${metadata}", error="invalid_token", scope="${defaultScopes.join(' ')}"`,
     },
   })
 }

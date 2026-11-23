@@ -10,7 +10,7 @@ describe('discovery', () => {
     expect(await response.json()).toMatchObject({
       resource: `${origin}/mcp`,
       authorization_servers: [origin],
-      scopes_supported: ['memory:read'],
+      scopes_supported: ['memory:read', 'memory:write'],
       bearer_methods_supported: ['header'],
     })
   })
@@ -50,7 +50,7 @@ describe('/mcp without a token', () => {
     expect(response.status).toBe(401)
     const challenge = response.headers.get('WWW-Authenticate') ?? ''
     expect(challenge).toContain(`resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`)
-    expect(challenge).toContain('scope="memory:read"')
+    expect(challenge).toContain('scope="memory:read memory:write"')
   })
 
   it('answers 401 for an unknown bearer token', async () => {
