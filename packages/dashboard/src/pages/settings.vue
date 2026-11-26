@@ -1,10 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { useVault } from '../composables/useVault'
 import { settingsLinks } from '../navigation'
-
-const vault = useVault()
-const links = computed(() => settingsLinks(vault.value))
 </script>
 
 <template>
@@ -17,7 +12,7 @@ const links = computed(() => settingsLinks(vault.value))
       </UDashboardNavbar>
 
       <UDashboardToolbar>
-        <UNavigationMenu :items="links" highlight class="-mx-1 flex-1" aria-label="Settings" />
+        <UNavigationMenu :items="settingsLinks" highlight class="-mx-1 flex-1" aria-label="Settings" />
       </UDashboardToolbar>
     </template>
 

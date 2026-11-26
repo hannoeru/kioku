@@ -4,12 +4,10 @@ import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import { handleIndexBatch, indexerDeps } from '../src/indexer/consumer'
 import { mirrorKey } from '../src/indexer/mirror'
-import { parseNoteFile, renderNote } from '../src/markdown/note'
+import { parseNoteFile } from '../src/markdown/note'
 import { patConnection, text, tool } from './fixtures/mcp'
 import { api, dashboard } from './fixtures/session'
-import { deliver, imported, push, repoOwner, syncedVault } from './fixtures/sync'
 import { actor, created, holdJobs, note, openVault, rejection, testVaultName } from './fixtures/vault'
-import { fakeGitHub } from './github'
 
 async function drain(jobs: IndexJob[], deps: IndexerDeps = indexerDeps(env)) {
   const batch = createMessageBatch('kioku-index', jobs.splice(0).map((body, i) => ({
@@ -220,104 +218,5 @@ describe('memory_forget mode unarchive', () => {
     })
     expect(result.isError).toBe(true)
     expect(text(result)).toContain('needs the memory:write scope')
-  })
-})
-
-describe('a file that comes back in Git', () => {
-  async function syncedNoteFile(title = 'Gone', path = 'inbox/gone') {
-    const synced = await syncedVault()
-    const made = await created(synced.notes, note(title, 'Body.', { path }))
-    const file = renderNote((await synced.notes.exportNote(made.id))!)
-    await push(synced, { [`${path}.md`]: file })
-    await imported(synced)
-    return {
-      synced,
-      id: made.id,
-      file,
-      path: `${path}.md`,
-    }
-  }
-
-  async function current(synced: Awaited<ReturnType<typeof syncedNoteFile>>['synced'], id: string) {
-    return (await synced.notes.read(actor, {
-      refs: [id],
-      include_links: false,
-    })).notes[0]!
-  }
-
-  async function lastSummary(synced: Awaited<ReturnType<typeof syncedNoteFile>>['synced'], id: string) {
-    return (await auditOps(synced.notes, id)).at(-1)
-  }
-
-  it('un-archives the note when the user reverts the removal that archived it', async () => {
-    const { synced, id, file, path } = await syncedNoteFile()
-    await deliver(synced, await push(synced, { [path]: null }))
-    expect(await current(synced, id)).toMatchObject({ status: 'archived', version: 2 })
-
-    const revert = await push(synced, { [path]: file })
-    await deliver(synced, revert)
-
-    expect(await current(synced, id)).toMatchObject({ status: 'active', version: 3, body: 'Body.' })
-    expect(await lastSummary(synced, id)).toEqual({ op: 'sync', summary: 'sync v3: un-archived: the file is in Git; changed status' })
-    expect(await fakeGitHub().head(repoOwner, synced.repo)).toBe(revert)
-    expect(await synced.sync.files()).toEqual([
-      expect.objectContaining({ note_id: id, path, version: 3 }),
-    ])
-    expect((await synced.sync.status()).issues).toEqual([])
-  })
-
-  it('un-archives the note for a new file without id at its path, with the new content', async () => {
-    const { synced, id, path } = await syncedNoteFile()
-    await deliver(synced, await push(synced, { [path]: null }))
-
-    await deliver(synced, await push(synced, { [path]: 'Written again in Git.\n' }))
-
-    expect(await current(synced, id)).toMatchObject({ status: 'active', version: 3, body: 'Written again in Git.\n' })
-    expect((await synced.sync.status()).issues).toEqual([])
-  })
-
-  it('applies the file over a Kioku edit made after the archive, because Git wins', async () => {
-    const { synced, id, file, path } = await syncedNoteFile()
-    await deliver(synced, await push(synced, { [path]: null }))
-    await synced.notes.edit(actor, {
-      id,
-      if_version: 2,
-      ops: [
-        { op: 'append', text: 'Kioku line.' },
-      ],
-    })
-
-    await deliver(synced, await push(synced, { [path]: file }))
-
-    expect(await current(synced, id)).toMatchObject({ status: 'active', version: 4, body: 'Body.' })
-    expect(await lastSummary(synced, id)).toEqual({ op: 'sync', summary: 'sync v4: un-archived: the file is in Git; changed status,body' })
-  })
-
-  it('records an invalid issue for a superseded note and a tombstoned issue for a hard-deleted note', async () => {
-    const { synced, id, file, path } = await syncedNoteFile('Old store', 'inbox/old-store')
-    await deliver(synced, await push(synced, { [path]: null }))
-    await synced.notes.unarchive(actor, { id, if_version: 2 })
-    await synced.notes.write(actor, {
-      ...note('New store', 'Newer.'),
-      supersedes: id,
-    })
-    await deliver(synced, await push(synced, { [path]: file }))
-    expect(await current(synced, id)).toMatchObject({ status: 'superseded' })
-    expect((await synced.sync.status()).issues.map(issue => [issue.path, issue.reason])).toEqual([
-      [path, 'invalid'],
-    ])
-
-    const gone = await created(synced.notes, note('Deleted', 'Deleted body.', { path: 'inbox/deleted' }))
-    const deletedFile = renderNote((await synced.notes.exportNote(gone.id))!)
-    await synced.notes.forget(actor, {
-      ids: [gone.id],
-      mode: 'delete',
-      reason: 'wrong',
-    })
-    await deliver(synced, await push(synced, { 'inbox/deleted.md': deletedFile }))
-    expect((await synced.sync.status()).issues.find(issue => issue.path === 'inbox/deleted.md')).toMatchObject({ reason: 'tombstoned' })
-    expect((await synced.notes.read(actor, {
-      refs: [gone.id],
-    })).missing).toEqual([gone.id])
   })
 })

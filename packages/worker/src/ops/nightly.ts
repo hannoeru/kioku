@@ -1,16 +1,9 @@
-import { syncRemote } from '../sync/config'
-import { gitSyncStub } from '../sync/stub'
 import { reconcileVault } from './reconcile'
 import { writeSnapshot } from './snapshot'
 
 const steps = {
   snapshot: writeSnapshot,
   reconcile: reconcileVault,
-  // Catch-up for a lost webhook or a failed run: a run from the branch head.
-  sync: async (env: Env, vault: string) => {
-    if (syncRemote(env, vault))
-      await gitSyncStub(env, vault).run()
-  },
 }
 
 export async function runNightly(env: Env, vaults: readonly string[], scheduledTime: Date): Promise<void> {

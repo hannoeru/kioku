@@ -18,9 +18,6 @@ function vaultLine(vault: VaultOverview, first: boolean): string {
     ...(vault.description === ''
       ? []
       : [vault.description]),
-    ...(vault.sync === null
-      ? []
-      : [`Notes from Git are read-only; change them in ${vault.sync}.`]),
   ]
   return [
     parts.join(' '),

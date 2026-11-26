@@ -14,7 +14,7 @@ pnpm check
 
 ## Run locally
 
-1. Create a GitHub App (GitHub, Settings, Developer settings, GitHub Apps, New GitHub App) with the callback URL `http://localhost:8788/oauth/github/callback`. Add the production callback to the same app when you deploy. Sign-in works without a webhook or permissions. Git sync needs them ([docs/deploy.md](docs/deploy.md#manual-steps), step 3).
+1. Create a GitHub App (GitHub, Settings, Developer settings, GitHub Apps, New GitHub App) with the callback URL `http://localhost:8788/oauth/github/callback`. Add the production callback to the same app when you deploy. Clear Webhook, Active. The App needs no permissions ([docs/deploy.md](docs/deploy.md#manual-steps), step 2).
 
 2. Copy `packages/worker/.dev.vars.example` to `packages/worker/.dev.vars` and fill it in:
    - `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` from the GitHub App.

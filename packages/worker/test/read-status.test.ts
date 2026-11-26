@@ -4,7 +4,6 @@ import { vaultRegistry } from '../src/vault/registry'
 import { patConnection, rpc, text, tool } from './fixtures/mcp'
 import { storeVectors, vectorOf } from './fixtures/semantic'
 import { api, dashboard } from './fixtures/session'
-import { syncedVault } from './fixtures/sync'
 import { actor, created, holdJobs, note, openVault, testVaultName } from './fixtures/vault'
 
 const numbered = (count: number) => Array.from({ length: count }, (_line, index) => `line ${index + 1}`).join('\n')
@@ -191,19 +190,11 @@ describe('memory_status', () => {
         description: 'Personal facts.',
         notes: { active: 3, superseded: 0, archived: 1 },
         waiting_for_vectors: 1,
-        sync: null,
         collections: [],
       },
     ])
     expect(text(status)).toContain(`- ${name}: Personal facts.`)
     expect(text(status)).toContain('Notes: 3 active, 0 superseded, 1 archived. Waiting for vectors: 1.')
-  })
-
-  it('names the Git repository of a synced vault', async () => {
-    const synced = await syncedVault()
-    const status = await tool(await patConnection(['memory:read'], [synced.vault]), 'memory_status')
-    expect(status.structuredContent.vaults[0].sync).toBe(`owner/${synced.repo}@main`)
-    expect(text(status)).toContain(`Git sync from owner/${synced.repo}@main: notes from Git are read-only`)
   })
 })
 
@@ -221,11 +212,5 @@ describe('server instructions', () => {
     expect(instructions).toContain(`- ${other}: 0 active notes.`)
     expect(instructions).not.toContain('read-only')
     expect(instructions.split(/\s+/).length).toBeLessThanOrEqual(250)
-  })
-
-  it('say that notes from Git are read-only and name the repository of a synced vault', async () => {
-    const synced = await syncedVault()
-    const instructions = await initialize([synced.vault])
-    expect(instructions).toContain(`Notes from Git are read-only; change them in owner/${synced.repo}@main.`)
   })
 })

@@ -17,13 +17,11 @@ import { defaultScopes, memoryScopes } from './auth/scopes'
 import { burstLimit } from './limits/burst'
 import { registrationCap, signInCap } from './limits/daily'
 import { mcpApiHandler } from './mcp/handler'
-import { syncRoutes } from './sync/routes'
 import { resolvePersonalAccessToken, withPersonalAccessTokenAuth } from './tokens/resolve'
 import { registeredVaults, vaultNames } from './vault/registry'
 import { vaultStub } from './vault/stub'
 
 export { DailyLimits } from './limits/daily'
-export { GitSync } from './sync/durable-object'
 export { VaultDurableObject } from './vault'
 export { VaultRegistry } from './vault/registry'
 
@@ -50,7 +48,6 @@ app.route('/', exportRoutes())
 app.route('/', importRoutes())
 app.route('/', collectionRoutes())
 app.route('/', reindexRoutes())
-app.route('/', syncRoutes())
 app.route(API_BASE, apiV1Routes(publicOrigin))
 
 const oauthProvider = new OAuthProvider<Env>({

@@ -1,6 +1,7 @@
+import type { VaultDurableObject } from '../src/vault'
 import type { Connection } from './fixtures/mcp'
 import { runInDurableObject } from 'cloudflare:test'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { call, origin, patConnection, patName, rpc, text, tool } from './fixtures/mcp'
 import { api, dashboard } from './fixtures/session'
 import { actor, captureJobs, created, note, openVault, rejection, testVaultName } from './fixtures/vault'
@@ -193,6 +194,79 @@ describe('collection routes', () => {
     expect(removed.jobs).toEqual([
       expect.objectContaining({ noteId: id, version: 2, op: 'upsert' }),
     ])
+  })
+
+  it('sends the index jobs of a delete of more than 100 files in batches of at most 100, because Queues refuses larger batches', async () => {
+    const vault = openVault()
+    await vault.putCollection({ name: 'docs' })
+    const files = Array.from({ length: 120 }, (_file, index) => ({ path: `f${index}.md`, content: `File ${index}.\n` }))
+    for (let at = 0; at < files.length; at += 50) {
+      await vault.uploadCollectionFiles(actor, {
+        name: 'docs',
+        files: files.slice(at, at + 50),
+      })
+    }
+
+    const batches = await runInDurableObject(vault, async (instance: VaultDurableObject) => {
+      const queue = (instance as unknown as { env: Env }).env.INDEX_QUEUE
+      const sizes: number[] = []
+      const spy = vi.spyOn(queue, 'sendBatch').mockImplementation(async (messages) => {
+        sizes.push([...messages].length)
+        return {
+          metadata: {
+            metrics: { backlogCount: 0, backlogBytes: 0 },
+          },
+        } as QueueSendBatchResponse
+      })
+      try {
+        expect(await instance.deleteCollection(actor, 'docs')).toEqual({ archived: 120 })
+      }
+      finally {
+        spy.mockRestore()
+      }
+      return sizes
+    })
+    expect(batches).toEqual([100, 20])
+  })
+
+  it('deletes the collection in the same transaction as the archive, so an upload during the job send finds no collection', async () => {
+    const vault = openVault()
+    await vault.putCollection({ name: 'docs' })
+    await vault.uploadCollectionFiles(actor, {
+      name: 'docs',
+      files: [
+        { path: 'a.md', content: 'Alpha.\n' },
+      ],
+    })
+
+    const during = await runInDurableObject(vault, async (instance: VaultDurableObject) => {
+      const queue = (instance as unknown as { env: Env }).env.INDEX_QUEUE
+      let upload: unknown
+      const spy = vi.spyOn(queue, 'sendBatch').mockImplementation(async () => {
+        upload = await instance.uploadCollectionFiles(actor, {
+          name: 'docs',
+          files: [
+            { path: 'b.md', content: 'Beta.\n' },
+          ],
+        })
+        return {
+          metadata: {
+            metrics: { backlogCount: 0, backlogBytes: 0 },
+          },
+        } as QueueSendBatchResponse
+      })
+      try {
+        await instance.deleteCollection(actor, 'docs')
+      }
+      finally {
+        spy.mockRestore()
+      }
+      return upload
+    })
+    expect(during).toBeNull()
+    expect((await vault.read(actor, {
+      refs: ['docs/b'],
+    })).missing).toEqual(['docs/b'])
   })
 
   it('brings an archived collection note back as a new version when its file comes back', async () => {

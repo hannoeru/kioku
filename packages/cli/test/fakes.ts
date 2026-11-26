@@ -167,7 +167,6 @@ export function existingAccount(f: Fake): void {
     'ALLOWED_GITHUB_IDS',
   ].map(name => ({ name, type: 'secret_text' })))
   f.cf('deploy', ok(''))
-  f.cf('workers secrets bulk-edit', ok('{}'))
   f.command('gh', 'api user', ok('16288797\toctocat'))
   healthy(f)
 }
@@ -180,7 +179,6 @@ export function freshAccount(f: Fake): void {
   f.cf('workers list', [])
   f.cf('workers secrets list', apiError(10007, 'This Worker does not exist on your account.'))
   f.cf('deploy', ok(''))
-  f.cf('workers secrets bulk-edit', ok('{}'))
   f.command('gh', 'api user', ok('16288797\toctocat'))
   healthy(f)
 }

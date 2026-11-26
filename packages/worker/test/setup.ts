@@ -2,10 +2,8 @@ import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { beforeEach } from 'vitest'
 import { FIRST_VAULT, vaultRegistry } from '../src/vault/registry'
-import { fakeGitHub } from './github'
 
 beforeEach(async () => {
-  await fakeGitHub().reset()
   await runInDurableObject(env.DAILY_LIMITS.getByName('global'), async (_instance, state) => {
     await state.storage.deleteAll()
   })

@@ -5,7 +5,7 @@ import { dirname } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createCf } from '../src/cf.ts'
 import { chooseOrigin, findCheckout, init, selectAccount } from '../src/init.ts'
-import { ACCOUNT, apiError, convertedApp, existingAccount, fake, freshAccount, ok, REPO_ROOT } from './fakes.ts'
+import { ACCOUNT, apiError, convertedApp, existingAccount, fake, freshAccount, REPO_ROOT } from './fakes.ts'
 
 function cfFor(f: Fake) {
   return createCf(f.session, { bin: '/bin/cf', cwd: REPO_ROOT, accountId: ACCOUNT.id })
@@ -179,8 +179,8 @@ describe('init', () => {
     freshAccount(f)
     const seen = recordSecretsFile(f)
     await init(f.session, { ...baseOptions, origin: 'https://kioku.example.com' })
-    const changes = f.cfCalls().filter(c => /^(?:deploy|workers secrets bulk-edit)/.test(c))
-    expect(changes).toHaveLength(2)
+    const changes = f.cfCalls().filter(c => /^(?:deploy|workers secrets)/.test(c) && !c.startsWith('workers secrets list'))
+    expect(changes).toHaveLength(1)
     for (const change of changes)
       expect(change).toMatch(/--dry-run$/)
     expect(f.requests).toEqual([])
@@ -188,38 +188,24 @@ describe('init', () => {
     const output = f.output.join('\n')
     expect(output).not.toContain(seen.content!.COOKIE_SECRET)
     expect(output).toContain('"callback_urls": [\n    "https://kioku.example.com/oauth/github/callback",\n    "http://localhost:8788/oauth/github/callback"\n  ]')
-    expect(output).toContain('"default_permissions": {\n    "contents": "read"\n  }')
-    expect(output).toContain('"url": "https://kioku.example.com/api/sync/github",\n    "active": true')
+    expect(output).not.toMatch(/default_permissions|default_events|hook_attributes/)
     expect(output).toContain('Dry run complete. Nothing changed.')
   })
 
-  it('on a fresh account creates the GitHub App, deploys the sign-in secrets, then uploads the sync App secrets from a 0600 file, without GITHUB_SYNC_REPOS', async () => {
+  it('on a fresh account creates the GitHub App and deploys only the sign-in secrets, from a 0600 file', async () => {
     const f = fake()
     freshAccount(f)
     approveManifest(f)
-    const upload: { path?: string, mode?: number, body?: { secrets: Record<string, { name: string, text: string }> } } = {}
-    f.cf('workers secrets bulk-edit', (call: Call) => {
-      upload.path = call.args[call.args.indexOf('--file') + 1]!
-      upload.mode = statSync(upload.path).mode & 0o777
-      upload.body = JSON.parse(readFileSync(upload.path, 'utf8'))
-      return ok('{}')
-    })
     const seen = recordSecretsFile(f)
     await init(f.session, baseOptions)
+    expect(seen.mode).toBe(0o600)
     expect(seen.content).toEqual({
       GITHUB_CLIENT_ID: 'Iv1.client',
       GITHUB_CLIENT_SECRET: 'github-client-secret',
       COOKIE_SECRET: expect.any(String),
       ALLOWED_GITHUB_IDS: '16288797',
     })
-    expect(f.cfCalls().filter(c => /^(?:deploy|workers secrets bulk-edit)/.test(c)).map(c => c.split(' --')[0])).toEqual(['deploy', 'workers secrets bulk-edit'])
-    expect(upload.mode).toBe(0o600)
-    expect(existsSync(upload.path!)).toBe(false)
-    const sync = upload.body!.secrets
-    expect(Object.keys(sync).sort()).toEqual(['GITHUB_SYNC_APP_ID', 'GITHUB_SYNC_PRIVATE_KEY', 'GITHUB_SYNC_WEBHOOK_SECRET'])
-    expect(sync.GITHUB_SYNC_APP_ID!.text).toBe('4242')
-    expect(sync.GITHUB_SYNC_PRIVATE_KEY!.text).toMatch(/^-----BEGIN PRIVATE KEY-----\n/)
-    expect(sync.GITHUB_SYNC_WEBHOOK_SECRET!.text).toBe('github-made-webhook-secret')
+    expect(f.cfCalls().filter(c => c.startsWith('workers secrets') && !c.startsWith('workers secrets list'))).toEqual([])
     const output = f.output.join('\n')
     expect(output).not.toContain('github-client-secret')
     expect(output).not.toContain('one-time-code')
@@ -237,59 +223,6 @@ describe('init', () => {
     await expect(failure).rejects.toThrow(/deploy failed/)
     await expect(failure).rejects.toThrow('The GitHub App kioku-octocat (https://github.com/settings/apps/kioku-octocat) exists, but Kioku did not store its credentials. Delete the App on its settings page')
     await expect(failure).rejects.not.toThrow('github-client-secret')
-  })
-
-  it('names the missing GITHUB_SYNC_* secrets and the --private-key-file step when their upload fails after the deploy', async () => {
-    const f = fake()
-    freshAccount(f)
-    approveManifest(f)
-    f.cf('workers secrets bulk-edit', { code: 1, stdout: '', stderr: 'upload failed' })
-    const failure = init(f.session, baseOptions)
-    await expect(failure).rejects.toThrow(/upload failed/)
-    await expect(failure).rejects.toThrow('The Worker has the sign-in secrets of the GitHub App kioku-octocat. The Worker does not have GITHUB_SYNC_APP_ID, GITHUB_SYNC_PRIVATE_KEY, GITHUB_SYNC_WEBHOOK_SECRET')
-    await expect(failure).rejects.toThrow('at https://github.com/settings/apps/kioku-octocat, then run: KIOKU_TOKEN=<token> pnpm kioku sync init --vault <vault> --repo <you>/<repository> --private-key-file <key.pem>')
-  })
-
-  it('on an interactive retry after a failed sync secret upload uploads again without a second deploy', async () => {
-    const f = fake()
-    freshAccount(f)
-    approveManifest(f)
-    let uploads = 0
-    f.cf('workers secrets bulk-edit', () => ++uploads === 1
-      ? { code: 1, stdout: '', stderr: 'upload failed' }
-      : ok('{}'))
-    await init(f.session, { ...baseOptions, yes: false })
-    expect(f.cfCalls().filter(c => /^(?:deploy|workers secrets bulk-edit)/.test(c)).map(c => c.split(' --')[0])).toEqual(['deploy', 'workers secrets bulk-edit', 'workers secrets bulk-edit'])
-  })
-
-  it('in step 4 warns that Git sync needs the GITHUB_SYNC_* secrets when only the sign-in secrets exist', async () => {
-    const f = fake()
-    existingAccount(f)
-    f.cf('workers secrets list', [
-      'GITHUB_CLIENT_ID',
-      'GITHUB_CLIENT_SECRET',
-      'COOKIE_SECRET',
-      'ALLOWED_GITHUB_IDS',
-      'GITHUB_SYNC_APP_ID',
-    ].map(name => ({ name })))
-    await init(f.session, baseOptions)
-    expect(f.output.join('\n')).toContain('The Worker does not have GITHUB_SYNC_PRIVATE_KEY, GITHUB_SYNC_WEBHOOK_SECRET, so Git sync cannot use the sign-in GitHub App.')
-  })
-
-  it('in step 4 says nothing about Git sync when the GITHUB_SYNC_* secrets exist', async () => {
-    const f = fake()
-    existingAccount(f)
-    f.cf('workers secrets list', [
-      'GITHUB_CLIENT_ID',
-      'GITHUB_CLIENT_SECRET',
-      'COOKIE_SECRET',
-      'ALLOWED_GITHUB_IDS',
-      'GITHUB_SYNC_APP_ID',
-      'GITHUB_SYNC_PRIVATE_KEY',
-      'GITHUB_SYNC_WEBHOOK_SECRET',
-    ].map(name => ({ name })))
-    await init(f.session, baseOptions)
-    expect(f.output.join('\n')).not.toContain('Git sync cannot use')
   })
 
   it('creates a new GitHub App with --rotate-github even when the secrets exist', async () => {

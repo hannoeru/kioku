@@ -37,7 +37,7 @@ Preconditions:
   - the warning about `127.0.0.1`
   - a checked `memory:read` box
   - `Vault: personal`
-- **PAT.** Run `$V mcp $RUN memory_status`. The `structuredContent` is `{"githubId":1,"login":"verify","scopes":[...3 scopes],"clientId":"pat:<uuid>","clientName":"verify","vaults":[{"name":"personal","description":"","notes":{...},"waiting_for_vectors":<n>,"sync":null}]}`. `verify` is the name the helper gives each PAT. The text names the client as `Client: "verify".`
+- **PAT.** Run `$V mcp $RUN memory_status`. The `structuredContent` is `{"githubId":1,"login":"verify","scopes":[...3 scopes],"clientId":"pat:<uuid>","clientName":"verify","vaults":[{"name":"personal","description":"","notes":{...},"waiting_for_vectors":<n>,"collections":[]}]}`. `verify` is the name the helper gives each PAT. The text names the client as `Client: "verify".`
 - **Scope refusal.** Run `RO=$($V token $RUN memory:read)`, then `KIOKU_VERIFY_TOKEN=$RO $V mcp $RUN memory_write '{"title":"x","body":"y","type":"note"}'`. The result has `isError: true` and text that starts with `Refused: memory_write needs the memory:write scope`.
 
 ## Gotchas

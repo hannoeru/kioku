@@ -1,6 +1,6 @@
 import type { AddressInfo } from 'node:net'
 import type { Session } from './session.ts'
-import { createPrivateKey, randomBytes } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 
 export const LOCAL_CALLBACK = 'http://localhost:8788/oauth/github/callback'
@@ -10,64 +10,40 @@ export interface GitHubAppManifest {
   name: string
   url: string
   description: string
-  hook_attributes: { url: string, active: boolean }
   redirect_url: string
   callback_urls?: string[]
   public: false
-  request_oauth_on_install?: false
-  default_permissions: Record<string, 'read' | 'write'>
-  default_events: string[]
 }
 
 export function githubAppManifest(name: string, origin: string, redirectUrl: string): GitHubAppManifest {
   return {
     name,
     url: PROJECT_URL,
-    description: 'Sign-in and Git sync for a self-hosted Kioku memory server. Contents read only, on the repositories where you install it.',
-    hook_attributes: { url: `${origin}/api/sync/github`, active: true },
+    description: 'Sign-in for a self-hosted Kioku memory server. It has no repository permissions and no webhook.',
     redirect_url: redirectUrl,
     callback_urls: [`${origin}/oauth/github/callback`, LOCAL_CALLBACK],
     public: false,
-    request_oauth_on_install: false,
-    default_permissions: { contents: 'read' },
-    default_events: ['push'],
   }
 }
 
 type ConvertedApp = Record<string, unknown>
 
-export interface SyncApp {
+export interface GitHubAppCredentials {
   id: string
   slug: string
-  privateKey: string
-}
-
-export interface SyncAppCredentials extends SyncApp {
-  webhookSecret: string
-}
-
-export interface GitHubAppCredentials extends SyncAppCredentials {
   clientId: string
   clientSecret: string
   htmlUrl?: string
 }
 
-export function toPkcs8(pem: string): string {
-  return createPrivateKey(pem).export({ type: 'pkcs8', format: 'pem' }) as string
-}
-
 export function readApp(app: ConvertedApp): GitHubAppCredentials | undefined {
-  if (typeof app.client_id !== 'string' || typeof app.client_secret !== 'string' || typeof app.id !== 'number'
-    || typeof app.slug !== 'string' || typeof app.pem !== 'string' || typeof app.webhook_secret !== 'string') {
+  if (typeof app.client_id !== 'string' || typeof app.client_secret !== 'string' || typeof app.id !== 'number' || typeof app.slug !== 'string')
     return undefined
-  }
   return {
     clientId: app.client_id,
     clientSecret: app.client_secret,
     id: String(app.id),
     slug: app.slug,
-    privateKey: toPkcs8(app.pem),
-    webhookSecret: app.webhook_secret,
     htmlUrl: typeof app.html_url === 'string'
       ? app.html_url
       : undefined,
@@ -88,6 +64,7 @@ function formPage(manifest: GitHubAppManifest, state: string): string {
 <script>document.getElementById('f').submit()</script>`
 }
 
+// GitHub returns a private key and a webhook secret with every new App. Kioku does not keep them, but masks them in the log.
 const SECRET_FIELDS = ['client_secret', 'pem', 'webhook_secret'] as const
 
 async function convert(session: Session, code: string): Promise<GitHubAppCredentials> {

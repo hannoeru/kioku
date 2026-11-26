@@ -7,10 +7,9 @@ export default defineConfig({
       remoteBindings: false,
       config: true,
       miniflare: {
-        outboundService: 'fake-github',
+        outboundService: 'outbound',
         serviceBindings: {
           AI: { name: 'fake-semantic', entrypoint: 'FakeAi' },
-          FAKE_GITHUB: { name: 'fake-github', entrypoint: 'FakeGitHub' },
         },
         workers: [
           {
@@ -20,9 +19,9 @@ export default defineConfig({
             compatibilityDate: '2026-11-20',
           },
           {
-            name: 'fake-github',
+            name: 'outbound',
             modules: true,
-            scriptPath: './test/fakes/github.mjs',
+            scriptPath: './test/fakes/outbound.mjs',
             compatibilityDate: '2026-11-20',
           },
         ],

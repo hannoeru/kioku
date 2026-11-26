@@ -32,7 +32,7 @@ The Worker uses the `cf` CLI and `packages/worker/cloudflare.config.ts`. Do not 
 
 - `packages/worker/`: the Worker, the vault Durable Object and the Queue consumer.
 - `packages/dashboard/`: the Vue 3 dashboard (Vite, Nuxt UI 4 on Tailwind CSS 4, TanStack Query). The Worker build serves it as static assets; see "Work on the dashboard" in `CONTRIBUTING.md`.
-- `packages/cli/`: citty and tsdown (`kioku init`, `kioku sync init`, `kioku plugin chatgpt`, import, export).
+- `packages/cli/`: citty and tsdown (`kioku init`, `kioku collection`, `kioku plugin chatgpt`, import, export).
 - `integrations/`: the Claude Code plugin (`claude/`, listed in `.claude-plugin/marketplace.json`) and the Pi package (`pi/`). Both use the skill in `claude/skills/kioku-memory/`. `kioku plugin chatgpt` copies it into the ChatGPT plugin. `claude plugin validate integrations/claude` checks the Claude plugin.
 - `packages/eval/`: the retrieval eval and its embedding cache script (`pnpm eval`).
 

@@ -2,7 +2,6 @@
 import type { CommandDef } from 'citty'
 import type { AgentDeps } from './memory.ts'
 import type { Session } from './session.ts'
-import { resolve } from 'node:path'
 import process from 'node:process'
 import { defineCommand, runMain } from 'citty'
 import { collectionCommand } from './collections.ts'
@@ -12,7 +11,6 @@ import { init } from './init.ts'
 import { getCommand, originArg, searchCommand, statusCommand } from './memory.ts'
 import { chatgptPlugin } from './plugin.ts'
 import { createSession } from './session.ts'
-import { syncInit } from './sync.ts'
 import { closeTerminal, terminalDeps } from './terminal.ts'
 
 async function guarded(session: Session, task: () => Promise<unknown>): Promise<void> {
@@ -121,39 +119,6 @@ const importCommand = defineCommand({
   },
 })
 
-const syncInitCommand = defineCommand({
-  meta: { name: 'init', description: 'Connect a vault to a private GitHub repository for Git sync: each push updates the vault. Reads the token from KIOKU_TOKEN.' },
-  args: {
-    'vault': { type: 'string', required: true, description: 'Vault to sync, for example personal.' },
-    'repo': { type: 'string', required: true, description: 'Private GitHub repository, as <owner>/<name>. kioku sync init creates it when it does not exist (it asks first).' },
-    'branch': { type: 'string', default: 'main', description: 'Branch to sync.' },
-    'origin': { type: 'string', description: 'Public origin of Kioku (default: ask, with the workers.dev URL as the default answer).' },
-    'account': { type: 'string', description: 'Cloudflare account ID (default: ask when cf can reach several).' },
-    'private-key-file': { type: 'string', description: 'Private key (.pem) of the sign-in GitHub App. Needed only when the Worker has no GITHUB_SYNC_* App secrets (a Kioku set up before sign-in and sync used one App).' },
-    'dry-run': { type: 'boolean', description: 'Print every command and request, with secrets masked, and change nothing.' },
-    'yes': { type: 'boolean', description: 'Use the defaults and do not ask questions.' },
-  },
-  async run({ args }) {
-    const session = createSession(terminalDeps(args.yes === true), args['dry-run'] === true)
-    await guarded(session, () => syncInit(session, {
-      cwd: process.cwd(),
-      vault: args.vault,
-      repo: args.repo,
-      branch: args.branch,
-      yes: args.yes === true,
-      token: process.env.KIOKU_TOKEN,
-      origin: args.origin,
-      account: args.account,
-      privateKeyFile: args['private-key-file'] && resolve(process.env.INIT_CWD ?? process.cwd(), args['private-key-file']),
-    }))
-  },
-})
-
-const syncCommand = defineCommand({
-  meta: { name: 'sync', description: 'Set up Git sync from a GitHub repository to a vault.' },
-  subCommands: { init: syncInitCommand },
-})
-
 const chatgptPluginCommand = defineCommand({
   meta: { name: 'chatgpt', description: 'Write a ChatGPT and Codex plugin for your Kioku, as a local plugin marketplace.' },
   args: {
@@ -176,7 +141,7 @@ const pluginCommand = defineCommand({
 })
 
 await runMain(defineCommand({
-  meta: { name: 'kioku', description: 'Set up, deploy, search, read, export, import and sync a self-hosted Kioku memory server.' },
+  meta: { name: 'kioku', description: 'Set up, deploy, search, read, export and import a self-hosted Kioku memory server, and keep collections of files in it.' },
   subCommands: {
     init: initCommand,
     search: guard(agent.session, searchCommand(agent)),
@@ -185,7 +150,6 @@ await runMain(defineCommand({
     collection: guard(agent.session, collectionCommand(agent)),
     export: exportCommand,
     import: importCommand,
-    sync: syncCommand,
     plugin: pluginCommand,
   },
 }))

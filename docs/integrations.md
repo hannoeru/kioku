@@ -11,7 +11,7 @@ Any MCP client can use Kioku with the URL `<origin>/mcp`. The plugins in `integr
 | Cursor, OpenCode | No plugin: add the remote server ([Cursor](#cursor), [OpenCode](#opencode)) | OAuth with GitHub, or a token in a header | No |
 | Any agent with a shell | The `kioku` CLI ([The kioku CLI for agents](#the-kioku-cli-for-agents)) | A token in `KIOKU_TOKEN` | No |
 
-The skill is `integrations/claude/skills/kioku-memory/SKILL.md`. All three plugins use this one file. It tells the agent to recall with `memory_context` and `memory_search` (`query`, or typed `searches`), to read part of a long note with `from_line` and `max_lines`, to read a folder with a `glob`, to check the vaults with `memory_status`, to change notes from Git in the repository and notes of a collection in the local file, and to use the `kioku` CLI when the MCP tools are not connected.
+The skill is `integrations/claude/skills/kioku-memory/SKILL.md`. All three plugins use this one file. It tells the agent to recall with `memory_context` and `memory_search` (`query`, or typed `searches`), to read part of a long note with `from_line` and `max_lines`, to read a folder with a `glob`, to check the vaults with `memory_status`, to change notes of a collection in the local file, and to use the `kioku` CLI when the MCP tools are not connected.
 
 ## Claude Code
 
@@ -51,7 +51,7 @@ The extension registers the MCP server `kioku` with `direct` exposure, so the mo
 
 Pi does not give the model the instructions of a `direct` server, so the extension adds them to the system prompt as a `<kioku_memory>` section. Pi connects the server only after the extension builds the first prompt of a session. So the extension saves the instructions in `kioku.json` when the server is connected, and later sessions use the saved copy from their first prompt. The first prompt after setup has only the skill.
 
-The instructions name each vault of the connection with its description and its note count, and the Git repository of a synced vault ([tools.md](tools.md#server-instructions)). The saved copy can therefore be one session old. The extension saves it again after each agent turn, and `memory_status` always gives the current numbers.
+The instructions name each vault of the connection with its description and its note count, and its collections ([tools.md](tools.md#server-instructions)). The saved copy can therefore be one session old. The extension saves it again after each agent turn, and `memory_status` always gives the current numbers.
 
 For a headless Pi, set two environment variables instead:
 

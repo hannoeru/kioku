@@ -5,38 +5,28 @@ export interface DashboardLinks {
   settings: NavigationMenuItem[]
 }
 
-export function settingsLinks(vault: string) {
-  return [
-    {
-      label: 'Vaults',
-      icon: 'i-pixelarticons-database',
-      to: { name: 'vaults' },
-    },
-    {
-      label: 'Tokens',
-      icon: 'i-pixelarticons-key',
-      to: { name: 'tokens' },
-    },
-    {
-      label: 'Connected clients',
-      icon: 'i-pixelarticons-plug',
-      to: { name: 'clients' },
-    },
-    {
-      label: 'Git sync',
-      icon: 'i-pixelarticons-git-branch',
-      to: {
-        name: 'sync',
-        query: { vault },
-      },
-    },
-    {
-      label: 'Export',
-      icon: 'i-pixelarticons-download',
-      to: { name: 'export' },
-    },
-  ] satisfies NavigationMenuItem[]
-}
+export const settingsLinks = [
+  {
+    label: 'Vaults',
+    icon: 'i-pixelarticons-database',
+    to: { name: 'vaults' },
+  },
+  {
+    label: 'Tokens',
+    icon: 'i-pixelarticons-key',
+    to: { name: 'tokens' },
+  },
+  {
+    label: 'Connected clients',
+    icon: 'i-pixelarticons-plug',
+    to: { name: 'clients' },
+  },
+  {
+    label: 'Export',
+    icon: 'i-pixelarticons-download',
+    to: { name: 'export' },
+  },
+] satisfies NavigationMenuItem[]
 
 export function dashboardLinks(vault: string, onSelect: () => void): DashboardLinks {
   const params = { vault }
@@ -74,7 +64,7 @@ export function dashboardLinks(vault: string, onSelect: () => void): DashboardLi
         to: '/settings',
         type: 'trigger',
         defaultOpen: true,
-        children: settingsLinks(vault).map(link => ({ label: link.label, to: link.to, onSelect })),
+        children: settingsLinks.map(link => ({ label: link.label, to: link.to, onSelect })),
       },
     ],
   }

@@ -1,5 +1,5 @@
 import type { Cf } from './cf.ts'
-import type { GitHubAppCredentials, SyncAppCredentials } from './github-app.ts'
+import type { GitHubAppCredentials } from './github-app.ts'
 import type { Session } from './session.ts'
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
@@ -20,12 +20,6 @@ export const SECRET_NAMES = [
   'ALLOWED_GITHUB_IDS',
 ] as const
 export type SecretName = typeof SECRET_NAMES[number]
-export const APP_SYNC_SECRET_NAMES = [
-  'GITHUB_SYNC_APP_ID',
-  'GITHUB_SYNC_PRIVATE_KEY',
-  'GITHUB_SYNC_WEBHOOK_SECRET',
-] as const
-export type AppSyncSecretName = typeof APP_SYNC_SECRET_NAMES[number]
 
 export interface InitOptions {
   cwd: string
@@ -180,14 +174,12 @@ export async function createGitHubApp(session: Session, options: { origin: strin
   if (session.dryRun) {
     session.say(`Would serve a loopback page that posts this manifest to ${GITHUB_NEW_APP_URL}?state=<random>:`)
     session.say(JSON.stringify(githubAppManifest(appName, options.origin, 'http://127.0.0.1:<port>/created'), null, 2))
-    session.say('Would then POST https://api.github.com/app-manifests/<code>/conversions and keep the client ID, the client secret, the App ID, the private key (converted to PKCS#8) and the webhook secret.')
+    session.say('Would then POST https://api.github.com/app-manifests/<code>/conversions and keep the client ID and the client secret.')
     return {
       clientId: '<GitHub App client ID>',
       clientSecret: '<GitHub App client secret>',
       id: '<GitHub App ID>',
       slug: appName,
-      privateKey: '<GitHub App private key>',
-      webhookSecret: '<GitHub App webhook secret>',
     }
   }
   const app = await runManifestFlow(session, {
@@ -200,10 +192,9 @@ export async function createGitHubApp(session: Session, options: { origin: strin
       session.io.info('Waiting for GitHub...')
     },
   })
-  session.masker.add(app.privateKey)
   session.say(`Created the GitHub App ${app.slug} (ID ${app.id}${app.htmlUrl
     ? `, ${app.htmlUrl}`
-    : ''}). Kioku keeps its client ID, client secret, private key in PKCS#8 and webhook secret.`)
+    : ''}). Kioku keeps its client ID and client secret.`)
   return app
 }
 
@@ -226,40 +217,6 @@ export async function collectSecrets(session: Session, options: { existing: Set<
       session.say(`Secret ${name} exists on the Worker. kioku init keeps it.`)
   }
   return secrets
-}
-
-export function appSyncSecrets(app: SyncAppCredentials): Record<AppSyncSecretName, string> {
-  return {
-    GITHUB_SYNC_APP_ID: app.id,
-    GITHUB_SYNC_PRIVATE_KEY: app.privateKey,
-    GITHUB_SYNC_WEBHOOK_SECRET: app.webhookSecret,
-  }
-}
-
-export async function uploadSecrets(session: Session, cf: Cf, secrets: Record<string, string>): Promise<void> {
-  const names = Object.keys(secrets)
-  if (names.length === 0) {
-    session.say('The Worker has every sync secret with the right value. Nothing to upload.')
-    return
-  }
-  const body = {
-    secrets: Object.fromEntries(names.map(name => [
-      name,
-      { type: 'secret_text', name, text: secrets[name] },
-    ])),
-  }
-  await withSecretFile('sync-secrets.json', JSON.stringify(body), async (path) => {
-    session.say(`Wrote ${names.join(', ')} to ${path} (mode 0600). It is deleted after the upload.`)
-    await cf.change([
-      'workers',
-      'secrets',
-      'bulk-edit',
-      '--worker',
-      WORKER_NAME,
-      '--file',
-      path,
-    ])
-  })
 }
 
 export async function deploy(session: Session, cf: Cf, origin: string, secrets: Partial<Record<SecretName, string>>): Promise<void> {
@@ -312,15 +269,8 @@ export async function checkDeploy(session: Session, origin: string, options: { i
   session.say(`POST ${origin}/mcp without a token: 401.`)
 }
 
-function syncSecretsHint(missing: readonly string[], settingsUrl: string): string {
-  return `The Worker does not have ${missing.join(', ')}, so Git sync cannot use the sign-in GitHub App. To turn on sync, generate a private key for the App at ${settingsUrl}, then run: KIOKU_TOKEN=<token> pnpm kioku sync init --vault <vault> --repo <you>/<repository> --private-key-file <key.pem> (docs/sync.md).`
-}
-
-function lostAppHint(app: GitHubAppCredentials, deployed: boolean): string {
-  const settingsUrl = `https://github.com/settings/apps/${app.slug}`
-  if (deployed)
-    return `The Worker has the sign-in secrets of the GitHub App ${app.slug}. ${syncSecretsHint(APP_SYNC_SECRET_NAMES, settingsUrl)}`
-  return `The GitHub App ${app.slug} (${settingsUrl}) exists, but Kioku did not store its credentials. Delete the App on its settings page (Advanced, Delete GitHub App), then run kioku init again.`
+function lostAppHint(app: GitHubAppCredentials): string {
+  return `The GitHub App ${app.slug} (https://github.com/settings/apps/${app.slug}) exists, but Kioku did not store its credentials. Delete the App on its settings page (Advanced, Delete GitHub App), then run kioku init again.`
 }
 
 function nextSteps(origin: string): string {
@@ -331,7 +281,7 @@ Next steps:
   - claude.ai: Settings, Connectors, Add custom connector, URL ${origin}/mcp
   - Claude Code and scripts: create a personal access token at ${origin}/settings/tokens, then follow docs/tokens.md
   - Local development can use the same GitHub App (callback ${LOCAL_CALLBACK}). Put its client ID and a new client secret from the app page in worker/.dev.vars.
-  - Import notes from a GitHub repository with Git sync: KIOKU_TOKEN=<token> pnpm kioku sync init --vault personal --repo <you>/<repository> (docs/sync.md)
+  - Keep a folder of Markdown files in a vault: KIOKU_TOKEN=<token> pnpm kioku collection add <folder> --name <name> --vault personal --origin ${origin} (docs/collections.md)
   - Export your memory at any time: KIOKU_TOKEN=<token> pnpm kioku export --origin ${origin}`
 }
 
@@ -356,9 +306,6 @@ export async function init(session: Session, options: InitOptions): Promise<void
   let github: GitHubAppCredentials | undefined
   if (existing.has('GITHUB_CLIENT_ID') && existing.has('GITHUB_CLIENT_SECRET') && !options.rotateGithub) {
     session.say('The Worker has GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET. Skipped (pass --rotate-github to create a new app).')
-    const missing = APP_SYNC_SECRET_NAMES.filter(name => !existing.has(name))
-    if (missing.length > 0)
-      session.io.info(syncSecretsHint(missing, 'https://github.com/settings/apps'))
   }
   else {
     github = await createGitHubApp(session, {
@@ -371,16 +318,9 @@ export async function init(session: Session, options: InitOptions): Promise<void
 
   session.say('4. Secrets and deploy')
   const secrets = await collectSecrets(session, { existing, github, githubId: user.id })
-  let deployed = false
   for (;;) {
     try {
-      if (!deployed) {
-        await deploy(session, cf, origin, secrets)
-        deployed = true
-      }
-      // cf deploy --secrets-file uploads only declared keys, and the production config does not declare the optional GITHUB_SYNC_* secrets.
-      if (github)
-        await uploadSecrets(session, cf, appSyncSecrets(github))
+      await deploy(session, cf, origin, secrets)
       break
     }
     catch (error) {
@@ -390,12 +330,9 @@ export async function init(session: Session, options: InitOptions): Promise<void
         continue
       if (!github)
         throw error
-      throw new Error(`${(error as Error).message}\n\n${lostAppHint(github, deployed)}`, { cause: error })
+      throw new Error(`${(error as Error).message}\n\n${lostAppHint(github)}`, { cause: error })
     }
   }
-
-  if (github && existing.has('GITHUB_SYNC_REPOS'))
-    session.io.info(`The new GitHub App is not installed on the vault repositories yet. Install it at https://github.com/apps/${github.slug}/installations/new and select each repository in GITHUB_SYNC_REPOS.`)
 
   session.say('5. Check')
   await checkDeploy(session, origin, poll)

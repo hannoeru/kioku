@@ -6,7 +6,7 @@
 
 - A Cloudflare account. The Workers Paid plan is recommended, because OAuth, Markdown parsing and search by meaning can go past the 10 ms CPU limit of the Free plan ([vectors.md](vectors.md#cost)).
 - Node 26 and pnpm. The repository pins Node in `mise.toml`.
-- One GitHub App for sign-in and Git sync. It holds the callback URLs for local development and for production. It has the repository permission `contents: read` and the `push` event for Git sync ([sync.md](sync.md)). You install it only on your vault repositories, so the read access reaches only those. Sign-in does not use the permission: the Worker drops your GitHub user token right after `GET /user`.
+- One GitHub App for sign-in. It holds the callback URLs for local development and for production. It has no permissions, no events and no webhook. The Worker drops your GitHub user token right after `GET /user`.
 
 ## Manual steps
 
@@ -19,8 +19,8 @@ Kioku uses the [`cf` CLI](https://developers.cloudflare.com/cf/) and `packages/w
 2. **Create one GitHub App** at GitHub, Settings, Developer settings, GitHub Apps, New GitHub App:
    - Callback URLs: `<origin>/oauth/github/callback` and `http://localhost:8788/oauth/github/callback`. One app can hold both, so local development and production share it.
    - Installable: only on this account.
-   - For Git sync ([sync.md](sync.md)): Repository permissions, Contents: Read-only. Subscribe to events: Push. Webhook: Active, URL `<origin>/api/sync/github`. Sign-in does not need these, and `kioku sync init` can add them later.
-   - Copy the Client ID and generate a client secret. For Git sync, also generate a private key; `kioku sync init --private-key-file` uses it.
+   - Webhook: clear Active. Leave every permission at No access.
+   - Copy the Client ID and generate a client secret.
 
 3. **Write the secrets** to a file outside the repository, in `.env` format:
 
@@ -64,6 +64,12 @@ After the first deploy, you can connect the repository so that each push to `mai
 - Secrets stay on the Worker. Builds do not need them.
 
 The same setup works from the terminal with `cf user tokens create`, `cf builds tokens create` and `cf builds workers create --body '<json>'`. Run `cf schema builds workers create` for the request shape. In the request, each build variable is an object, `{"value": "...", "is_secret": false}`.
+
+## Durable Object classes
+
+`exports` in `packages/worker/cloudflare.config.ts` declares each Durable Object class, and each deploy reconciles it with the namespaces that exist ([Durable Object class exports](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/)). To delete a class, remove it from the code and its binding, and change its entry to `exports.durableObject({ state: 'deleted' })`. The next deploy deletes the namespace and all of its data, with no prompt. A namespace with no entry fails the deploy with `orphaned_provisioned_namespace`. When the deploy output lists the entry under "Safe to remove from `exports`", remove it.
+
+The entry `GitSync` is such a tombstone.
 
 ## Routes
 

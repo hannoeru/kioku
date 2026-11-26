@@ -7,7 +7,6 @@ import { useApi } from '../api/client'
 import { useVault } from '../composables/useVault'
 import { dashboardLinks } from '../navigation'
 import NoteSearchPalette from './notes/NoteSearchPalette.vue'
-import SyncIndicator from './SyncIndicator.vue'
 import VaultMenu from './VaultMenu.vue'
 
 const props = defineProps<{ session: SessionResponse }>()
@@ -85,7 +84,6 @@ const userItems: DropdownMenuItem[] = [
           <div class="min-w-0 flex-1" :class="collapsed && 'w-full'">
             <VaultMenu :vaults="props.session.vaults" :collapsed="collapsed" />
           </div>
-          <SyncIndicator />
         </div>
         <div class="flex items-center gap-1" :class="collapsed && 'flex-col'">
           <UDropdownMenu :items="userItems" :content="{ align: 'center', collisionPadding: 12 }" :ui="{ content: 'w-48' }">

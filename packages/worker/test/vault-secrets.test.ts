@@ -1,10 +1,7 @@
 import type { MirrorNote } from '../src/markdown/note'
-import type { Actor } from '../src/vault/model'
 import { runInDurableObject } from 'cloudflare:test'
 import { describe, expect, it } from 'vitest'
 import { actor, created, note, openVault, rejection } from './fixtures/vault'
-
-const gitSync: Actor = { clientId: 'git-sync', clientName: 'Git sync', githubId: 1001 }
 
 function token(): string {
   return `ghp_${crypto.randomUUID().replaceAll('-', '')}aB3d`
@@ -144,34 +141,23 @@ describe('secret scan of every note field', () => {
     }
   })
 
-  it('rejects a synced file with a token in topic_key or tags', async () => {
-    for (const fields of [
-      { topic_key: `ci/${token()}`, tags: [] },
+  it('refuses a collection file with a token in a tag, and makes no note', async () => {
+    const vault = openVault()
+    await vault.putCollection({ name: 'docs' })
+    const results = await vault.uploadCollectionFiles(actor, {
+      name: 'docs',
+      files: [
+        { path: 'deploy.md', content: `---\ntags: [${token()}]\n---\nNo secret here.\n` },
+      ],
+    })
+    expect(results).toEqual([
       {
-        topic_key: null,
-        tags: [
-          token(),
-        ],
+        path: 'deploy.md',
+        status: 'refused',
+        reason: expect.stringContaining('does not store secrets'),
       },
-    ]) {
-      const vault = openVault()
-      const result = await vault.applySyncedFile(gitSync, {
-        id: null,
-        path: 'inbox/Deploy notes',
-        fields: {
-          title: 'Deploy notes',
-          type: 'note',
-          pinned: false,
-          ...fields,
-        },
-        extra_frontmatter: {},
-        body: 'No secret here.',
-      })
-      expect(result, JSON.stringify(fields)).toMatchObject({
-        status: 'rejected',
-        rules: ['github-pat'],
-      })
-    }
+    ])
+    expect((await vault.list(actor, {})).items).toEqual([])
   })
 })
 

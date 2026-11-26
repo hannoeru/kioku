@@ -42,10 +42,6 @@ export type CreateTokenBody = Input<typeof Contract.createTokenBody>
 export type CreateVaultBody = Input<typeof Contract.createVaultBody>
 export type EditVaultBody = Input<typeof Contract.editVaultBody>
 
-export type SyncStatusResponse = Contract.SyncStatusResponse
-export type SyncIssue = SyncStatusResponse['issues'][number]
-export type SyncIssueReason = SyncIssue['reason']
-
 export type EditOp = EditNoteBody['ops'][number]
 export type Note = Contract.NoteResponse['note']
 export type NoteSummary = Contract.ListNotesResponse['items'][number]

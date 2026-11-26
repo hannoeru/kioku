@@ -4,15 +4,13 @@ import type { AuthBindings } from '../../auth/routes'
 import type { TokenRecord } from '../../tokens/store'
 import type { Actor } from '../../vault/model'
 import type { VaultInfo } from '../../vault/registry'
-import type { ApiError, AuditResponse, ClientsResponse, CreateNoteResponse, CreateTokenResponse, CreateVaultResponse, DriftReport, EditNoteResponse, EditVaultResponse, ForgetNoteResponse, ListNotesResponse, NoteResponse, NoteVersionResponse, RestoreNoteResponse, SearchNotesResponse, SessionResponse, SyncStatusResponse, TokensResponse, TokenSummary, UnarchiveNoteResponse, VaultsResponse, VersionsResponse } from './contract'
+import type { ApiError, AuditResponse, ClientsResponse, CreateNoteResponse, CreateTokenResponse, CreateVaultResponse, DriftReport, EditNoteResponse, EditVaultResponse, ForgetNoteResponse, ListNotesResponse, NoteResponse, NoteVersionResponse, RestoreNoteResponse, SearchNotesResponse, SessionResponse, TokensResponse, TokenSummary, UnarchiveNoteResponse, VaultsResponse, VersionsResponse } from './contract'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { parseSignInConfig } from '../../auth/config'
 import { sameSecret } from '../../auth/crypto'
 import { clearSession, readSession, sessionCsrfToken } from '../../auth/session'
 import { hybridSearch, writeWithDedup } from '../../search/hybrid'
-import { syncRemote } from '../../sync/config'
-import { gitSyncStub } from '../../sync/stub'
 import { createToken, listTokens, revokeToken } from '../../tokens/store'
 import { noteIdSchema, versionSchema } from '../../vault/inputs'
 import { registeredVaults, vaultNames, vaultRegistry } from '../../vault/registry'
@@ -31,14 +29,6 @@ interface V1 {
 type V1Context = Context<V1>
 
 const safeMethods = new Set(['GET', 'HEAD'])
-const syncOff: SyncStatusResponse = {
-  enabled: false,
-  remote: null,
-  synced_commit: null,
-  last_run_at: null,
-  last_error: null,
-  issues: [],
-}
 const versionParam = z.coerce.number().pipe(versionSchema)
 
 function parsed<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
@@ -260,29 +250,6 @@ export function apiV1Routes(publicOrigin: string) {
   })
 
   app.get('/vaults/:vault/drift', async c => c.json(await vaultStub(c.env, vaultName(c)).drift() satisfies DriftReport))
-
-  app.get('/vaults/:vault/sync', async (c) => {
-    const remote = syncRemote(c.env, vaultName(c))
-    if (!remote)
-      return c.json(syncOff)
-    const { vault: _vault, ...where } = remote
-    const status = await gitSyncStub(c.env, remote.vault).status()
-    return c.json({ enabled: true, remote: where, ...status } satisfies SyncStatusResponse)
-  })
-
-  app.post('/vaults/:vault/sync/run', async (c) => {
-    const remote = syncRemote(c.env, vaultName(c))
-    if (!remote)
-      throw new ApiFailure('conflict', `Git sync is off for vault ${vaultName(c)}. See docs/sync.md to turn it on.`)
-    const { vault: _vault, ...where } = remote
-    const status = await gitSyncStub(c.env, remote.vault).run()
-    return c.json({ enabled: true, remote: where, ...status } satisfies SyncStatusResponse, 202)
-  })
-
-  app.delete('/vaults/:vault/sync/issues', async (c) => {
-    await gitSyncStub(c.env, vaultName(c)).clearIssues()
-    return c.body(null, 204)
-  })
 
   app.get('/tokens', async (c) => {
     const tokens = await listTokens(c.env.OAUTH_KV)

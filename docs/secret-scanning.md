@@ -1,6 +1,6 @@
 # Secret scanning
 
-Kioku does not store secrets. The vault Durable Object calls `scanForSecrets(text)` from `packages/worker/src/secrets/scan.ts` on each write, edit, restore, import and Git sync file. The scan covers every field that the change writes: the title, the body, the path, the topic key, the tags, the source and the extra frontmatter. Each of them goes to the R2 mirror. The scan also covers the `reason` of an archive, a delete and an un-archive, because Kioku keeps it in the audit summary and in the tombstone. If the scan returns findings, the change fails, and `describeSecretFindings(findings)` gives the reason that goes back to the agent. The reason names the rule, the line and the first characters of each secret. It never contains the full secret.
+Kioku does not store secrets. The vault Durable Object calls `scanForSecrets(text)` from `packages/worker/src/secrets/scan.ts` on each write, edit, restore, import and collection file. The scan covers every field that the change writes: the title, the body, the path, the topic key, the tags, the source and the extra frontmatter. Each of them goes to the R2 mirror. The scan also covers the `reason` of an archive, a delete and an un-archive, because Kioku keeps it in the audit summary and in the tombstone. If the scan returns findings, the change fails, and `describeSecretFindings(findings)` gives the reason that goes back to the agent. The reason names the rule, the line and the first characters of each secret. It never contains the full secret.
 
 ```ts
 interface SecretFinding {

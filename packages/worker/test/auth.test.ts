@@ -325,7 +325,6 @@ describe('dynamic client registration flow', () => {
           description: '',
           notes: { active: 0, superseded: 0, archived: 0 },
           waiting_for_vectors: 0,
-          sync: null,
           collections: [],
         },
       ],

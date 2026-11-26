@@ -1,6 +1,6 @@
 # Collections
 
-A collection is a named folder of Markdown files that you keep outside Kioku, for example a docs folder on your laptop. Kioku keeps one note for each file in one vault. Every agent can search and read these notes, but no agent can change them. You change the files, and `kioku collection sync` sends the changes to Kioku ([cli.md](cli.md)).
+A collection is a named folder of Markdown files that you keep outside Kioku, for example a docs folder on your laptop or in a Git repository. Kioku keeps one note for each file in one vault. Every agent can search and read these notes, but no agent can change them. You change the files, and `kioku collection sync` sends the changes to Kioku ([cli.md](cli.md)).
 
 The code is in `packages/worker/src/api/collections.ts` (the routes), `packages/worker/src/vault/collections.ts` (the names, limits and schemas) and `packages/worker/src/vault.ts` (the vault Durable Object methods).
 
@@ -20,7 +20,7 @@ The code is in `packages/worker/src/api/collections.ts` (the routes), `packages/
 
 ## Read-only notes
 
-A note in the folder of a collection changes only through its file. The same check refuses changes to notes from Git ([sync.md](sync.md)), with another message. For a collection note, the message is:
+A note in the folder of a collection changes only through its file. The message is:
 
 ```text
 This note comes from the collection <name>. Change the file <relative path>.md and run kioku collection sync.
@@ -33,8 +33,6 @@ These calls get this message, and Kioku writes nothing:
 - `memory_edit` with `set_frontmatter` that moves a note into the folder of a collection, and the restore of an old version.
 - The dashboard editor and the REST API: `PATCH /api/v1/vaults/<vault>/notes/<id>` answers 409 `conflict` with the message.
 - `kioku import` of a file whose path is in the folder of a collection: Kioku skips it as `invalid`.
-
-A Git sync file whose path is in the folder of a collection is a sync issue (`invalid`).
 
 Read, search, context, glob reads and the export work as for any note. To search one collection, give `filters.path_prefix: "<name>/"` to `memory_search`. To read a whole collection, use `memory_read` with `glob: "<name>/**"`.
 
@@ -67,3 +65,56 @@ Each route needs a personal access token (`Authorization: Bearer kioku_pat_…`)
 - work: 42 active notes. Work notes.
   - Collection handbook (search it with filters.path_prefix "handbook/"): The team handbook. Its notes are read-only.
 ```
+
+## Keep a repository folder in step
+
+To keep a folder of a GitHub repository in a vault, run `kioku collection add` in a GitHub Actions workflow of that repository. `collection add` creates or updates the collection and then syncs it, so the same command is correct on the first run and on each later run. A runner has no configuration file, and `add` writes a new one each time.
+
+1. Create a personal access token with `memory:write` on the vault ([tokens.md](tokens.md)).
+2. In the repository, add the secret `KIOKU_TOKEN` with the token, and the variable `KIOKU_ORIGIN` with the origin of Kioku (Settings, Secrets and variables, Actions).
+3. Add `.github/workflows/kioku.yml`. Change `docs`, `handbook`, `work` and the description:
+
+```yaml
+name: Kioku collection
+
+on:
+  push:
+    branches: [main]
+    paths: ['docs/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One sync at a time: a second push waits for the first sync.
+concurrency:
+  group: kioku-collection
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: hannoeru/kioku
+          path: .kioku
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: .kioku/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: pnpm --dir .kioku install --frozen-lockfile --prod --filter @kioku/cli
+      - run: node .kioku/packages/cli/src/index.ts collection add docs --name handbook --vault work --description "The team handbook"
+        env:
+          KIOKU_ORIGIN: ${{ vars.KIOKU_ORIGIN }}
+          KIOKU_TOKEN: ${{ secrets.KIOKU_TOKEN }}
+```
+
+- The second checkout gets the Kioku CLI. Use the repository and branch that you deploy from (add `ref:`), so the CLI and the Worker agree. If that repository is private, add `token:` with a fine-grained token that can read its contents.
+- The CLI runs from its source with Node 26, as `pnpm kioku` does. `--prod --filter @kioku/cli` installs only its two dependencies, `citty` and `zod`, so the job does not build the CLI or install the Worker.
+- The sync skips folders that start with `.`, so `.kioku` never becomes part of a collection.
+- A deleted file archives its note on the next run. A file that the server refuses fails nothing: the job prints the reason, and the next run sends the file again.

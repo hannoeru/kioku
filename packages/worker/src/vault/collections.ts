@@ -1,5 +1,7 @@
 import { z } from 'zod'
 import { noteTypes } from '../markdown/note'
+import { bodySchema, noteIdSchema } from './inputs'
+import { notePathSchema, tagsSchema, titleSchema } from './model'
 
 export const COLLECTION_PLAN_FILES_MAX = 10_000
 export const COLLECTION_UPLOAD_FILES_MAX = 50
@@ -36,6 +38,16 @@ export const collectionPlanInputSchema = collectionPlanBody.extend({ name: colle
 export const collectionFilesInputSchema = collectionFilesBody.extend({ name: collectionNameSchema })
 export const collectionRemoveInputSchema = collectionRemoveBody.extend({ name: collectionNameSchema })
 
+// The note that a collection file makes. `id` is the note of the file state, or null for a new file.
+export const collectionNoteSchema = z.strictObject({
+  id: noteIdSchema.nullable(),
+  path: notePathSchema,
+  title: titleSchema,
+  tags: tagsSchema,
+  body: bodySchema,
+})
+
+export type CollectionNote = z.output<typeof collectionNoteSchema>
 export type CollectionPutInput = z.input<typeof collectionPutInputSchema>
 export type CollectionPlanInput = z.input<typeof collectionPlanInputSchema>
 export type CollectionFilesInput = z.input<typeof collectionFilesInputSchema>

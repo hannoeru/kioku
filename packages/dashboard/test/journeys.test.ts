@@ -2,7 +2,7 @@ import type { Mounted } from './harness'
 import { onlineManager } from '@tanstack/vue-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CSRF_HEADER } from '../src/api/types'
-import { note, noteId, otherId, session, summary, syncIssue, syncOn, versions } from './fixtures'
+import { note, noteId, otherId, session, summary, versions } from './fixtures'
 import { button, dialog, FakeServer, mountApp, pageText, settle } from './harness'
 
 const notePath = `/api/v1/vaults/personal/notes/${noteId}`
@@ -606,44 +606,5 @@ describe('dashboard journeys', () => {
     button('I saved the token', dialog()).click()
     await vi.waitFor(() => expect(pageText()).not.toContain('kioku_pat_secret-value'))
     await vi.waitFor(() => expect(app.wrapper.find('button[aria-label="Revoke laptop"]').exists()).toBe(true))
-  })
-
-  it('starts a sync run from Git sync, shows the status it answers and confirms with a toast', async () => {
-    const server = new FakeServer()
-      .on('GET /api/v1/vaults/personal/sync', syncOn())
-      .on('POST /api/v1/vaults/personal/sync/run', syncOn({ last_error: 'GitHub answered 502.' }), 202)
-    await open('/settings/sync', server)
-
-    button('Sync now').click()
-    await vi.waitFor(() => expect(pageText()).toContain('Sync started.'))
-    expect(server.callsTo('POST /api/v1/vaults/personal/sync/run')).toHaveLength(1)
-    expect(server.callsTo('POST /api/v1/vaults/personal/sync/run')[0]!.headers.get('X-Kioku-CSRF')).toBe('csrf-token-1')
-    expect(pageText()).toContain('GitHub answered 502.')
-    expect(document.body.querySelector('[data-sync-state]')?.getAttribute('data-sync-state')).toBe('error')
-  })
-
-  it('clears the sync issues only after confirmation and then shows the empty list', async () => {
-    let issues = [syncIssue]
-    const server = new FakeServer()
-      .on('GET /api/v1/vaults/personal/sync', () => syncOn({ issues }))
-      .on('DELETE /api/v1/vaults/personal/sync/issues', () => {
-        issues = []
-      }, 204)
-    await open('/settings/sync', server)
-    expect(pageText()).toContain('Meeting notes.md')
-
-    button('Clear issues').click()
-    await vi.waitFor(() => expect(dialog().textContent).toContain('Clear the sync issues?'))
-    button('Cancel', dialog()).click()
-    await settle()
-    expect(server.callsTo('DELETE /api/v1/vaults/personal/sync/issues')).toHaveLength(0)
-
-    button('Clear issues').click()
-    await vi.waitFor(() => expect(dialog().textContent).toContain('Clear the sync issues?'))
-    button('Clear issues', dialog()).click()
-    await vi.waitFor(() => expect(pageText()).toContain('No issues. Every file in Git is in the vault.'))
-    expect(server.callsTo('DELETE /api/v1/vaults/personal/sync/issues')).toHaveLength(1)
-    expect(server.callsTo('DELETE /api/v1/vaults/personal/sync/issues')[0]!.headers.get('X-Kioku-CSRF')).toBe('csrf-token-1')
-    expect(pageText()).toContain('Cleared the sync issues.')
   })
 })
