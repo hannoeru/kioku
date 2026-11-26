@@ -146,6 +146,7 @@ export interface KeywordPlan {
   titleLike: string[]
   excludeWord: string[]
   excludeTrigram: string[]
+  excludeSubstring: string[]
   snippetTerms: string[]
 }
 
@@ -158,6 +159,7 @@ function titlesOnly(text: string): KeywordPlan {
     titleLike: [text],
     excludeWord: [],
     excludeTrigram: [],
+    excludeSubstring: [],
     snippetTerms: [text],
   }
 }
@@ -173,11 +175,13 @@ export function plainKeywords(query: string): KeywordPlan {
     titleLike: terms.filter(isShort),
     excludeWord: [],
     excludeTrigram: [],
+    excludeSubstring: [],
     snippetTerms: terms,
   }
 }
 
-// A lex item: plain terms as in a plain query, plus phrases, prefixes and negations. A negated part removes each note that contains it, also inside a longer word.
+// A lex item: plain terms as in a plain query, plus phrases, prefixes and negations. A negated part removes each note that contains it, also inside a longer word:
+// the trigram index finds a part of 3 or more code points, and a substring test of the title and body finds a shorter one.
 export function lexKeywords(query: string): KeywordPlan {
   const parts = parseLex(query)
   const negated = parts.filter(part => part.negated)
@@ -197,6 +201,7 @@ export function lexKeywords(query: string): KeywordPlan {
     titleLike: terms.filter(part => !part.phrase && isShort(part.text)).map(part => part.text),
     excludeWord: negated.map(word),
     excludeTrigram: negated.filter(part => !isShort(part.text)).map(part => quoteFtsString(part.text)),
+    excludeSubstring: negated.filter(part => isShort(part.text)).map(part => part.text),
     snippetTerms: terms.map(part => part.text),
   }
 }

@@ -98,15 +98,13 @@ export function searchPlan(request: SearchRequest): SearchPlan {
     }
     if (vector) {
       plan.vectors.push({ vector, weight })
+      if (type === 'vec')
+        plan.snippetTerms.push(...keywordTerms(query))
+      return
     }
-    else {
-      plan.keyword.push({
-        plan: plainKeywords(query),
-        weight,
-      })
-    }
-    if (type === 'vec')
-      plan.snippetTerms.push(...keywordTerms(query))
+    const keywords = plainKeywords(query)
+    plan.keyword.push({ plan: keywords, weight })
+    plan.snippetTerms.push(...keywords.snippetTerms)
   })
   return plan
 }
@@ -145,7 +143,7 @@ function titleLikeIds(sql: SqlStorage, terms: string[], filter: NoteFilter): str
   ).toArray().map(row => row.id)
 }
 
-function excluding(filter: NoteFilter, { excludeWord, excludeTrigram }: KeywordPlan): NoteFilter {
+function excluding(filter: NoteFilter, { excludeWord, excludeTrigram, excludeSubstring }: KeywordPlan): NoteFilter {
   const parts = [
     filter,
     ...(excludeWord.length > 0
@@ -168,6 +166,13 @@ function excluding(filter: NoteFilter, { excludeWord, excludeTrigram }: KeywordP
           },
         ]
       : []),
+    ...excludeSubstring.map(text => ({
+      where: 'instr(lower(notes.title), lower(?)) = 0 AND instr(lower(notes.body), lower(?)) = 0',
+      params: [
+        text,
+        text,
+      ],
+    })),
   ]
   return {
     where: parts.map(part => `(${part.where})`).join(' AND '),

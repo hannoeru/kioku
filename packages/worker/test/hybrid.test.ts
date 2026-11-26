@@ -249,6 +249,25 @@ describe('memory_search with typed searches', () => {
     expect(ids(result)).toEqual([keywordOnly.id, both.id])
   })
 
+  it('takes the snippet of a hyde keyword hit from its matching line when the embedding fails', async () => {
+    const connection = await writer()
+    const found = await write(connection, 'Shipping', 'Intro line.\n\nThe changelog lives in RELEASING.md.')
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const result = await withAi(failingAi, () => tool(connection, 'memory_search', {
+      searches: [
+        { type: 'hyde', query: 'RELEASING.md' },
+      ],
+    }))
+    error.mockRestore()
+    expect(result.structuredContent.results).toEqual([
+      expect.objectContaining({
+        id: found.id,
+        line: 3,
+        snippet: ['The changelog lives in RELEASING.md.'],
+      }),
+    ])
+  })
+
   it('applies phrase, negation and prefix syntax in lex items, and keeps them literal in a plain query', async () => {
     const connection = await writer()
     const pool = await write(connection, 'Connection pool limit', 'The connection pool has 20 connections. Redis is not involved.')
@@ -264,6 +283,21 @@ describe('memory_search with typed searches', () => {
     expect(ids(await lex('pool -"redis connection"')).sort()).toEqual([pool.id, words.id].sort())
     expect(ids(await lex('conn*')).sort()).toEqual([pool.id, redis.id, words.id].sort())
     expect(ids(await tool(connection, 'memory_search', { query: '-redis' }))).toEqual(expect.arrayContaining([pool.id, redis.id]))
+  })
+
+  it('removes the notes that contain a negated lex term shorter than 3 code points inside a longer word', async () => {
+    const connection = await writer()
+    const tokyo = await write(connection, 'Trip notes', '東京に行った')
+    const osaka = await write(connection, 'Trip plan', '大阪の話')
+    const jsx = await write(connection, 'Trip JSX', 'A jsx component for the trip page')
+    const lex = (query: string) => tool(connection, 'memory_search', {
+      searches: [
+        { type: 'lex', query },
+      ],
+    })
+    expect(ids(await lex('trip')).sort()).toEqual([tokyo.id, osaka.id, jsx.id].sort())
+    expect(ids(await lex('trip -東京')).sort()).toEqual([osaka.id, jsx.id].sort())
+    expect(ids(await lex('trip -JS')).sort()).toEqual([tokyo.id, osaka.id].sort())
   })
 })
 
@@ -390,6 +424,19 @@ describe('memory_context topic', () => {
     expect(keyword.structuredContent.related).toEqual([])
     const hybrid = await tool(connection, 'memory_context', { topic: 'release process', timeframe: '1h' })
     expect(hybrid.structuredContent.related.map((item: { id: string }) => item.id)).toEqual([note.id])
+  })
+  it('embeds the topic once for all vaults', async () => {
+    const connection = await writer([
+      testVaultName(),
+      testVaultName(),
+      testVaultName(),
+    ])
+    const { ai, calls } = recordingAi()
+    const result = await withAi(ai, () => tool(connection, 'memory_context', { vaults: '*', topic: 'release process' }))
+    expect(result.isError, text(result)).toBeFalsy()
+    expect(calls).toEqual([
+      ['release process'],
+    ])
   })
 })
 

@@ -36,12 +36,12 @@ function asError(error: unknown): Error {
     : new Error(String(error))
 }
 
-async function embedOrError(vault: string, text: string, purpose: string): Promise<number[] | Error> {
+async function embedOrError(vaults: readonly string[], text: string, purpose: string): Promise<number[] | Error> {
   try {
     return await embedQuery(env.AI, text)
   }
   catch (error) {
-    console.error(`semantic ${purpose} failed; using keyword only`, { vault, error })
+    console.error(`semantic ${purpose} failed; using keyword only`, { vaults, error })
     return asError(error)
   }
 }
@@ -82,8 +82,9 @@ export async function hybridSearch(vault: string, actor: Actor, input: SearchReq
   }
 }
 
-export async function topicVector(vault: string, topic: string): Promise<number[] | undefined> {
-  const found = await embedOrError(vault, topic, 'topic search')
+// The topic vector of a context call, once for all its vaults.
+export async function topicVector(vaults: readonly string[], topic: string): Promise<number[] | undefined> {
+  const found = await embedOrError(vaults, topic, 'topic search')
   return found instanceof Error
     ? undefined
     : found
@@ -100,7 +101,7 @@ function provenanceSource(source: Source | undefined, actor: Actor): Source {
 }
 
 export async function writeWithDedup(vault: string, actor: Actor, { source, ...input }: Omit<WriteInput, 'vector'>): Promise<DedupWriteResult> {
-  const found = await embedOrError(vault, dedupText(input.title, input.body), 'duplicate check')
+  const found = await embedOrError([vault], dedupText(input.title, input.body), 'duplicate check')
   const written = await vaultStub(env, vault).write(actor, {
     ...input,
     source: provenanceSource(source, actor),

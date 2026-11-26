@@ -71,10 +71,10 @@ export async function contextOfVaults(vaults: readonly string[], actor: Actor, i
   const least = budgetTokensSchema.minValue!
   if (share < least)
     throw new Error(`Refused: budget_tokens ${input.budget_tokens} gives each of ${vaults.length} vaults less than ${least} tokens. Raise budget_tokens to at least ${least * vaults.length} or ask for fewer vaults.`)
+  const vector = input.topic
+    ? await topicVector(vaults, input.topic)
+    : undefined
   const parts = await Promise.all(vaults.map(async (vault) => {
-    const vector = input.topic
-      ? await topicVector(vault, input.topic)
-      : undefined
     const context = await vaultStub(env, vault).context(actor, {
       ...input,
       budget_tokens: share,
