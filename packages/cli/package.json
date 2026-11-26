@@ -16,7 +16,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "citty": "0.2.2"
+    "citty": "0.2.2",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "26.6.6",

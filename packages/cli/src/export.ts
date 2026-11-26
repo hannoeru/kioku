@@ -4,10 +4,10 @@ import { rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { parsePublicOrigin } from './origin.ts'
+import { connect } from './connection.ts'
 
 export interface ExportOptions {
-  origin: string
+  origin: string | undefined
   token: string | undefined
   vault?: string
   out?: string
@@ -22,16 +22,13 @@ function attachmentName(header: string | null): string | undefined {
 }
 
 export async function exportVault(session: Session, options: ExportOptions): Promise<string> {
-  if (!options.token)
-    throw new Error('Set KIOKU_TOKEN to a personal access token with the memory:read scope. Create one at <origin>/settings/tokens.')
-  session.masker.add(options.token)
-  const origin = parsePublicOrigin(options.origin)
+  const { origin, token } = connect(session, options.origin, options.token)
   const url = new URL('/api/export', origin)
   if (options.vault)
     url.searchParams.set('vault', options.vault)
   session.say(`GET ${url}`)
   const response = await session.fetch(url, {
-    headers: { authorization: `Bearer ${options.token}` },
+    headers: { authorization: `Bearer ${token}` },
   })
   if (response.status === 401) {
     throw new Error(`${origin} refused KIOKU_TOKEN (401). Use a personal access token with the memory:read scope${options.vault

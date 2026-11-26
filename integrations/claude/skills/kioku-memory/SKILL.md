@@ -26,6 +26,15 @@ Kioku is the user's memory, shared by all their AI tools. A note you write here 
 
 When `memory_write` returns `duplicates`, nothing was written. Edit the existing note, or write again with `on_duplicate: "create"` only when the notes are really different.
 
+## Use the CLI
+
+When the Kioku MCP tools are not connected but you have a shell with `KIOKU_ORIGIN` and `KIOKU_TOKEN` set, use the `kioku` CLI (`pnpm kioku` in a Kioku checkout). It calls the same tools and prints their text; add `--json` for the structured result.
+
+- `kioku search "<query>"`, or typed searches in order: `kioku search --lex '"phrase" -term' --vec "<question>"`. Filters: `--vault`, `--vaults a,b|*`, `--path-prefix`, `--type`, `--tag`, `-n`. `--files` prints `memory://<vault>/<path>:<line>` for each hit.
+- `kioku get <id|path|memory://url>[:<from_line>[:<max_lines>]]`, or `kioku get --glob 'projects/kioku/**'`.
+- `kioku status` shows the vaults and their collections.
+- Notes of a collection come from the user's local files and are read-only: tell the user to change the file and run `kioku collection sync`.
+
 ## Forget
 
 Forget only when the user asks. `memory_forget` with `mode: "archive"` is the default. Use `mode: "delete"` only when the user clearly asks to delete for good.
