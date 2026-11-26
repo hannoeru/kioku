@@ -97,7 +97,7 @@ const importCommand = defineCommand({
 })
 
 const syncInitCommand = defineCommand({
-  meta: { name: 'init', description: 'Connect a vault to a private GitHub repository for Git sync (Obsidian). Reads the token from KIOKU_TOKEN.' },
+  meta: { name: 'init', description: 'Connect a vault to a private GitHub repository for Git sync: each push updates the vault. Reads the token from KIOKU_TOKEN.' },
   args: {
     'vault': { type: 'string', required: true, description: 'Vault to sync, for example personal.' },
     'repo': { type: 'string', required: true, description: 'Private GitHub repository, as <owner>/<name>. kioku sync init creates it when it does not exist (it asks first).' },
@@ -125,7 +125,7 @@ const syncInitCommand = defineCommand({
 })
 
 const syncCommand = defineCommand({
-  meta: { name: 'sync', description: 'Set up Git sync between a vault and a GitHub repository.' },
+  meta: { name: 'sync', description: 'Set up Git sync from a GitHub repository to a vault.' },
   subCommands: { init: syncInitCommand },
 })
 

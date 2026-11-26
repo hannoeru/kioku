@@ -157,8 +157,6 @@ describe('secret scan of every note field', () => {
       const vault = openVault()
       const result = await vault.applySyncedFile(gitSync, {
         id: null,
-        base_version: null,
-        tracked: false,
         path: 'inbox/Deploy notes',
         fields: {
           title: 'Deploy notes',

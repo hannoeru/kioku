@@ -13,8 +13,6 @@ const secret = `ghp_${crypto.randomUUID().replaceAll('-', '')}aB3d`
 function file(path: string, body: string, extra: Partial<SyncedFileInput> = {}): SyncedFileInput {
   return {
     id: null,
-    base_version: null,
-    tracked: false,
     path,
     fields: {
       title: path.split('/').at(-1)!,
@@ -100,7 +98,7 @@ describe('applySyncedFile', () => {
     })
   })
 
-  it('updates the whole note when the base version is current, including extra frontmatter, with audit "sync vN"', async () => {
+  it('updates the whole note, including extra frontmatter, with audit "sync vN"', async () => {
     const vault = openVault()
     const { id } = await created(vault, note('Primary store', 'Durable Objects.', {
       type: 'decision',
@@ -109,7 +107,6 @@ describe('applySyncedFile', () => {
     }))
     const { result, jobs } = await captureJobs(vault, instance => instance.applySyncedFile(gitSync, file('decision/primary-store', 'Durable Objects, one per vault.', {
       id,
-      base_version: 1,
       fields: {
         title: 'Primary store',
         type: 'decision',
@@ -142,7 +139,7 @@ describe('applySyncedFile', () => {
     expect(items[0]).toMatchObject({ op: 'sync', summary: 'sync v2: changed tags,pinned,body,extra_frontmatter' })
   })
 
-  it('moves the note when the file moved and the version is current', async () => {
+  it('moves the note when the file moved', async () => {
     const vault = openVault()
     const { id, path } = await created(vault, note('Primary store', 'Body.'))
     const current = (await vault.read(agent, {
@@ -151,7 +148,6 @@ describe('applySyncedFile', () => {
     })).notes[0]!
     const { result, jobs } = await captureJobs(vault, instance => instance.applySyncedFile(gitSync, file('archive/Primary store', 'Body.', {
       id,
-      base_version: 1,
       fields: {
         title: current.title,
         type: current.type,
@@ -169,7 +165,6 @@ describe('applySyncedFile', () => {
     const { id, path } = await created(vault, note('Same', 'Body.'))
     expect(await vault.applySyncedFile(gitSync, file(path, 'Body.', {
       id,
-      base_version: 1,
       fields: {
         title: 'Same',
         type: 'fact',
@@ -180,7 +175,7 @@ describe('applySyncedFile', () => {
     }))).toEqual({ status: 'unchanged', id, version: 1 })
   })
 
-  it('answers conflict and changes nothing when the note changed in Kioku after the base version', async () => {
+  it('overwrites the note when it changed in Kioku since the last sync, because Git wins', async () => {
     const vault = openVault()
     const { id, path } = await created(vault, note('Moving', 'v1.'))
     await vault.edit(agent, {
@@ -190,24 +185,24 @@ describe('applySyncedFile', () => {
         { op: 'append', text: 'agent line' },
       ],
     })
-    expect(await vault.applySyncedFile(gitSync, file(path, 'from Obsidian', { id, base_version: 1 }))).toEqual({ status: 'conflict', id, current_version: 2 })
+    expect(await vault.applySyncedFile(gitSync, file(path, 'from Git', { id }))).toEqual({ status: 'updated', id, version: 3 })
     expect((await vault.read(agent, {
       refs: [id],
       include_links: false,
-    })).notes[0]!.body).toContain('agent line')
+    })).notes[0]!.body).toBe('from Git')
   })
 
-  it('answers conflict for a new file at a path that another note holds', async () => {
+  it('applies a new file without an id to the note at its path', async () => {
     const vault = openVault()
     const { id, path } = await created(vault, note('Held', 'Body.'))
-    expect(await vault.applySyncedFile(gitSync, file(path, 'other'))).toEqual({ status: 'conflict', id, current_version: 1 })
+    expect(await vault.applySyncedFile(gitSync, file(path, 'other'))).toEqual({ status: 'updated', id, version: 2 })
   })
 
   it('answers invalid when a tracked note would move onto the path of another note', async () => {
     const vault = openVault()
     const first = await created(vault, note('First', 'Body.'))
     const second = await created(vault, note('Second', 'Body.'))
-    expect(await vault.applySyncedFile(gitSync, file(second.path, 'Body.', { id: first.id, base_version: 1 }))).toEqual({
+    expect(await vault.applySyncedFile(gitSync, file(second.path, 'Body.', { id: first.id }))).toEqual({
       status: 'invalid',
       message: `path ${second.path} is in use by note ${second.id}`,
     })
@@ -216,7 +211,7 @@ describe('applySyncedFile', () => {
   it('rejects a file with a secret, records sync_rejected and does not write over the note', async () => {
     const vault = openVault()
     const { id, path } = await created(vault, note('Keys', 'No keys here.'))
-    const result = await vault.applySyncedFile(gitSync, file(path, `token ${secret}`, { id, base_version: 1 }))
+    const result = await vault.applySyncedFile(gitSync, file(path, `token ${secret}`, { id }))
     expect(result).toMatchObject({
       status: 'rejected',
       rules: ['github-pat'],
@@ -259,7 +254,6 @@ describe('applySyncedFile', () => {
       path: '日記/会議 メモ 2026.md',
       blob_sha: '0'.repeat(40),
       note_id: null,
-      base_version: null,
     }, new TextEncoder().encode(text))
     expect(input.kind).toBe('input')
     const result = await vault.applySyncedFile(gitSync, (input as { input: SyncedFileInput }).input)
@@ -282,7 +276,6 @@ describe('applySyncedFile', () => {
       path: '日記/会議 メモ 2026.md',
       blob_sha: '1'.repeat(40),
       note_id: stored.id,
-      base_version: stored.version,
     }, new TextEncoder().encode(rendered))
     expect(await vault.applySyncedFile(gitSync, (again as { input: SyncedFileInput }).input)).toEqual({ status: 'unchanged', id: stored.id, version: 1 })
   })

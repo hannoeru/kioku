@@ -33,11 +33,6 @@ export interface TreeBlob {
 
 export type CompareStatus = 'ahead' | 'behind' | 'identical' | 'diverged'
 
-// A file to set from text, or to point at a blob that is already in the repository (`sha`), or to delete (`sha: null`).
-export type CommitFile
-  = | { path: string, content: string }
-    | { path: string, sha: string | null }
-
 function base64(bytes: Uint8Array): string {
   let binary = ''
   for (const byte of bytes)
@@ -47,12 +42,6 @@ function base64(bytes: Uint8Array): string {
 
 function base64url(bytes: Uint8Array): string {
   return base64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-}
-
-function hex(bytes: ArrayBuffer): string {
-  return [
-    ...new Uint8Array(bytes),
-  ].map(byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
 function pkcs8Der(pem: string): Uint8Array<ArrayBuffer> {
@@ -232,90 +221,6 @@ export async function readBlob(token: string, remote: SyncRemote, sha: string): 
   return new Uint8Array(await response.arrayBuffer())
 }
 
-// One commit that sets or deletes each file on top of `parent`'s tree. With no author, GitHub writes the App's bot as
-// author and committer. It does not move the branch, except for an empty
-// repository (`parent: null`): the Git Data API answers 409 there, so the first file goes in through the Contents API,
-// which makes the first commit and the branch, and the other files are committed on top of it.
-// https://docs.github.com/en/rest/guides/using-the-rest-api-to-interact-with-your-git-database
-// https://docs.github.com/en/rest/repos/contents#create-or-update-file-contents
-// https://docs.github.com/en/rest/git/trees#create-a-tree
-// https://docs.github.com/en/rest/git/commits#create-a-commit
-export async function createCommit(token: string, remote: SyncRemote, input: { parent: string | null, message: string, files: CommitFile[] }): Promise<string> {
-  let parent = input.parent
-  let files = input.files
-  if (parent === null) {
-    const [first, ...rest] = files
-    if (!first || !('content' in first))
-      throw new Error('the first commit in an empty repository needs a file with content first')
-    const created = await json<{ commit: { sha: string } }>(`${repoRoute(remote)}/contents/${first.path.split('/').map(encodeURIComponent).join('/')}`, token, {
-      method: 'PUT',
-      body: {
-        message: input.message,
-        content: base64(encoder.encode(first.content)),
-        branch: remote.branch,
-      },
-    })
-    if (rest.length === 0)
-      return created.commit.sha
-    parent = created.commit.sha
-    files = rest
-  }
-  const base = await json<{ tree: { sha: string } }>(`${repoRoute(remote)}/git/commits/${parent}`, token)
-  const tree = await json<{ sha: string }>(`${repoRoute(remote)}/git/trees`, token, {
-    method: 'POST',
-    body: {
-      base_tree: base.tree.sha,
-      tree: files.map(file => ({
-        path: file.path,
-        mode: '100644',
-        type: 'blob',
-        ...('content' in file
-          ? { content: file.content }
-          : { sha: file.sha }),
-      })),
-    },
-  })
-  const commit = await json<{ sha: string }>(`${repoRoute(remote)}/git/commits`, token, {
-    method: 'POST',
-    body: {
-      message: input.message,
-      tree: tree.sha,
-      parents: [parent],
-    },
-  })
-  return commit.sha
-}
-
-// Moves the branch to `sha`, never forced. `create: true` makes the branch, and a branch that already exists
-// (an empty repository's first commit made it) is fast-forwarded instead. GitHub refuses a non-fast-forward with 422.
-// https://docs.github.com/en/rest/git/refs#create-a-reference
-// https://docs.github.com/en/rest/git/refs#update-a-reference
-export async function updateRef(token: string, remote: SyncRemote, input: { sha: string, create: boolean }): Promise<'updated' | 'not_fast_forward'> {
-  if (input.create) {
-    const route = `${repoRoute(remote)}/git/refs`
-    const response = await request(route, token, {
-      method: 'POST',
-      body: { ref: `refs/heads/${remote.branch}`, sha: input.sha },
-    })
-    if (response.ok)
-      return 'updated'
-    const body = await response.text()
-    if (response.status !== 422 || !/already exists/i.test(body))
-      throw new GitHubError(response.status, route, body)
-  }
-  const route = `${repoRoute(remote)}/git/refs/heads/${remote.branch}`
-  const response = await request(route, token, {
-    method: 'PATCH',
-    body: { sha: input.sha, force: false },
-  })
-  if (response.ok)
-    return 'updated'
-  const body = await response.text()
-  if (response.status === 422 && /fast[ -]forward/i.test(body))
-    return 'not_fast_forward'
-  throw new GitHubError(response.status, route, body)
-}
-
 function hexBytes(value: string): Uint8Array<ArrayBuffer> | null {
   if (!/^(?:[0-9a-f]{2})+$/i.test(value))
     return null
@@ -332,13 +237,4 @@ export async function verifyWebhookSignature(secret: string, body: ArrayBuffer, 
     return false
   const key = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify'])
   return crypto.subtle.verify('HMAC', key, signature, body)
-}
-
-// Same value as `git hash-object`: SHA-1 of "blob <byte length>\0<content>".
-export async function gitBlobSha(content: Uint8Array): Promise<string> {
-  const header = encoder.encode(`blob ${content.byteLength}\0`)
-  const object = new Uint8Array(header.byteLength + content.byteLength)
-  object.set(header)
-  object.set(content, header.byteLength)
-  return hex(await crypto.subtle.digest('SHA-1', object))
 }

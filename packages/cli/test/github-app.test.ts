@@ -18,7 +18,7 @@ async function stateOf(url: string): Promise<string> {
 }
 
 describe('runManifestFlow', () => {
-  it('serves a page that auto-posts a private manifest with contents write, the push event, an active webhook at /api/sync/github and both callback URLs', async () => {
+  it('serves a page that auto-posts a private manifest with contents read, the push event, an active webhook at /api/sync/github and both callback URLs', async () => {
     const f = fake()
     const { url, flow } = start(f)
     const page = await (await fetch(await url)).text()
@@ -28,7 +28,7 @@ describe('runManifestFlow', () => {
     expect(manifest).toMatchObject({
       name: 'kioku-octocat',
       public: false,
-      default_permissions: { contents: 'write' },
+      default_permissions: { contents: 'read' },
       default_events: ['push'],
       hook_attributes: { url: 'https://kioku.example.com/api/sync/github', active: true },
       callback_urls: ['https://kioku.example.com/oauth/github/callback', 'http://localhost:8788/oauth/github/callback'],

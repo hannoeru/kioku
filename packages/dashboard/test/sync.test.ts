@@ -48,7 +48,7 @@ describe('git sync settings', () => {
     expect(indicator()).toBeNull()
   })
 
-  it('shows the remote, the synced commit and the last run, and marks the vault ok when nothing waits', async () => {
+  it('shows the remote, the synced commit and the last run, and marks the vault ok', async () => {
     await openSync(syncOn())
 
     expect(link('owner/kioku-vault-personal').href).toBe('https://github.com/owner/kioku-vault-personal')
@@ -57,23 +57,15 @@ describe('git sync settings', () => {
     expect(commit.textContent?.trim()).toBe('0123456')
     expect(commit.href).toBe(`https://github.com/owner/kioku-vault-personal/commit/${syncedCommit}`)
     expect(pageText()).toContain(formatRelative(syncOn().last_run_at!))
-    expect(pageText()).toContain('Nothing. Git has every change.')
+    expect(pageText()).toContain('Kioku never writes to the repository.')
     expect(pageText()).toContain('No issues. Every file in Git is in the vault.')
     expect(alertText()).toBeUndefined()
     expect(indicator()?.dataset.syncState).toBe('ok')
     expect(indicator()?.getAttribute('aria-label')).toBe('Git sync is up to date')
   })
 
-  it('counts the notes that wait for the next outbound commit and marks the vault pending', async () => {
-    await openSync(syncOn({ pending_outbound: 3 }))
-
-    expect(pageText()).toContain('3 notes wait for the next commit')
-    expect(indicator()?.dataset.syncState).toBe('pending')
-    expect(indicator()?.getAttribute('aria-label')).toBe('Git sync: 3 notes wait for the next commit')
-  })
-
-  it('shows the last error in an alert and marks the vault as failed, also when changes wait', async () => {
-    await openSync(syncOn({ pending_outbound: 1, last_error: 'GitHub answered 502.' }))
+  it('shows the last error in an alert and marks the vault as failed', async () => {
+    await openSync(syncOn({ last_error: 'GitHub answered 502.' }))
 
     expect(alertText()).toContain('The last sync run failed.')
     expect(alertText()).toContain('GitHub answered 502.')

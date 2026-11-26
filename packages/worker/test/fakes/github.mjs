@@ -1,6 +1,7 @@
 import { WorkerEntrypoint } from 'cloudflare:workers'
 
 // Fake GitHub REST API for tests. The test Worker's outbound fetch comes here (vitest.config.ts outboundService).
+// It has no write routes: Kioku only reads the repository, so a write call answers 404.
 // Objects are real Git objects, so blob, tree and commit SHAs match `git hash-object` and GitHub.
 
 const encoder = new TextEncoder()
@@ -46,10 +47,6 @@ function base64(bytes) {
   for (const byte of bytes)
     binary += String.fromCharCode(byte)
   return btoa(binary)
-}
-
-function unbase64(text) {
-  return Uint8Array.from(atob(text.replace(/\s+/g, '')), char => char.charCodeAt(0))
 }
 
 async function writeObject(repo, type, content, data) {
@@ -277,61 +274,6 @@ const routes = [
     handle: () => reply({ id: 1, slug: FAKE_APP_SLUG, name: 'Kioku sync (test)' }),
   },
   {
-    method: 'PUT',
-    path: /^\/repos\/[^/]+\/[^/]+\/contents\/(.+)$/,
-    auth: 'installation-token',
-    handle: async ({ request, repo, match }) => {
-      const { message, content, branch = repo.defaultBranch, sha: replaced } = await request.json()
-      const path = match[1].split('/').map(decodeURIComponent).join('/')
-      const base = repo.refs.get(branch)
-      if (!base && repo.refs.size > 0)
-        return fail(404, `Branch ${branch} not found`)
-      const files = base
-        ? flatten(repo, object(repo, base, 'commit').tree)
-        : new Map()
-      if (files.has(path) && files.get(path).sha !== replaced)
-        return fail(422, '"sha" wasn\'t supplied.')
-      const blob = await writeBlob(repo, unbase64(content))
-      files.set(path, { mode: '100644', sha: blob })
-      const tree = await buildTree(repo, files)
-      const commit = await writeCommit(repo, {
-        tree,
-        parents: base
-          ? [base]
-          : [],
-        message,
-      })
-      repo.refs.set(branch, commit)
-      return reply({
-        content: { path, sha: blob },
-        commit: {
-          sha: commit,
-          tree: { sha: tree },
-        },
-      }, base ? 200 : 201)
-    },
-  },
-  {
-    method: 'POST',
-    path: /^\/repos\/[^/]+\/[^/]+\/git\/refs$/,
-    auth: 'installation-token',
-    handle: async ({ request, repo }) => {
-      const { ref, sha } = await request.json()
-      const branch = ref.match(/^refs\/heads\/(.+)$/)?.[1]
-      if (!branch)
-        return fail(422, 'Reference name must start with refs/heads/')
-      if (repo.refs.has(branch))
-        return fail(422, 'Reference already exists')
-      if (!object(repo, sha, 'commit'))
-        return fail(422, 'Object does not exist')
-      repo.refs.set(branch, sha)
-      return reply({
-        ref,
-        object: { type: 'commit', sha },
-      }, 201)
-    },
-  },
-  {
     method: 'GET',
     path: /^\/repos\/([^/]+)\/([^/]+)\/installation$/,
     auth: 'app-jwt',
@@ -386,59 +328,6 @@ const routes = [
     },
   },
   {
-    method: 'PATCH',
-    path: /^\/repos\/[^/]+\/[^/]+\/git\/refs\/heads\/(.+)$/,
-    auth: 'installation-token',
-    handle: async ({ request, repo, match }) => {
-      const { sha, force } = await request.json()
-      const current = repo.refs.get(match[1])
-      if (!current)
-        return fail(422, 'Reference does not exist')
-      if (!object(repo, sha, 'commit'))
-        return fail(422, 'Object does not exist')
-      if (!force && !ancestors(repo, sha).has(current))
-        return fail(422, 'Update is not a fast forward')
-      repo.refs.set(match[1], sha)
-      return reply({
-        ref: `refs/heads/${match[1]}`,
-        object: { type: 'commit', sha },
-      })
-    },
-  },
-  {
-    method: 'GET',
-    path: new RegExp(`^/repos/[^/]+/[^/]+/git/commits/${SHA}$`),
-    auth: 'installation-token',
-    handle: ({ repo, match }) => {
-      const commit = object(repo, match[1], 'commit')
-      return commit
-        ? reply({
-            sha: match[1],
-            tree: { sha: commit.tree },
-            parents: commit.parents.map(sha => ({ sha })),
-            message: commit.message,
-          })
-        : fail(404, 'Not Found')
-    },
-  },
-  {
-    method: 'POST',
-    path: /^\/repos\/[^/]+\/[^/]+\/git\/commits$/,
-    auth: 'installation-token',
-    handle: async ({ request, repo }) => {
-      const { message, tree, parents = [] } = await request.json()
-      if (!object(repo, tree, 'tree') || parents.some(parent => !object(repo, parent, 'commit')))
-        return fail(422, 'Tree or parent SHA does not exist')
-      const sha = await writeCommit(repo, { tree, parents, message })
-      return reply({
-        sha,
-        tree: { sha: tree },
-        parents: parents.map(sha => ({ sha })),
-        message,
-      }, 201)
-    },
-  },
-  {
     method: 'GET',
     path: new RegExp(`^/repos/[^/]+/[^/]+/git/trees/${SHA}$`),
     auth: 'installation-token',
@@ -457,37 +346,6 @@ const routes = [
     },
   },
   {
-    method: 'POST',
-    path: /^\/repos\/[^/]+\/[^/]+\/git\/trees$/,
-    auth: 'installation-token',
-    handle: async ({ request, repo }) => {
-      const body = await request.json()
-      const files = body.base_tree
-        ? flatten(repo, treeOf(repo, body.base_tree))
-        : new Map()
-      for (const entry of body.tree) {
-        if ('content' in entry) {
-          files.set(entry.path, { mode: entry.mode, sha: await writeBlob(repo, encoder.encode(entry.content)) })
-        }
-        else if (entry.sha === null) {
-          if (!files.delete(entry.path))
-            return fail(422, `GitRPC::BadObjectState: ${entry.path} does not exist`)
-        }
-        else {
-          if (!object(repo, entry.sha, 'blob'))
-            return fail(422, `Blob ${entry.sha} does not exist`)
-          files.set(entry.path, { mode: entry.mode, sha: entry.sha })
-        }
-      }
-      const sha = await buildTree(repo, files)
-      return reply({
-        sha,
-        tree: listTree(repo, sha),
-        truncated: false,
-      }, 201)
-    },
-  },
-  {
     method: 'GET',
     path: new RegExp(`^/repos/[^/]+/[^/]+/git/blobs/${SHA}$`),
     auth: 'installation-token',
@@ -503,18 +361,6 @@ const routes = [
         encoding: 'base64',
         content: base64(blob.bytes),
       })
-    },
-  },
-  {
-    method: 'POST',
-    path: /^\/repos\/[^/]+\/[^/]+\/git\/blobs$/,
-    auth: 'installation-token',
-    handle: async ({ request, repo }) => {
-      const { content, encoding = 'utf-8' } = await request.json()
-      const bytes = encoding === 'base64'
-        ? unbase64(content)
-        : encoder.encode(content)
-      return reply({ sha: await writeBlob(repo, bytes) }, 201)
     },
   },
   {

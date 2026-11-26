@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { toPkcs8 } from '../src/github-app.ts'
-import { appJwt, ensureRepository, GITIGNORE, seed, syncInit } from '../src/sync.ts'
+import { appJwt, ensureRepository, startSync, syncInit } from '../src/sync.ts'
 import { ACCOUNT, fake, ok, PKCS1_PEM, PUBLIC_PEM, REPO_ROOT } from './fakes.ts'
 
 const ORIGIN = 'https://kioku.example.com'
@@ -61,19 +61,21 @@ function recordUpload(f: Fake) {
   return seen
 }
 
-type SeedReply = 'seeded' | 'disabled' | 'not_installed' | 'not_empty'
+type StartReply = 'started' | 'disabled' | 'not_installed' | 'bad_request'
 
-function seedReplies(f: Fake, replies: SeedReply[]) {
+function startReplies(f: Fake, replies: StartReply[]) {
   const queue = [...replies]
-  f.http('/api/sync/seed', () => {
-    const status = queue.shift() ?? 'seeded'
-    return status === 'seeded'
-      ? Response.json({ status, commit: 'abc123', files: 12 })
-      : Response.json({ status, message: `sync seed: ${status}` }, { status: 409 })
+  f.http('/api/sync/run', () => {
+    const status = queue.shift() ?? 'started'
+    if (status === 'bad_request')
+      return new Response('Bad query', { status: 400 })
+    return status === 'started'
+      ? Response.json({ vault: 'personal', status }, { status: 202 })
+      : Response.json({ error: 'conflict', status, message: `sync run: ${status}` }, { status: 409 })
   })
 }
 
-const seedCalls = (f: Fake) => f.requests.filter(r => r.url.includes('/api/sync/seed?'))
+const startCalls = (f: Fake) => f.requests.filter(r => r.url.includes('/api/sync/run?'))
 
 function jwtClaims(init?: RequestInit): { iss: string } {
   const jwt = new Headers(init?.headers).get('authorization')!.replace(/^Bearer /, '')
@@ -141,19 +143,16 @@ describe('ensureRepository', () => {
   }
   const ghLines = (f: Fake) => f.calls.filter(c => c.command === 'gh').map(c => c.args.join(' '))
 
-  it('asks, then creates a missing repository as private and starts the branch with a .gitignore for Obsidian workspace files', async () => {
+  it('asks, then creates a missing repository as private and writes nothing to it', async () => {
     const f = fake()
     f.command('gh', 'repo view', MISSING_REPO)
     f.command('gh', 'repo create', ok(''))
-    f.command('gh', 'api --method PUT', ok('{}'))
     f.answers['does not exist'] = true
     await ensureRepository(f.session, options)
     const lines = ghLines(f)
+    expect(lines).toHaveLength(2)
     expect(lines[1]).toMatch(/^repo create octocat\/kioku-vault --private /)
-    expect(lines[2]).toContain('repos/octocat/kioku-vault/contents/.gitignore')
-    expect(lines[2]).toContain('branch=main')
-    expect(lines[2]).toContain(`content=${Buffer.from(GITIGNORE).toString('base64')}`)
-    expect(GITIGNORE).toBe('.obsidian/workspace*.json\n')
+    expect(f.output.join('\n')).toContain('Kioku imports its notes after your first push to main.')
   })
 
   it('stops without creating the repository when the user says no', async () => {
@@ -186,7 +185,7 @@ describe('ensureRepository', () => {
 })
 
 describe('syncInit', () => {
-  it('after kioku init, uploads only GITHUB_SYNC_REPOS, reads the App slug when the Worker reports it, prints the install URL and seeds', async () => {
+  it('after kioku init, uploads only GITHUB_SYNC_REPOS, reads the App slug when the Worker reports it, prints the install URL and starts the import', async () => {
     const f = fake()
     account(f, APP_SECRETS)
     existingRepo(f)
@@ -205,7 +204,7 @@ describe('syncInit', () => {
       })
     })
     const upload = recordUpload(f)
-    seedReplies(f, ['not_installed', 'seeded'])
+    startReplies(f, ['not_installed', 'started'])
 
     await syncInit(f.session, baseOptions)
 
@@ -216,10 +215,10 @@ describe('syncInit', () => {
     expect(f.requests.some(r => r.url.includes('api.github.com'))).toBe(false)
     const output = f.output.join('\n')
     expect(output).toContain('https://github.com/apps/kioku-octocat/installations/new')
-    expect(output).toContain('seed commit abc123, 12 notes')
+    expect(output).toContain('Kioku imports the note files of main now')
     expect(output).not.toContain(TOKEN)
-    expect(seedCalls(f)).toHaveLength(2)
-    expect(new Headers(seedCalls(f)[0]!.init?.headers).get('authorization')).toBe(`Bearer ${TOKEN}`)
+    expect(startCalls(f)).toHaveLength(2)
+    expect(new Headers(startCalls(f)[0]!.init?.headers).get('authorization')).toBe(`Bearer ${TOKEN}`)
   })
 
   it('for a Kioku set up before the one App, prints the App settings steps and stops without --private-key-file, changing nothing', async () => {
@@ -233,13 +232,13 @@ describe('syncInit', () => {
     expect(upload.path).toBeUndefined()
     expect(f.requests.map(r => r.url)).toEqual([`${ORIGIN}/api/health`])
     const output = f.output.join('\n')
-    expect(output).toContain('set Contents to "Read and write"')
+    expect(output).toContain('set Contents to "Read-only"')
     expect(output).toContain('Subscribe to events: select Push')
     expect(output).toContain(`select Active and set the Webhook URL to ${ORIGIN}/api/sync/github`)
     expect(output).toContain('Generate a private key')
   })
 
-  it('with --private-key-file connects the sign-in App: checks the key with GET /app, sets a new webhook secret, uploads the four secrets, waits for the install and seeds', async () => {
+  it('with --private-key-file connects the sign-in App: checks the key with GET /app, sets a new webhook secret, uploads the four secrets, waits for the install and starts the import', async () => {
     const f = fake()
     account(f, [])
     existingRepo(f)
@@ -252,7 +251,7 @@ describe('syncInit', () => {
         : Response.json({ message: 'Not Found' }, { status: 404 })
     })
     const upload = recordUpload(f)
-    seedReplies(f, ['disabled', 'seeded'])
+    startReplies(f, ['disabled', 'started'])
 
     await syncInit(f.session, {
       ...baseOptions,
@@ -272,12 +271,12 @@ describe('syncInit', () => {
     expect(f.calls.flatMap(c => c.args).join(' ')).not.toContain(hook.secret)
     const output = f.output.join('\n')
     expect(output).toContain('https://github.com/apps/kioku-octocat/installations/new')
-    expect(output).toContain('seed commit abc123')
+    expect(output).toContain('Kioku imports the note files of main now')
     expect(output).not.toContain(hook.secret)
     expect(output).not.toContain('PRIVATE KEY')
   })
 
-  it('refuses a key whose App lacks contents write or the push event, before it changes the webhook or the Worker', async () => {
+  it('refuses a key whose App cannot read contents or lacks the push event, before it changes the webhook or the Worker', async () => {
     const f = fake()
     account(f, [])
     existingRepo(f)
@@ -292,7 +291,7 @@ describe('syncInit', () => {
       privateKeyFile: keyFile(),
     }))
       .rejects
-      .toThrow('does not have step 1 (Contents: Read and write) and step 2 (the Push event)')
+      .toThrow('does not have step 1 (Contents: Read-only) and step 2 (the Push event)')
     expect(github.hooks).toEqual([])
     expect(upload.path).toBeUndefined()
   })
@@ -310,7 +309,7 @@ describe('syncInit', () => {
     expect(github.hooks).toEqual([])
   })
 
-  it('on a rerun with the same repository keeps the App and every secret and only calls the seed again', async () => {
+  it('on a rerun with the same repository keeps the App and every secret and only starts the import again', async () => {
     const f = fake()
     account(f, ALL_SECRETS)
     existingRepo(f)
@@ -318,15 +317,15 @@ describe('syncInit', () => {
       app: { id: 4242, slug: 'kioku-octocat' },
       remotes: { personal: 'octocat/kioku-vault@main' },
     }))
-    seedReplies(f, ['not_installed', 'seeded'])
+    startReplies(f, ['not_installed', 'started'])
 
     await syncInit(f.session, baseOptions)
 
     expect(f.cfCalls().some(l => l.includes('bulk-edit'))).toBe(false)
     expect(f.requests.some(r => r.url.includes('app-manifests'))).toBe(false)
     expect(f.calls.some(c => c.command === 'gh' && c.args[0] === 'repo' && c.args[1] === 'create')).toBe(false)
-    expect(seedCalls(f)).toHaveLength(2)
-    expect(f.output.join('\n')).toContain('seed commit abc123')
+    expect(startCalls(f)).toHaveLength(2)
+    expect(f.output.join('\n')).toContain('Kioku imports the note files of main now')
   })
 
   it('for a second vault keeps the App, merges GITHUB_SYNC_REPOS and uploads only that secret', async () => {
@@ -338,14 +337,14 @@ describe('syncInit', () => {
       remotes: { personal: 'octocat/notes@main' },
     }))
     const upload = recordUpload(f)
-    seedReplies(f, ['disabled', 'disabled', 'seeded'])
+    startReplies(f, ['disabled', 'disabled', 'started'])
 
     await syncInit(f.session, { ...baseOptions, vault: 'work' })
 
     expect(Object.keys(upload.body!.secrets)).toEqual(['GITHUB_SYNC_REPOS'])
     expect(JSON.parse(upload.body!.secrets.GITHUB_SYNC_REPOS!.text)).toEqual({ personal: 'octocat/notes@main', work: 'octocat/kioku-vault@main' })
     expect(f.output.join('\n')).toContain('https://github.com/apps/kioku-octocat/installations/new')
-    expect(seedCalls(f).map(r => r.url)).toEqual(Array.from({ length: 3 }).fill(`${ORIGIN}/api/sync/seed?vault=work`))
+    expect(startCalls(f).map(r => r.url)).toEqual(Array.from({ length: 3 }).fill(`${ORIGIN}/api/sync/run?vault=work`))
   })
 
   it('does not replace the repository of a vault without a yes from the user', async () => {
@@ -384,7 +383,7 @@ describe('syncInit', () => {
 
     await expect(syncInit(f.session, { ...baseOptions, vault: 'work' })).rejects.toThrow('The vault personal syncs with Octocat/Kioku-Vault@notes. One repository can sync with one vault only')
     expect(upload.path).toBeUndefined()
-    expect(seedCalls(f)).toEqual([])
+    expect(startCalls(f)).toEqual([])
   })
 
   it('stops without an upload when the Worker has GITHUB_SYNC_REPOS but /api/sync reports no App, even with only some App secrets and --private-key-file', async () => {
@@ -402,24 +401,24 @@ describe('syncInit', () => {
     expect(upload.path).toBeUndefined()
   })
 
-  it('stops at once with the server message when the repository already has files (not_empty)', async () => {
+  it('stops at once when the Worker refuses the request for another reason', async () => {
     const f = fake()
-    seedReplies(f, ['not_empty'])
-    await expect(seed(f.session, {
+    startReplies(f, ['bad_request'])
+    await expect(startSync(f.session, {
       origin: ORIGIN,
       token: TOKEN,
       vault: 'personal',
       poll: { intervalMs: 1, limitMs: 1000 },
     }))
       .rejects
-      .toThrow('HTTP 409 (not_empty): sync seed: not_empty')
-    expect(seedCalls(f)).toHaveLength(1)
+      .toThrow('HTTP 400')
+    expect(startCalls(f)).toHaveLength(1)
   })
 
   it('stops with the last answer when the vault stays disabled past the limit', async () => {
     const f = fake()
-    seedReplies(f, Array.from({ length: 1000 }, () => 'disabled' as const))
-    await expect(seed(f.session, {
+    startReplies(f, Array.from({ length: 1000 }, () => 'disabled' as const))
+    await expect(startSync(f.session, {
       origin: ORIGIN,
       token: TOKEN,
       vault: 'personal',
@@ -429,7 +428,7 @@ describe('syncInit', () => {
       .toThrow(/\(disabled\)/)
   })
 
-  it('in a dry run creates no repository or secret, changes no App, passes --dry-run to cf and sends no seed', async () => {
+  it('in a dry run creates no repository or secret, changes no App, passes --dry-run to cf and starts no import', async () => {
     const f = fake({ dryRun: true })
     account(f, [])
     f.command('gh', 'repo view', MISSING_REPO)
@@ -442,7 +441,7 @@ describe('syncInit', () => {
     expect(f.cfCalls().find(l => l.includes('bulk-edit'))).toMatch(/ --dry-run$/)
     expect(f.requests).toEqual([])
     const output = f.output.join('\n')
-    expect(output).toContain('set Contents to "Read and write"')
+    expect(output).toContain('set Contents to "Read-only"')
     expect(output).toContain('Would PATCH https://api.github.com/app/hook/config')
     expect(output).toContain('Would run: gh repo create octocat/kioku-vault --private')
     expect(output).toContain('Dry run complete. Nothing changed.')

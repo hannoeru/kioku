@@ -10,7 +10,7 @@ import ConfirmModal from '../../components/ConfirmModal.vue'
 import QueryError from '../../components/QueryError.vue'
 import { useVault } from '../../composables/useVault'
 import { formatDateTime, formatRelative } from '../../lib/format'
-import { branchUrl, commitUrl, issueReasonColor, pendingLabel, repositoryUrl, shortSha, SYNC_GUIDE_URL } from '../../lib/sync'
+import { branchUrl, commitUrl, issueReasonColor, repositoryUrl, shortSha, SYNC_GUIDE_URL } from '../../lib/sync'
 
 const POLL_MS = 15_000
 
@@ -31,7 +31,7 @@ const run = useMutation({
   mutationFn: (name: string) => api.runSync(name),
   onSuccess: (result, name) => {
     queryClient.setQueryData(keys.sync(name), result)
-    toast.add({ title: 'Sync started.', description: 'Kioku reads the branch head, then commits its own changes.', color: 'success', icon: 'i-pixelarticons-check' })
+    toast.add({ title: 'Sync started.', description: 'Kioku reads the branch head and applies the files that changed.', color: 'success', icon: 'i-pixelarticons-check' })
   },
 })
 
@@ -59,7 +59,7 @@ const columns: TableColumn<SyncIssue>[] = [
 <template>
   <UPageCard
     title="Git sync"
-    description="Git sync keeps the active notes of a vault as Markdown files in a private GitHub repository. Edit them in Obsidian or any editor and push: Kioku reads the push within a minute. Changes made in Kioku go back to the repository as commits."
+    description="Git sync reads the Markdown files of a private GitHub repository into a vault. Edit them in any editor and push: Kioku applies the push within a minute. The repository is the source of its notes, so agents can read them but cannot change them. Kioku never writes to the repository."
     variant="naked"
     orientation="horizontal"
   >
@@ -88,7 +88,7 @@ const columns: TableColumn<SyncIssue>[] = [
       :actions="[{ label: 'Read the Git sync guide', icon: 'i-pixelarticons-external-link', color: 'neutral', variant: 'outline', to: SYNC_GUIDE_URL, target: '_blank' }]"
     >
       <template #description>
-        To turn it on, run <code class="rounded bg-elevated px-1 font-mono text-highlighted">pnpm kioku sync init</code> in your Kioku checkout. It connects the GitHub App to a private repository and writes the first commit with your notes.
+        To turn it on, run <code class="rounded bg-elevated px-1 font-mono text-highlighted">pnpm kioku sync init</code> in your Kioku checkout. It connects the GitHub App to a private repository and imports its notes.
       </template>
     </UEmpty>
   </UPageCard>
@@ -145,14 +145,6 @@ const columns: TableColumn<SyncIssue>[] = [
             <span v-else class="text-muted">Never</span>
           </dd>
         </div>
-        <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3 sm:px-6">
-          <dt class="text-muted">
-            Waiting in Kioku
-          </dt>
-          <dd class="text-highlighted">
-            {{ sync.pending_outbound === 0 ? 'Nothing. Git has every change.' : pendingLabel(sync.pending_outbound) }}
-          </dd>
-        </div>
       </dl>
       <div class="flex flex-wrap items-center gap-3 border-t border-default px-4 py-3 sm:px-6">
         <UButton
@@ -162,7 +154,7 @@ const columns: TableColumn<SyncIssue>[] = [
           @click="run.mutate(vault)"
         />
         <p class="text-muted text-sm">
-          Reads the branch head, then commits the waiting changes. Kioku also syncs on each push.
+          Reads the branch head now. Kioku also syncs on each push.
         </p>
       </div>
       <div v-if="run.error.value" class="px-4 pb-3 sm:px-6">

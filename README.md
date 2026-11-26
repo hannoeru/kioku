@@ -2,7 +2,7 @@
 
 <p align="center">記憶 · One shared, searchable memory for all your AI tools, self-hosted on Cloudflare.</p>
 
-Kioku (記憶, "memory") gives Claude, ChatGPT, Claude Code, Pi and any other MCP client one memory they all share. Tell one agent about a decision or a preference, and the next agent finds it. The memory runs in your own Cloudflare account, and every note is a Markdown file you can read, edit in Obsidian, or export.
+Kioku (記憶, "memory") gives Claude, ChatGPT, Claude Code, Pi and any other MCP client one memory they all share. Tell one agent about a decision or a preference, and the next agent finds it. The memory runs in your own Cloudflare account, and every note is a Markdown file you can read, keep in Git, or export.
 
 ![The Kioku dashboard: the notes list beside an open note](docs/assets/dashboard.png)
 
@@ -15,7 +15,7 @@ Kioku (記憶, "memory") gives Claude, ChatGPT, Claude Code, Pi and any other MC
 - **Agents do not overwrite each other.** A write checks for duplicates first. An edit needs the current version, so a second agent gets the new text instead of replacing it.
 - **Full history.** Every change keeps a version. You can compare two versions and restore an old one. Forget archives a note, or deletes it for good.
 - **A dashboard** on your own domain to browse, edit and search notes, review what each agent changed, and manage tokens and connected apps.
-- **Obsidian and Git sync.** Connect a vault to a private GitHub repository and edit your memory in Obsidian. Your edits reach the agents in seconds, and the agents' changes come back as commits ([docs/sync.md](docs/sync.md)).
+- **Git sync.** Connect a vault to a private GitHub repository and keep notes as Markdown files in Git. Each push reaches the agents in seconds. The repository is the source of truth for its files: agents read them, but they cannot change them ([docs/sync.md](docs/sync.md)).
 - **Your data stays yours.** Each note is a Markdown file with frontmatter. Kioku keeps a copy of every note in R2 and a zip snapshot every night. You can export everything as a zip at any time, and import a folder of Markdown notes.
 - **Private by default.** Only the GitHub accounts on your allowlist can sign in. Kioku refuses notes that contain API keys, tokens or private keys ([docs/secret-scanning.md](docs/secret-scanning.md)).
 
@@ -68,7 +68,7 @@ The dashboard shows note text safely: it never runs HTML or scripts from a note 
 
 - **Import** a folder or zip of Markdown notes with `pnpm kioku import` ([docs/cli.md](docs/cli.md#kioku-import)). It works with Obsidian vaults and basic-memory notes.
 - **Export** a vault as a zip from Settings, Export, or with `pnpm kioku export`.
-- **Edit in Obsidian** with Git sync: `pnpm kioku sync init` connects a vault to a private GitHub repository ([docs/sync.md](docs/sync.md)).
+- **Import from Git** with Git sync: `pnpm kioku sync init` connects a vault to a private GitHub repository ([docs/sync.md](docs/sync.md)).
 - **Backups.** Each night Kioku writes a zip snapshot of each vault to your R2 bucket ([docs/operations.md](docs/operations.md#snapshot)).
 
 ## Documentation
@@ -78,7 +78,7 @@ The dashboard shows note text safely: it never runs HTML or scripts from a note 
 - [docs/chatgpt-and-claude.md](docs/chatgpt-and-claude.md): connect ChatGPT and Claude, with custom instructions to paste.
 - [docs/integrations.md](docs/integrations.md): the plugins for Claude Code, Pi, ChatGPT and Codex.
 - [docs/cli.md](docs/cli.md): `kioku init`, `import`, `export`, `sync init` and `plugin chatgpt`.
-- [docs/sync.md](docs/sync.md): Git sync with Obsidian.
+- [docs/sync.md](docs/sync.md): Git sync from a GitHub repository.
 - [docs/deploy.md](docs/deploy.md): manual deploy, deploy on every push, and the limits on the public sign-in endpoints.
 - [docs/operations.md](docs/operations.md): nightly snapshots and checks, and how to get back in if GitHub sign-in breaks.
 - [docs/mirror-format.md](docs/mirror-format.md): the Markdown file format.

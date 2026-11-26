@@ -6,7 +6,7 @@ import { writeSnapshot } from './snapshot'
 const steps = {
   snapshot: writeSnapshot,
   reconcile: reconcileVault,
-  // Catch-up for a lost webhook or a failed run: inbound when the branch head is not the synced commit, then outbound.
+  // Catch-up for a lost webhook or a failed run: a run from the branch head.
   sync: async (env: Env, vault: string) => {
     if (syncRemote(env, vault))
       await gitSyncStub(env, vault).run()
