@@ -1,11 +1,15 @@
 #!/usr/bin/env node
+import type { CommandDef } from 'citty'
+import type { AgentDeps } from './memory.ts'
 import type { Session } from './session.ts'
 import { resolve } from 'node:path'
 import process from 'node:process'
 import { defineCommand, runMain } from 'citty'
+import { collectionCommand } from './collections.ts'
 import { exportVault } from './export.ts'
 import { importNotes } from './import.ts'
 import { init } from './init.ts'
+import { getCommand, originArg, searchCommand, statusCommand } from './memory.ts'
 import { chatgptPlugin } from './plugin.ts'
 import { createSession } from './session.ts'
 import { syncInit } from './sync.ts'
@@ -22,6 +26,27 @@ async function guarded(session: Session, task: () => Promise<unknown>): Promise<
   finally {
     closeTerminal()
   }
+}
+
+function guard<T extends CommandDef<any>>(session: Session, command: T): T {
+  return {
+    ...command,
+    ...(command.run && {
+      run: (context: unknown) => guarded(session, () => command.run!(context as never)),
+    }),
+    ...(command.subCommands && {
+      subCommands: Object.fromEntries(Object.entries(command.subCommands).map(([name, sub]) => [
+        name,
+        guard(session, sub as T),
+      ])),
+    }),
+  }
+}
+
+const agent: AgentDeps = {
+  session: createSession(terminalDeps(false), false),
+  env: process.env,
+  cwd: process.env.INIT_CWD ?? process.cwd(),
 }
 
 const initCommand = defineCommand({
@@ -50,14 +75,14 @@ const initCommand = defineCommand({
 const exportCommand = defineCommand({
   meta: { name: 'export', description: 'Download a vault as a zip of Markdown notes. Reads the token from KIOKU_TOKEN.' },
   args: {
-    origin: { type: 'string', required: true, description: 'Public origin of Kioku, for example https://kioku.example.com.' },
+    origin: originArg,
     vault: { type: 'string', description: 'Vault to export (default: the first vault of the token).' },
     out: { type: 'string', description: 'File to write (default: the file name that the server sends).' },
   },
   async run({ args }) {
     const session = createSession(terminalDeps(false), false)
     await guarded(session, () => exportVault(session, {
-      origin: args.origin,
+      origin: args.origin ?? process.env.KIOKU_ORIGIN,
       token: process.env.KIOKU_TOKEN,
       vault: args.vault,
       out: args.out,
@@ -70,7 +95,7 @@ const importCommand = defineCommand({
   meta: { name: 'import', description: 'Import a folder or zip of Markdown notes (Kioku export, basic-memory or Obsidian). Reads the token from KIOKU_TOKEN.' },
   args: {
     'source': { type: 'positional', required: true, description: 'Folder or zip file to import.' },
-    'origin': { type: 'string', description: 'Public origin of Kioku, for example https://kioku.example.com. Not needed with --dry-run.' },
+    'origin': { ...originArg, description: `${originArg.description} Not needed with --dry-run.` },
     'vault': { type: 'string', description: 'Vault to import into (default: the first vault of the token).' },
     'on-duplicate': {
       type: 'enum',
@@ -83,7 +108,7 @@ const importCommand = defineCommand({
   async run({ args }) {
     const session = createSession(terminalDeps(false), args['dry-run'] === true)
     await guarded(session, () => importNotes(session, {
-      origin: args.origin,
+      origin: args.origin ?? process.env.KIOKU_ORIGIN,
       token: process.env.KIOKU_TOKEN,
       source: args.source,
       vault: args.vault,
@@ -151,9 +176,13 @@ const pluginCommand = defineCommand({
 })
 
 await runMain(defineCommand({
-  meta: { name: 'kioku', description: 'Set up, deploy, export, import and sync a self-hosted Kioku memory server.' },
+  meta: { name: 'kioku', description: 'Set up, deploy, search, read, export, import and sync a self-hosted Kioku memory server.' },
   subCommands: {
     init: initCommand,
+    search: guard(agent.session, searchCommand(agent)),
+    get: guard(agent.session, getCommand(agent)),
+    status: guard(agent.session, statusCommand(agent)),
+    collection: guard(agent.session, collectionCommand(agent)),
     export: exportCommand,
     import: importCommand,
     sync: syncCommand,

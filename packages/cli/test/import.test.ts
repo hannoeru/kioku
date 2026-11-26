@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deflateRawSync } from 'node:zlib'
 import { afterEach, describe, expect, it } from 'vitest'
-import { batches, collectFiles, detectFormat, IMPORT_BATCH_FILES, IMPORT_FILE_MAX_BYTES, IMPORT_REQUEST_MAX_BYTES, importNotes } from '../src/import.ts'
+import { collectFiles, detectFormat, IMPORT_FILE_MAX_BYTES, importNotes } from '../src/import.ts'
 import { fake } from './fakes.ts'
 
 const directories: string[] = []
@@ -78,6 +78,8 @@ describe('collectFiles', () => {
     write(root, 'Kitchen/Pour Over.md', obsidianNote)
     write(root, 'coffee.md', basicMemoryNote)
     write(root, '.obsidian/workspace.md', 'app state')
+    write(root, '.cache/notes/old.md', 'tool state')
+    write(root, 'node_modules/pkg/README.md', 'dependency')
     write(root, 'image.png', 'png')
     write(root, 'big.md', 'a'.repeat(IMPORT_FILE_MAX_BYTES + 1))
     write(root, 'latin1.md', new Uint8Array([0xE9, 0x74, 0xE9]))
@@ -168,23 +170,6 @@ describe('detectFormat', () => {
     expect(detectFormat(basicMemoryNote)).toBe('basic-memory')
     expect(detectFormat(obsidianNote)).toBe('obsidian')
     expect(detectFormat('No frontmatter, id: 1 version: 2')).toBe('obsidian')
-  })
-})
-
-describe('batches', () => {
-  it('splits at the file count limit', () => {
-    const files = Array.from({ length: 120 }, (_, i) => ({ path: `${i}.md`, content: 'x' }))
-    expect(batches(files, 'return').map(batch => batch.length)).toEqual([IMPORT_BATCH_FILES, IMPORT_BATCH_FILES, 20])
-  })
-
-  it('keeps each request body under the byte limit, also when JSON escapes grow the text', () => {
-    const content = '"\n'.repeat(IMPORT_FILE_MAX_BYTES / 2)
-    const files = Array.from({ length: 40 }, (_, i) => ({ path: `${i}.md`, content }))
-    const planned = batches(files, 'create')
-    expect(planned.length).toBeGreaterThan(1)
-    for (const batch of planned)
-      expect(new TextEncoder().encode(JSON.stringify({ files: batch, on_duplicate: 'create' })).byteLength).toBeLessThanOrEqual(IMPORT_REQUEST_MAX_BYTES)
-    expect(planned.flat()).toEqual(files)
   })
 })
 

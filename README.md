@@ -79,7 +79,7 @@ The dashboard shows note text safely: it never runs HTML or scripts from a note 
 - [docs/tokens.md](docs/tokens.md): personal access tokens, the context endpoint and the Claude Code hook.
 - [docs/chatgpt-and-claude.md](docs/chatgpt-and-claude.md): connect ChatGPT and Claude, with custom instructions to paste.
 - [docs/integrations.md](docs/integrations.md): the plugins for Claude Code, Pi, ChatGPT and Codex.
-- [docs/cli.md](docs/cli.md): `kioku init`, `import`, `export`, `sync init` and `plugin chatgpt`.
+- [docs/cli.md](docs/cli.md): `kioku init`, `search`, `get`, `status`, `collection`, `import`, `export`, `sync init` and `plugin chatgpt`.
 - [docs/sync.md](docs/sync.md): Git sync from a GitHub repository.
 - [docs/deploy.md](docs/deploy.md): manual deploy, deploy on every push, and the limits on the public sign-in endpoints.
 - [docs/operations.md](docs/operations.md): nightly snapshots and checks, and how to get back in if GitHub sign-in breaks.

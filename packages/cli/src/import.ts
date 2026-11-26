@@ -1,12 +1,11 @@
 import type { Session } from './session.ts'
-import { readdir, readFile, stat } from 'node:fs/promises'
-import { join, relative, resolve, sep } from 'node:path'
-import { parsePublicOrigin } from './origin.ts'
+import { readFile, stat } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { connect } from './connection.ts'
+import { BATCH_FILES, batches, ignoredDirectory, markdownFiles } from './files.ts'
 import { readZip } from './zip.ts'
 
-export const IMPORT_BATCH_FILES = 50
 export const IMPORT_FILE_MAX_BYTES = 128 * 1024
-export const IMPORT_REQUEST_MAX_BYTES = 8 * 1024 * 1024
 
 export type OnDuplicate = 'return' | 'create'
 export type ImportFormat = 'kioku' | 'basic-memory' | 'obsidian'
@@ -43,14 +42,7 @@ interface Collected {
   skipped: Skipped[]
 }
 
-const IGNORED_DIRECTORIES = new Set([
-  '.git',
-  '.obsidian',
-  '.trash',
-  'node_modules',
-])
 const decoder = new TextDecoder('utf-8', { fatal: true })
-const encoder = new TextEncoder()
 
 function addFile(collected: Collected, path: string, bytes: Uint8Array | 'too large'): void {
   if (bytes === 'too large' || bytes.byteLength > IMPORT_FILE_MAX_BYTES) {
@@ -71,36 +63,20 @@ function addFile(collected: Collected, path: string, bytes: Uint8Array | 'too la
   }
 }
 
-async function walk(root: string, directory: string, collected: Collected): Promise<void> {
-  const entries = await readdir(directory, { withFileTypes: true })
-  entries.sort((a, b) => a.name.localeCompare(b.name))
-  for (const entry of entries) {
-    const full = join(directory, entry.name)
-    if (entry.isDirectory() && !IGNORED_DIRECTORIES.has(entry.name)) {
-      await walk(root, full, collected)
-    }
-    else if (entry.isSymbolicLink()) {
-      collected.skipped.push({
-        path: relative(root, full).split(sep).join('/'),
-        reason: 'invalid',
-        message: 'symbolic links are not followed',
-      })
-    }
-    else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) {
-      addFile(collected, relative(root, full).split(sep).join('/'), new Uint8Array(await readFile(full)))
-    }
-  }
-}
-
 export async function collectFiles(source: string): Promise<Collected> {
   const collected: Collected = { files: [], skipped: [] }
   if ((await stat(source)).isDirectory()) {
-    await walk(source, source, collected)
+    const folder = await markdownFiles(source)
+    for (const file of folder.files)
+      addFile(collected, file.path, new Uint8Array(await readFile(file.full)))
+    for (const path of folder.symlinks)
+      collected.skipped.push({ path, reason: 'invalid', message: 'symbolic links are not followed' })
+    collected.skipped.sort((a, b) => a.path.localeCompare(b.path))
     return collected
   }
   for (const file of readZip(new Uint8Array(await readFile(source)), IMPORT_FILE_MAX_BYTES)) {
     const segments = file.name.split('/')
-    if (file.name.toLowerCase().endsWith('.md') && !segments.some(segment => IGNORED_DIRECTORIES.has(segment) || segment === '__MACOSX'))
+    if (file.name.toLowerCase().endsWith('.md') && !segments.slice(0, -1).some(segment => ignoredDirectory(segment) || segment === '__MACOSX'))
       addFile(collected, file.name, file.data)
   }
   return collected
@@ -123,26 +99,6 @@ export function detectFormat(content: string): ImportFormat {
     : 'obsidian'
 }
 
-export function batches(files: ImportFile[], onDuplicate: OnDuplicate): ImportFile[][] {
-  const overhead = encoder.encode(JSON.stringify({ files: [], on_duplicate: onDuplicate })).byteLength
-  const result: ImportFile[][] = []
-  let current: ImportFile[] = []
-  let size = overhead
-  for (const file of files) {
-    const bytes = encoder.encode(JSON.stringify(file)).byteLength + 1
-    if (current.length > 0 && (current.length === IMPORT_BATCH_FILES || size + bytes > IMPORT_REQUEST_MAX_BYTES)) {
-      result.push(current)
-      current = []
-      size = overhead
-    }
-    current.push(file)
-    size += bytes
-  }
-  if (current.length > 0)
-    result.push(current)
-  return result
-}
-
 function describe(result: ImportResult): string[] {
   return [
     `Created ${result.created}, unchanged ${result.unchanged}, skipped ${result.skipped.length}.`,
@@ -153,8 +109,8 @@ function describe(result: ImportResult): string[] {
 export async function importNotes(session: Session, options: ImportOptions): Promise<ImportResult> {
   const source = resolve(options.cwd, options.source)
   const { files, skipped } = await collectFiles(source)
-  const plan = batches(files, options.onDuplicate)
-  session.say(`Found ${files.length} Markdown files in ${source} (${plan.length} requests of at most ${IMPORT_BATCH_FILES} files).`)
+  const plan = batches(files, { on_duplicate: options.onDuplicate })
+  session.say(`Found ${files.length} Markdown files in ${source} (${plan.length} requests of at most ${BATCH_FILES} files).`)
   const result: ImportResult = {
     created: 0,
     unchanged: 0,
@@ -170,12 +126,7 @@ export async function importNotes(session: Session, options: ImportOptions): Pro
     return result
   }
 
-  if (!options.token)
-    throw new Error('Set KIOKU_TOKEN to a personal access token with the memory:write scope. Create one at <origin>/settings/tokens.')
-  if (!options.origin)
-    throw new Error('Pass --origin with the public origin of Kioku, for example https://kioku.example.com.')
-  session.masker.add(options.token)
-  const origin = parsePublicOrigin(options.origin)
+  const { origin, token } = connect(session, options.origin, options.token)
   const url = new URL('/api/import', origin)
   if (options.vault)
     url.searchParams.set('vault', options.vault)
@@ -183,7 +134,7 @@ export async function importNotes(session: Session, options: ImportOptions): Pro
     session.say(`POST ${url} (${index + 1}/${plan.length}, ${batch.length} files)`)
     const response = await session.fetch(url, {
       method: 'POST',
-      headers: { 'authorization': `Bearer ${options.token}`, 'content-type': 'application/json' },
+      headers: { 'authorization': `Bearer ${token}`, 'content-type': 'application/json' },
       body: JSON.stringify({ files: batch, on_duplicate: options.onDuplicate }),
     })
     if (response.status === 401) {
