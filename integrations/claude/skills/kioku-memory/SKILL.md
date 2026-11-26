@@ -33,7 +33,7 @@ When the Kioku MCP tools are not connected but you have a shell with `KIOKU_ORIG
 - `kioku search "<query>"`, or typed searches in order: `kioku search --lex '"phrase" -term' --vec "<question>"`. Filters: `--vault`, `--vaults a,b|*`, `--path-prefix`, `--type`, `--tag`, `-n`. `--files` prints `memory://<vault>/<path>:<line>` for each hit.
 - `kioku get <id|path|memory://url>[:<from_line>[:<max_lines>]]`, or `kioku get --glob 'projects/kioku/**'`.
 - `kioku status` shows the vaults and their collections.
-- Notes of a collection come from the user's local files and are read-only: tell the user to change the file and run `kioku collection sync`.
+- Notes of a collection come from the user's local files and are read-only. A search hit or a `memory_read` note of a collection has `read_only: { collection, file }`. Do not edit, supersede or forget it: tell the user to change that file and run `kioku collection sync`.
 
 ## Forget
 

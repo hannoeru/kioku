@@ -337,6 +337,30 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
               "path": {
                 "type": "string",
               },
+              "read_only": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "collection": {
+                        "type": "string",
+                      },
+                      "file": {
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "collection",
+                      "file",
+                    ],
+                    "type": "object",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+                "description": "Set for a note of a collection: agents cannot change it. To change it, the user edits this file of the collection and runs kioku collection sync.",
+              },
               "score": {
                 "type": "number",
               },
@@ -393,6 +417,7 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
               "score",
               "line",
               "snippet",
+              "read_only",
             ],
             "type": "object",
           },
@@ -673,6 +698,30 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
               "pinned": {
                 "type": "boolean",
               },
+              "read_only": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "collection": {
+                        "type": "string",
+                      },
+                      "file": {
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "collection",
+                      "file",
+                    ],
+                    "type": "object",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+                "description": "Set for a note of a collection: agents cannot change it. To change it, the user edits this file of the collection and runs kioku collection sync.",
+              },
               "source": {},
               "status": {
                 "enum": [
@@ -754,6 +803,7 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
               "created_at",
               "content",
               "lines",
+              "read_only",
             ],
             "type": "object",
           },
@@ -1825,6 +1875,30 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
             "pinned": {
               "type": "boolean",
             },
+            "read_only": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "collection": {
+                      "type": "string",
+                    },
+                    "file": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "collection",
+                    "file",
+                  ],
+                  "type": "object",
+                },
+                {
+                  "type": "null",
+                },
+              ],
+              "description": "Set for a note of a collection: agents cannot change it. To change it, the user edits this file of the collection and runs kioku collection sync.",
+            },
             "source": {},
             "status": {
               "enum": [
@@ -1906,6 +1980,7 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
             "created_at",
             "content",
             "lines",
+            "read_only",
           ],
           "type": "object",
         },

@@ -22,10 +22,11 @@ const note = useQuery(() => ({
 }))
 
 const forgetOpen = shallowRef(false)
+const readOnly = computed(() => note.data.value?.read_only ?? null)
 
 const toast = useToast()
 const noteChanged = useNoteChanged()
-const canUnarchive = computed(() => note.data.value?.status === 'archived' && !note.data.value.superseded_by)
+const canUnarchive = computed(() => !readOnly.value && note.data.value?.status === 'archived' && !note.data.value.superseded_by)
 const unarchive = useMutation({
   mutationFn: (version: number) => api.unarchiveNote(vault.value, id.value, { if_version: version }),
   onSuccess: async (result) => {
@@ -47,7 +48,7 @@ const unarchive = useMutation({
 
 const tabs = computed<NavigationMenuItem[]>(() => [
   { label: 'Read', icon: 'i-pixelarticons-book-open', name: 'note' },
-  { label: 'Edit', icon: 'i-pixelarticons-pencil', name: 'note-edit' },
+  ...(readOnly.value ? [] : [{ label: 'Edit', icon: 'i-pixelarticons-pencil', name: 'note-edit' }]),
   { label: 'History', icon: 'i-pixelarticons-clock', name: 'note-history' },
 ].map(({ name, ...tab }) => ({
   ...tab,
@@ -88,7 +89,7 @@ const listLink = computed(() => ({ name: 'notes', params: { vault: vault.value }
             @click="unarchive.mutate(note.data.value!.version)"
           />
           <UButton
-            v-if="note.data.value"
+            v-if="note.data.value && !readOnly"
             label="Archive or delete"
             icon="i-pixelarticons-archive"
             color="neutral"
@@ -124,6 +125,14 @@ const listLink = computed(() => ({ name: 'notes', params: { vault: vault.value }
             title="A newer note replaces this one."
             :actions="[{ label: 'Open the newer note', color: 'warning', variant: 'outline', to: { name: 'note', params: { vault, id: note.data.value.superseded_by } } }]"
             orientation="horizontal"
+          />
+          <UAlert
+            v-if="readOnly"
+            color="neutral"
+            variant="subtle"
+            icon="i-pixelarticons-lock"
+            :title="`Read-only: this note comes from the collection ${readOnly.collection}.`"
+            :description="`Change the file ${readOnly.file} and run kioku collection sync.`"
           />
         </header>
         <RouterView v-slot="{ Component }">

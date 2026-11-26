@@ -148,7 +148,7 @@ function discard() {
 </script>
 
 <template>
-  <UForm :schema="schema" :state="draft" class="grid max-w-4xl gap-6" aria-label="Edit note" @submit="submit">
+  <UForm v-if="!props.note.read_only" :schema="schema" :state="draft" class="grid max-w-4xl gap-6" aria-label="Edit note" @submit="submit">
     <section v-if="conflict" ref="conflictPanel" class="grid gap-3 rounded-lg border border-error/40 bg-error/5 p-4" role="alert" aria-labelledby="conflict-title">
       <h2 id="conflict-title" class="text-lg font-semibold text-highlighted">
         This note changed while you were editing

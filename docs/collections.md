@@ -26,6 +26,8 @@ A note in the folder of a collection changes only through its file. The same che
 This note comes from the collection <name>. Change the file <relative path>.md and run kioku collection sync.
 ```
 
+Search hits, `memory_read` notes and the note of `GET /api/v1/vaults/<vault>/notes/<id>` have `read_only: { collection, file }` for a collection note (`null` for other notes). The dashboard hides Edit, Archive, Delete and Restore for such a note and shows the file to change.
+
 These calls get this message, and Kioku writes nothing:
 
 - `memory_edit`, `memory_forget` (archive and delete) and un-archive of a collection note.

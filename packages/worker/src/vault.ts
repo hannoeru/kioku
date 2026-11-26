@@ -26,7 +26,7 @@ import { remoteName, syncRemote } from './sync/config'
 import { syncedNoteMessage } from './sync/model'
 import { gitSyncStub } from './sync/stub'
 import { applyChunksInputSchema, chunkRows, replaceChunks, waitingForVectors } from './vault/chunks'
-import { collectionFilesInputSchema, collectionNameSchema, collectionNoteMessage, collectionNotePath, collectionOf, collectionPlanInputSchema, collectionPutInputSchema, collectionRemoveInputSchema, getCollection, listCollections, sha256Hex } from './vault/collections'
+import { collectionFilesInputSchema, collectionNameSchema, collectionNoteMessage, collectionNotePath, collectionOf, collectionPlanInputSchema, collectionPutInputSchema, collectionRemoveInputSchema, getCollection, listCollections, readOnlyOf, sha256Hex } from './vault/collections'
 import { applyEditOps } from './vault/edit-ops'
 import { auditPage, versionSummaries } from './vault/history'
 import { importNoteInputSchema, parseCollectionFile } from './vault/import'
@@ -50,14 +50,24 @@ export type WriteResult
     | { status: 'duplicates', duplicates: Duplicate[], meaning_checked: boolean }
     | { status: 'tombstoned', deleted_at: string, reason: string, duplicates: never[] }
 
+// The current note of a version conflict. The vault refuses a change of a read-only note before it compares versions.
+export type ConflictNote = Note & { read_only: null }
+
+function conflict(current: Note): { status: 'conflict', current: ConflictNote } {
+  return {
+    status: 'conflict',
+    current: { ...current, read_only: null },
+  }
+}
+
 export type EditResult
   = | SecretRejection
     | { status: 'updated' | 'unchanged', id: string, version: number, path: string }
-    | { status: 'conflict', current: Note }
+    | { status: 'conflict', current: ConflictNote }
 
 export type UnarchiveResult
   = | { status: 'unarchived', id: string, version: number, path: string }
-    | { status: 'conflict', current: Note }
+    | { status: 'conflict', current: ConflictNote }
 
 export interface ForgetResult {
   results: { id: string, result: 'archived' | 'deleted' | 'unchanged' | 'not_found' }[]
@@ -386,7 +396,7 @@ export class VaultDurableObject extends DurableObject<Env> {
       throw new Error(`note ${id} does not exist`)
     await this.refuseReadOnly([id])
     if (note.version !== if_version)
-      return { status: 'conflict', current: note }
+      return conflict(note)
 
     const draft = applyEditOps(note.body, ops)
     checkBodySize(draft.body)
@@ -425,7 +435,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     if (!current)
       throw new Error(`note ${id} does not exist`)
     if (current.version !== if_version)
-      return { status: 'conflict', current }
+      return conflict(current)
     const summary = `${ops.map(op => op.op).join(',')}; changed ${changeSummary(change)}`
     const committed = this.ctx.storage.transactionSync(() => this.store.update(current, change, who, 'edit', summary))
     await this.send([committed.job])
@@ -741,7 +751,7 @@ export class VaultDurableObject extends DurableObject<Env> {
       throw new Error(`note ${id} does not exist. A hard-deleted note cannot be restored, because its versions were deleted with it.`)
     await this.refuseReadOnly([id])
     if (note.version !== if_version)
-      return { status: 'conflict', current: note }
+      return conflict(note)
     const old = this.store.version(id, version)
     if (!old)
       throw new Error(`note ${id} does not exist at version ${version}`)
@@ -779,7 +789,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     if (!current)
       throw new Error(`note ${id} does not exist`)
     if (current.version !== if_version)
-      return { status: 'conflict', current }
+      return conflict(current)
     const committed = this.ctx.storage.transactionSync(() => this.store.update(current, change, who, 'restore', `from v${version}; changed ${changeSummary(change)}`))
     await this.send([committed.job])
     return {
@@ -804,6 +814,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     const ranged = (note: Note): ReadNote => ({
       ...note,
       ...sliceBody(note.body, from_line, max_lines),
+      read_only: readOnlyOf(this.ctx.storage.sql, note.path),
     })
     const result = glob === undefined
       ? this.readRefs(refs!, version, ranged)
@@ -980,7 +991,7 @@ export class VaultDurableObject extends DurableObject<Env> {
       throw new Error(`note ${id} is ${note.status}, not archived, so there is nothing to un-archive.`)
     await this.refuseReadOnly([id])
     if (note.version !== if_version)
-      return { status: 'conflict', current: note }
+      return conflict(note)
     const committed = this.ctx.storage.transactionSync(() => this.store.update(note, { status: 'active' }, who, 'unarchive', reason === undefined
       ? 'status active'
       : `status active: ${reason}`))

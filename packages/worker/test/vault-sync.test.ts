@@ -268,7 +268,7 @@ describe('applySyncedFile', () => {
       tags: ['日記'],
       body: '今日の会議。\n',
     })
-    const { content_hash: _hash, links: _links, lines: _lines, ...mirror } = stored
+    const { content_hash: _hash, links: _links, lines: _lines, read_only: _readOnly, ...mirror } = stored
     const rendered = renderNote(mirror)
     expect(parseNoteFile(rendered)).toEqual(mirror)
     const again = parseSyncedFile({

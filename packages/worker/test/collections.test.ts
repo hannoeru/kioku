@@ -364,6 +364,28 @@ describe('collection notes are read-only', () => {
     expect(await response.json()).toEqual({ error: 'conflict', message: refusal })
   })
 
+  it('marks a collection note read_only, with its file, in search hits, memory_read and the REST note, and other notes null', async () => {
+    const { connection, id, vault } = await collectionVault('personal')
+    const mine = await created(openVault(vault), note('Laptop policy', 'Set up the laptop with disk encryption.', { path: 'notes/laptop' }))
+    const readOnly = { collection: 'handbook', file: 'onboarding/first-week.md' }
+    const found = await tool(connection, 'memory_search', {
+      searches: [
+        { type: 'lex', query: 'laptop' },
+      ],
+    })
+    const hits = new Map(found.structuredContent.results.map((hit: { id: string, read_only: unknown }) => [hit.id, hit.read_only]))
+    expect(hits.get(id)).toEqual(readOnly)
+    expect(hits.get(mine.id)).toBeNull()
+    expect(text(found)).toContain('[note, active, read-only from collection handbook]')
+    const read = await tool(connection, 'memory_read', {
+      ids: [id, mine.id],
+    })
+    expect(read.structuredContent.notes.map((one: { read_only: unknown }) => one.read_only)).toEqual([readOnly, null])
+    expect(text(read)).toContain('Read-only: from the file onboarding/first-week.md of the collection handbook. Ask the user to change that file and run kioku collection sync.')
+    const rest = await (await api(await dashboard(), `/vaults/personal/notes/${id}`)).json<any>()
+    expect(rest.note.read_only).toEqual(readOnly)
+  })
+
   it('finds a collection note with memory_search and path_prefix, reads it, and lists the collection in memory_status and the instructions', async () => {
     const { connection } = await collectionVault()
     await created(openVault(connection.vaults[0]!), note('Laptop policy', 'Set up the laptop with disk encryption.', { path: 'notes/laptop' }))

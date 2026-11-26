@@ -1,5 +1,6 @@
 import type { JsonValue } from '../markdown/note'
 import type { NoteFilter, SearchHit } from '../search/search'
+import type { ReadOnly } from './collections'
 import type { ContextParams, ListParams, SearchParams } from './inputs'
 import type { NoteStatus, NoteType } from './model'
 import { z } from 'zod'
@@ -7,6 +8,7 @@ import { searchNotes, searchPlan } from '../search/search'
 import { snippetOf } from '../search/snippet'
 import { chunkBody } from '../semantic/chunk'
 import { waitingForVectors } from './chunks'
+import { readOnlyOf } from './collections'
 import { listSorts } from './inputs'
 import { estimateTokens } from './text'
 
@@ -163,6 +165,7 @@ export function listNotes(sql: SqlStorage, input: ListParams): { items: NoteSumm
 }
 
 export interface SearchResult {
+  read_only: ReadOnly | null
   id: string
   title: string
   type: NoteType
@@ -235,6 +238,7 @@ export function searchVault(sql: SqlStorage, input: SearchParams): VaultSearch {
     return {
       ...row,
       title: hit.title,
+      read_only: readOnlyOf(sql, row.path),
       score: Math.round(hit.score * 10_000) / 10_000,
       ...snippetOf(body, plan.snippetTerms, bestChunkLines(sql, hit, body)),
     }

@@ -70,8 +70,18 @@ export function collectionNotePath(name: string, file: string): string {
   return `${name}/${file.replace(/\.md$/iu, '')}`
 }
 
+// A note that agents and the API cannot change, with the collection file to change instead.
+export interface ReadOnly {
+  collection: string
+  file: string
+}
+
+function collectionFile(name: string, notePath: string): string {
+  return `${notePath.slice(name.length + 1)}.md`
+}
+
 export function collectionNoteMessage(name: string, notePath: string): string {
-  return `This note comes from the collection ${name}. Change the file ${notePath.slice(name.length + 1)}.md and run kioku collection sync.`
+  return `This note comes from the collection ${name}. Change the file ${collectionFile(name, notePath)} and run kioku collection sync.`
 }
 
 export function listCollections(sql: SqlStorage): Collection[] {
@@ -93,6 +103,16 @@ export function collectionOf(sql: SqlStorage, path: string): string | null {
   return sql.exec('SELECT 1 FROM collections WHERE name = ?', name).toArray().length > 0
     ? name
     : null
+}
+
+export function readOnlyOf(sql: SqlStorage, path: string): ReadOnly | null {
+  const name = collectionOf(sql, path)
+  return name === null
+    ? null
+    : {
+        collection: name,
+        file: collectionFile(name, path),
+      }
 }
 
 export async function sha256Hex(content: string): Promise<string> {
