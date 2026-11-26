@@ -8,7 +8,9 @@
 - **Supersession**: a new note replaces an old one. The old note gets status `superseded` and stays readable. It happens only when the write asks for it (`supersedes` or `supersede_topic`).
 - **Observation**: a body line `- [category] text #tag`.
 - **Link** (relation): a body line `- relation [[Target]]`. A link with no matching note is an unresolved wikilink.
-- **Chunk**: a part of a note body that gets one embedding (M2).
+- **Chunk**: a part of a note body that gets one embedding (M2). The vault keeps the chunk vector in the `chunks` row.
+- **Chunk vector**: the bge-m3 embedding of a chunk, 1,024 float32 values of unit length. The vault scores chunk vectors against a query vector with an exact scan.
+- **Query vector**: the embedding of a search query, a topic or a new note, which the Worker gets from Workers AI and sends to the vault.
 - **Audit**: the log of every write and forget, without deleted content.
 - **Tombstone**: the content hash of one version of a deleted note. A hard delete writes one for each version. It stops a re-import of that content.
 - **Forget**: archive (status `archived`) or hard delete of a note.

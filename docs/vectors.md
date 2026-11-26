@@ -1,15 +1,15 @@
 # Vectors
 
-The Queue consumer (`packages/worker/src/indexer/`) keeps Vectorize in step with the vault. After each committed change it writes the mirror, then cuts the note into chunks, embeds the changed chunks with `@cf/baai/bge-m3`, and writes one vector per chunk. Keyword search sees a note at once. Vectorize shows it a few seconds later.
+The vault Durable Object keeps one vector for each chunk of a note, in the `chunks` table next to the notes. The Queue consumer (`packages/worker/src/indexer/`) makes the vectors. After each committed change it writes the mirror, then cuts the note into chunks, embeds the changed chunks with `@cf/baai/bge-m3`, and sends the vectors to the vault Durable Object, which writes them with the chunk rows in one transaction. Keyword search sees a note at once. Search by meaning sees it after the Queue job, a few seconds later.
 
 ## Which notes get vectors
 
 | Note | Vectors |
 | --- | --- |
-| `active` | Yes, with `status: active` |
-| `superseded` | Yes, with `status: superseded`, so a search with `filters.status` finds old versions by meaning |
-| `archived` | No. Archiving deletes them. |
-| Hard-deleted | No. The delete job deletes them. |
+| `active` | Yes |
+| `superseded` | Yes, so a search with `filters.status` finds old versions by meaning |
+| `archived` | No. The index job of the archive deletes them. |
+| Hard-deleted | No. The hard delete removes the chunk rows in its transaction. |
 | Type `task` | No. Tasks use keyword search only. |
 
 ## Chunks
@@ -23,7 +23,7 @@ The Queue consumer (`packages/worker/src/indexer/`) keeps Vectorize in step with
 
 The token count is an estimate (`estimateTokens`). Each Chinese, Japanese or Korean character, including full-width punctuation, counts as one token. All other characters count as one token for every four characters. The estimate does not count the title.
 
-The `chunks` table in the vault Durable Object keeps one row for each chunk: `idx`, the chunk `text` (without the title), `hash`, `vector_id` and `embedded_version`.
+The `chunks` table in the vault Durable Object keeps one row for each chunk: `idx`, the chunk `text` (without the title), `hash`, `vector` and `embedded_version`. `vector` is a BLOB of 1,024 float32 values, little-endian, 4,096 bytes. The vault scales each vector to unit length before it writes it, so the dot product of two vectors is their cosine similarity. `embedded_version` is the note version that the rows were last checked against.
 
 ## The embedded text
 
@@ -37,31 +37,45 @@ For an empty chunk, the embedded text is the title alone. `embeddingText(title, 
 
 The chunk hash is the SHA-256 of `@cf/baai/bge-m3`, a newline, and the embedded text. A new title changes every hash, so the note is embedded again. A new model name changes every hash too, so a reindex after a model change embeds every note again.
 
-## Vector IDs and metadata
-
-The vector ID is `<vault>:<note id>:<idx>`, because Vectorize IDs are unique in the whole index and not in each namespace ([operations.md](operations.md#vault-scoped-vector-ids)). The namespace is the vault name. The metadata is:
-
-| Key | Value |
-| --- | --- |
-| `note_id` | The note ID |
-| `type` | The note type |
-| `status` | `active` or `superseded` |
-| `path_prefix` | The folder of the path with a trailing slash, or `''` at the top level |
-| `version` | The note version that the vector describes |
-| `chunk_hash` | The hash of the embedded text |
-
 ## What the consumer does for one job
 
-1. Load the note and its chunk rows from the vault Durable Object.
-2. Cut the chunks and hash them. If the rows already hold these hashes for this note version, stop. A repeated job makes no AI or Vectorize call.
-3. Get the stored vectors of the note (`getByIds`, 20 IDs for each call). Use again the values of each stored vector in the vault namespace whose `chunk_hash` matches a new chunk. This covers a change of status, type or path, and a chunk that moved to a new position. Vectorize `upsert` replaces the full vector, so the values are necessary to change the metadata.
-4. Embed only the chunks with no stored values. One AI call takes at most 32 texts and about 16,000 estimated tokens. Workers AI refuses a bge-m3 request with more than 60,000 tokens in total.
-5. Upsert every chunk with the current metadata. Delete the vector IDs that no longer have a chunk.
-6. Record the rows through `applyChunks`. The vault Durable Object accepts them only for the current note version.
+1. Load the note and its chunk rows from the vault Durable Object. The rows tell which chunk hashes already have a stored vector. The vectors stay in the vault.
+2. Cut the chunks and hash them. If the rows hold these chunks with a vector each, at this note version, stop. A repeated job makes no AI call and no write.
+3. Embed only the chunk hashes that have no stored vector. One AI call takes at most 32 texts and about 16,000 estimated tokens. Workers AI refuses a bge-m3 request with more than 60,000 tokens in total. A change of status, type or path, and a chunk that moved to a new position, need no AI call.
+4. Send the chunks and the new vectors through `applyChunks`. The vault Durable Object accepts them only for the current note version. It takes the vector of each other chunk from its old row with the same hash, and replaces the rows of the note in one transaction.
 
-If `applyChunks` answers `stale`, a newer version was committed while the job ran, and the job may have overwritten newer vectors. The consumer loads the newest note and writes all its vectors again. If it answers `not_found`, the note was deleted while the job ran, and the consumer deletes the vectors that it wrote. A message that is delivered again (`attempts > 1`) also writes all vectors again, because an earlier attempt may have stopped halfway.
+If `applyChunks` answers `stale`, a newer version was committed while the job ran, or a hash lost its stored vector. The consumer loads the note again and starts over, at most three times. If it answers `not_found`, the note was deleted while the job ran, and there is nothing to do.
 
-A hard delete removes the chunk rows in the same transaction. So the vault Durable Object puts the vector IDs of the rows in the delete job (`vectorIds`), and the consumer deletes them.
+## Search by meaning
+
+The Worker embeds the query with bge-m3 and sends the query vector to the vault Durable Object with the search. The vault scores the chunks in one SQL pass and a JavaScript loop (`nearestNotes` in `packages/worker/src/semantic/vectors.ts`):
+
+1. Read the vector of each chunk of the notes that pass the filters of the search: `status`, `type`, `path_prefix`, `tags` and `since`. The filters are SQL on the `notes` table, the same as for keyword search.
+2. Score each chunk by cosine similarity with the query vector. Keep the best chunk of each note. That chunk gives the snippet of a hit that keyword search did not find.
+3. Keep the 100 best notes. Drop the notes that score below `RANKING.vectorMinScore` (0.4), and fuse the rest with the keyword lists.
+
+The scan is exact. There is no approximate index, so the tests run the same code as production. Semantic dedup in `memory_write` uses the same scan over the active notes.
+
+### Cost
+
+`pnpm bench:scan` (`packages/worker/test/vector-scan.test.ts`) measures one semantic search in a local vault (workerd, Apple laptop, five chunks for each note). Each time is the median of nine searches:
+
+| Chunks | Rows read by the scan | Median time of the search | Keyword-only search |
+| --- | --- | --- | --- |
+| 1,000 | 1,399 | 6 to 7 ms | 1 ms |
+| 5,000 | 6,999 | 25 to 59 ms | 1 ms |
+
+The times are the range of five runs on a laptop that also ran other work; three of the five runs gave 25 to 27 ms for 5,000 chunks. The rows read match one row for each chunk, one for each note and one more key probe for each note but one (1,000 + 200 + 199).
+
+The time is the wall time of the call to the vault Durable Object, so it includes the SQL read of the vectors, the scan and the RPC. The dot products alone take about 2 ms for 1,000 chunks and 10 ms for 5,000 chunks (Node 26 on the same laptop). The rest is most likely the SQL read and the copy of 4 KB for each chunk. It was not measured apart.
+
+Compare with the limits:
+
+- **CPU time.** A Durable Object request can use 30 seconds of CPU on Workers Paid, so the scan is far from the limit. Workers Free allows 10 ms of CPU for each request. By these numbers, a vault of more than about 1,500 chunks goes past it with each search by meaning. Use Workers Paid.
+- **Rows read.** Each search by meaning reads about one row for each chunk and one for each note. At 5,000 chunks and 200 searches a day, that is 1.4 million rows a day. Workers Paid includes 25 billion rows read each month. Workers Free allows 5 million rows each day.
+- **Storage.** 4 KB for each chunk: 20 MB for 5,000 chunks. A Durable Object can store 10 GB on Workers Paid.
+
+The scan reads the vectors from SQL for each search. It keeps no copy in memory. On Workers Paid the measured time does not need one, and on Workers Free a copy does not help enough: it removes the SQL read but not the dot products.
 
 ## Reindex
 
@@ -75,4 +89,4 @@ curl -X POST -H "Authorization: Bearer $KIOKU_TOKEN" https://<your-host>/api/rei
 { "vault": "personal", "enqueued": 42 }
 ```
 
-Use it once after M2 is deployed, so that existing notes get vectors, and after a change to the embedding model. Notes whose vectors are current cost one Durable Object call each and no AI call.
+Use it after a deploy that adds the `vector` column (migration `0003_chunk_vectors`), so that the chunks of existing notes get vectors, and after a change to the embedding model. Notes whose vectors are current cost one Durable Object call each and no AI call.

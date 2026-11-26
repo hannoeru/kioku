@@ -86,7 +86,7 @@ describe('context endpoint for hooks and scripts', () => {
     for (const subject of [
       'Cloudflare Workers',
       'Durable Objects',
-      'Vectorize',
+      'Queues',
       'Workers AI',
       'R2 storage',
     ])

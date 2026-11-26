@@ -408,8 +408,8 @@ export const queries: EvalQuery[] = [
   {
     id: 'c17',
     kind: 'cross_lingual',
-    query: '無料プランでベクトルは何件まで入る？',
-    relevant: ['projects/kioku/vectorize-free-limit'],
+    query: 'ベクトル1件でどれくらいの容量を使う？',
+    relevant: ['projects/kioku/vector-storage-size'],
   },
   {
     id: 'c18',

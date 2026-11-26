@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest'
 import { handleIndexBatch, indexerDeps } from '../src/indexer/consumer'
 import { mirrorKey } from '../src/indexer/mirror'
 import { parseNoteFile } from '../src/markdown/note'
-import { vectorId } from '../src/semantic/vectors'
 import { patConnection, text, tool } from './fixtures/mcp'
 import { api, dashboard } from './fixtures/session'
 import { deliver, push, repoFiles, repoOwner, runAlarms, syncedVault } from './fixtures/sync'
@@ -53,9 +52,7 @@ describe('vault unarchive', () => {
       reason: 'old',
     })
     await drain(jobs)
-    expect(await env.VECTORIZE.getByIds([
-      vectorId(name, made.id, 0),
-    ])).toEqual([])
+    expect((await vault.indexNote(made.id))!.chunks).toEqual([])
 
     const result = await vault.unarchive(actor, { id: made.id, if_version: 2 })
 
@@ -79,10 +76,8 @@ describe('vault unarchive', () => {
     expect((await auditOps(vault, made.id)).at(-1)).toEqual({ op: 'unarchive', summary: 'unarchive v3: status active' })
 
     await drain(jobs)
-    expect((await env.VECTORIZE.getByIds([
-      vectorId(name, made.id, 0),
-    ])).map(vector => vector.metadata)).toEqual([
-      expect.objectContaining({ note_id: made.id, status: 'active', version: 3 }),
+    expect((await vault.indexNote(made.id))!.chunks).toEqual([
+      expect.objectContaining({ idx: 0, embedded: true, embedded_version: 3 }),
     ])
     const mirror = await env.MIRROR.get(mirrorKey(name, 'plans/unarchive-me'))
     expect(parseNoteFile(await mirror!.text())).toMatchObject({ status: 'active', version: 3 })

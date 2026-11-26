@@ -2,7 +2,7 @@ import type { JsonValue, MirrorNote, NoteType } from '../markdown/note'
 import { parse } from 'yaml'
 import { z } from 'zod'
 import { extraSchema, fixedKeys, jsonSchema, noteTypes, parseNoteFile } from '../markdown/note'
-import { noteIdSchema } from './inputs'
+import { noteIdSchema, queryVectorSchema } from './inputs'
 import { notePathSchema, noteStatusSchema, noteTypeSchema, tagsSchema, titleSchema, topicKeySchema } from './model'
 import { slugify } from './text'
 
@@ -70,10 +70,7 @@ export const importNoteInputSchema = z.discriminatedUnion('format', [
       source: z.record(z.string(), z.string().max(2000)),
     }),
     on_duplicate: z.enum(['return', 'create']),
-    similar: z.array(z.strictObject({
-      id: noteIdSchema,
-      score: z.number(),
-    })),
+    vector: queryVectorSchema.optional(),
   }),
 ])
 

@@ -225,7 +225,6 @@ describe('index jobs', () => {
           noteId: nextId,
           version: 3,
           op: 'delete',
-          vectorIds: [],
         },
         committedVersion: null,
       },
@@ -302,7 +301,12 @@ describe('exportNote and applyDerived', () => {
       'fact/some-path',
       'x'.repeat(26),
     ]) {
-      expect(await rejection(vault.applyChunks({ noteId, version: 1, chunks: [] })), noteId).toMatch(/^invalid input/)
+      expect(await rejection(vault.applyChunks({
+        noteId,
+        version: 1,
+        chunks: [],
+        vectors: {},
+      })), noteId).toMatch(/^invalid input/)
       expect(await rejection(vault.applyDerived({
         noteId,
         version: 1,

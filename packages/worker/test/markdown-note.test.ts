@@ -18,7 +18,7 @@ const designExample: MirrorNote = {
   created_at: '2026-11-21T04:19:33.229Z',
   updated_at: '2026-11-21T05:00:00.000Z',
   extra_frontmatter: {},
-  body: 'One SQLite Durable Object per vault holds notes, FTS and links.\n\n- [reason] Serialized writes prevent lost updates from parallel agents\n- relates_to [[Cloudflare Vectorize]]\n',
+  body: 'One SQLite Durable Object per vault holds notes, FTS and links.\n\n- [reason] Serialized writes prevent lost updates from parallel agents\n- relates_to [[Cloudflare Queues]]\n',
 }
 
 const awkwardStrings = [
@@ -136,7 +136,7 @@ updated_at: 2026-11-21T05:00:00.000Z
 One SQLite Durable Object per vault holds notes, FTS and links.
 
 - [reason] Serialized writes prevent lost updates from parallel agents
-- relates_to [[Cloudflare Vectorize]]
+- relates_to [[Cloudflare Queues]]
 `)
   })
 

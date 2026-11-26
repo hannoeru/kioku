@@ -17,9 +17,9 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "check": "pnpm lint && pnpm typecheck && pnpm test",
-    "probe:vectorize": "pnpm --filter @kioku/vectorize-probe probe",
     "eval": "pnpm --filter @kioku/eval eval",
     "eval:tune": "pnpm --filter @kioku/worker exec vitest run test/eval/tune.test.ts --mode tune --silent=false",
+    "bench:scan": "pnpm --filter @kioku/worker exec vitest run test/vector-scan.test.ts --mode bench --silent=false",
     "build": "pnpm -r build",
     "kioku": "node packages/cli/src/index.ts"
   },

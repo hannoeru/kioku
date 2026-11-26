@@ -5,7 +5,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { normalizeClientName } from '../auth/props'
 import { hasScopes } from '../auth/scopes'
-import { DEDUP_TOP_K, dedupText, nearestNotes, vectorFilter } from '../search/semantic'
+import { dedupText, embedQuery } from '../search/semantic'
 import { parseImportFile } from '../vault/import'
 import { vaultStub } from '../vault/stub'
 import { byteLength } from '../vault/text'
@@ -63,14 +63,13 @@ export async function readImportBody(request: Request): Promise<ParsedBody> {
       }
 }
 
-async function similarNotes(env: Env, vault: string, title: string, body: string): Promise<{ id: string, score: number }[]> {
+async function meaningVector(env: Env, vault: string, title: string, body: string): Promise<number[] | undefined> {
   try {
-    const hits = await nearestNotes(env, vault, dedupText(title, body), vectorFilter(), DEDUP_TOP_K)
-    return hits.map(({ id, score }) => ({ id, score }))
+    return await embedQuery(env.AI, dedupText(title, body))
   }
   catch (error) {
     console.error('semantic duplicate check failed during import; using keyword only', { vault, error })
-    return []
+    return undefined
   }
 }
 
@@ -87,9 +86,9 @@ export async function importFiles(env: Env, actor: Actor, vault: string, { files
       return error as Error
     }
   })
-  const similar = await Promise.all(candidates.map(candidate => candidate instanceof Error || candidate.format === 'kioku' || on_duplicate === 'create'
-    ? []
-    : similarNotes(env, vault, candidate.note.title, candidate.note.body)))
+  const vectors = await Promise.all(candidates.map(candidate => candidate instanceof Error || candidate.format === 'kioku' || on_duplicate === 'create'
+    ? undefined
+    : meaningVector(env, vault, candidate.note.title, candidate.note.body)))
   const stub = vaultStub(env, vault)
   for (const [index, candidate] of candidates.entries()) {
     const { path } = files[index]!
@@ -100,7 +99,11 @@ export async function importFiles(env: Env, actor: Actor, vault: string, { files
     try {
       const imported = await stub.importNote(actor, candidate.format === 'kioku'
         ? candidate
-        : { ...candidate, on_duplicate, similar: similar[index]! })
+        : {
+            ...candidate,
+            on_duplicate,
+            ...(vectors[index] && { vector: vectors[index] }),
+          })
       if (imported.status === 'skipped')
         result.skipped.push({ path, reason: imported.reason, message: imported.message })
       else

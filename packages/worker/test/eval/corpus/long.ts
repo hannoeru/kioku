@@ -20,11 +20,11 @@ If the write goes ahead, one transaction inserts the note, the first version, th
 
 ## Indexer
 
-The Queue consumer loads the committed note and writes its Markdown mirror to R2. It then extracts observations and links from the body and stores them back in the vault. From M2 it also splits the body into chunks along headings, prefixes each chunk with the note title, embeds the chunks whose hash changed and upserts the vectors into Vectorize in the vault namespace. Vectors of chunks that no longer exist are deleted. Failed jobs retry with exponential backoff, from 10 seconds up to five minutes.
+The Queue consumer loads the committed note and writes its Markdown mirror to R2. It then extracts observations and links from the body and stores them back in the vault. From M2 it also splits the body into chunks along headings, prefixes each chunk with the note title, embeds the chunks whose hash changed and writes the vectors to the chunk rows of the vault. Rows of chunks that no longer exist are deleted. Failed jobs retry with exponential backoff, from 10 seconds up to five minutes.
 
 ## Search
 
-Keyword search runs two FTS5 tables in the vault: one with the unicode61 tokenizer for whole words, and one with trigram for Japanese text without spaces. Hybrid search adds a Vectorize query filtered to active notes, and fuses the lists with reciprocal rank fusion. Exact title matches always come first. Results are snippets, so a search costs few tokens; the agent reads the full note with memory_read only when it needs it.
+Keyword search runs two FTS5 tables in the vault: one with the unicode61 tokenizer for whole words, and one with trigram for Japanese text without spaces. Hybrid search adds a scan of the chunk vectors of active notes, and fuses the lists with reciprocal rank fusion. Exact title matches always come first. Results are snippets, so a search costs few tokens; the agent reads the full note with memory_read only when it needs it.
 
 ## Forget
 
@@ -32,7 +32,7 @@ Archive sets the status to archived and removes the note's vectors. Delete remov
 
 ## Backup and drift
 
-A nightly cron writes a snapshot to R2: a JSONL file that holds notes, note versions, audit rows and tombstones, plus a zip of the Markdown mirror and a manifest. A lifecycle rule deletes snapshots after 30 days. The same cron runs a reconcile job that compares the rows in the Durable Object with the vector ids in Vectorize and the keys in R2. It repairs missing vectors and stale mirror objects, and the dashboard will show what it found as a drift panel.
+A nightly cron writes a snapshot to R2: a JSONL file that holds notes, note versions, audit rows and tombstones, plus a zip of the Markdown mirror and a manifest. A lifecycle rule deletes snapshots after 30 days. The same cron runs a reconcile job that checks the chunk vectors in the Durable Object and compares its rows with the keys in R2. It repairs missing vectors and stale mirror objects, and the dashboard will show what it found as a drift panel.
 
 ## Open questions
 

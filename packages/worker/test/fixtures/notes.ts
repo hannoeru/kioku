@@ -67,9 +67,9 @@ export const notes: FixtureNote[] = [
     tags: ['cloudflare', 'd1'],
   },
   {
-    id: 'vectorize',
-    title: 'Vectorize metadata filters',
-    body: 'Create metadata indexes before inserting vectors.',
+    id: 'hyperdrive',
+    title: 'Hyperdrive metadata filters',
+    body: 'Create metadata indexes before inserting records.',
     tags: ['cloudflare'],
   },
   {

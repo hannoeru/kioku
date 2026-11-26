@@ -1,13 +1,12 @@
 /// <reference types="vite/client" />
 import type { VaultDurableObject } from '../../src/vault'
-import type { VectorHitInput } from '../../src/vault/inputs'
 import type { ModeReport, QueryRun } from './metrics'
 import type { EvalQuery, QueryKind } from './types'
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import { RANKING } from '../../src/search/fuse'
-import { nearestNotes, SEARCH_TOP_K, vectorFilter } from '../../src/search/semantic'
+import { embedTexts } from '../../src/semantic/embed'
 import { actor } from '../fixtures/vault'
 import { expectCacheCurrent, loadEvalVault } from './harness'
 import { modeReport, modeTable } from './metrics'
@@ -61,9 +60,9 @@ function label(weights: Weights): string {
 describe.runIf(import.meta.env.MODE === 'tune')('ranking weights', () => {
   it('searches the fusion weights on two thirds of the queries and checks them on the held-out third', { timeout: 600_000 }, async () => {
     const vault = await loadEvalVault()
-    const hits = new Map<string, VectorHitInput[]>()
+    const vectors = new Map<string, number[]>()
     for (const query of queries)
-      hits.set(query.id, await nearestNotes(env, vault.name, query.query, vectorFilter(), SEARCH_TOP_K))
+      vectors.set(query.id, (await embedTexts(env.AI, [query.query]))[0]!)
     await expectCacheCurrent()
 
     const current: Weights = {
@@ -80,9 +79,9 @@ describe.runIf(import.meta.env.MODE === 'tune')('ranking weights', () => {
           query: query.query,
           limit: 10,
           mode,
-          vector: mode === 'keyword'
-            ? []
-            : hits.get(query.id)!,
+          ...(mode !== 'keyword' && {
+            vector: vectors.get(query.id)!,
+          }),
         }).map(hit => hit.path),
       }))
       const evaluate = (weights: Weights) => {

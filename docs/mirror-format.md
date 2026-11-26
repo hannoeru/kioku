@@ -26,7 +26,7 @@ updated_at: 2026-11-21T05:00:00.000Z
 One SQLite Durable Object per vault holds notes, FTS and links.
 
 - [reason] Serialized writes prevent lost updates from parallel agents
-- relates_to [[Cloudflare Vectorize]]
+- relates_to [[Cloudflare Queues]]
 ```
 
 `renderNote` writes the file and `parseNoteFile` reads it (`packages/worker/src/markdown/note.ts`). `parseNoteFile(renderNote(note))` returns the same note. A test checks this for 500 generated notes and for each awkward value: Japanese text, YAML special characters, empty tags, multiline values, control characters and bodies that start with `---`.

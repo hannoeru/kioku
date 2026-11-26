@@ -84,7 +84,7 @@ score(note) = sum over lists L that contain the note of 1 / (60 + rank_L(note))
 
 ### Expected order for "Cloudflare 東京"
 
-The test asserts this order: `cf-tokyo`, `tokyo`, `cf-workers`, `do`, `d1`, `vectorize`, `do-limits`, `tocho`, `tokyo-station`.
+The test asserts this order: `cf-tokyo`, `tokyo`, `cf-workers`, `do`, `d1`, `hyperdrive`, `do-limits`, `tocho`, `tokyo-station`.
 
 - `cf-tokyo` ("Cloudflare 東京 データセンター") is in all three lists. It is first in porter, first in trigram and fourth in title `LIKE`: 1/61 + 1/61 + 1/64 = 0.0484.
 - `tokyo` (title 東京) is in two lists. Porter matches its one-token title 東京, and it is first in title `LIKE`: about 0.0325.

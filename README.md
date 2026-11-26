@@ -23,7 +23,7 @@ Kioku (記憶, "memory") gives Claude, ChatGPT, Claude Code, Pi and any other MC
 
 You need:
 
-- A Cloudflare account. The Workers Paid plan ($5 a month) is recommended, because sign-in and Markdown parsing can go past the CPU limit of the Free plan.
+- A Cloudflare account. The Workers Paid plan ($5 a month) is recommended, because sign-in, Markdown parsing and search by meaning can go past the CPU limit of the Free plan.
 - A GitHub account. You sign in with it.
 - [mise](https://mise.jdx.dev) (or Node 26 and pnpm).
 

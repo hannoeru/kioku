@@ -35,9 +35,9 @@ pnpm check
 ## How it fits together
 
 ```
-MCP client ──HTTPS + OAuth──▶ Worker ──RPC──▶ Vault Durable Object (SQLite, FTS5)
+MCP client ──HTTPS + OAuth──▶ Worker ──RPC──▶ Vault Durable Object (SQLite, FTS5, chunk vectors)
                                │                     │
-                               │                     └─▶ Queue ──▶ consumer ──▶ R2 mirror, Vectorize
+                               │                     └─▶ Queue ──▶ consumer ──▶ R2 mirror, Workers AI embeddings
                                └─ KV (OAuth grants, personal access tokens)
 ```
 
@@ -57,7 +57,7 @@ One Worker does all the work. `@cloudflare/workers-oauth-provider` wraps it. `/m
 
 - Use the terms in [CONTEXT.md](CONTEXT.md) in code, tests and docs.
 - Pin each dependency to an exact version. Open an issue before you add a new dependency.
-- Tests must not need a Cloudflare account or the network. Put Workers AI and Vectorize behind a small interface and use a fake in tests.
+- Tests must not need a Cloudflare account or the network. Put Workers AI behind a small interface and use a fake in tests.
 - Never commit secrets. Local secrets go in `packages/worker/.dev.vars`, which Git ignores.
 - Write commit messages and pull request titles in the [Conventional Commits](https://www.conventionalcommits.org/) format.
 - `packages/worker/cloudflare.config.ts` is the only Worker configuration. `pnpm typecheck` generates the `Env` types from it into `packages/worker/.cloudflare/types/`, which Git ignores.

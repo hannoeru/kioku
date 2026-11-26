@@ -13,8 +13,6 @@ import { withSecretFile } from './secret-file.ts'
 import { CommandError } from './session.ts'
 
 export const WORKER_NAME = 'kioku'
-export const VECTORIZE_INDEX = 'kioku-notes'
-export const METADATA_INDEXES = ['type', 'status', 'path_prefix'] as const
 export const SECRET_NAMES = [
   'GITHUB_CLIENT_ID',
   'GITHUB_CLIENT_SECRET',
@@ -121,73 +119,6 @@ export async function chooseOrigin(session: Session, cf: Cf, flag: string | unde
   if (!fallback)
     session.io.info('This account has no Worker yet, so kioku init cannot find its workers.dev subdomain.')
   return parsePublicOrigin(await session.io.ask('Public origin of Kioku (your workers.dev URL or a custom domain)', fallback))
-}
-
-interface VectorizeIndex {
-  name: string
-  config?: { dimensions?: number, metric?: string }
-}
-
-export async function ensureVectorize(session: Session, cf: Cf, options: { intervalMs: number, limitMs: number }): Promise<void> {
-  const indexes = await cf.read<VectorizeIndex[]>(['vectorize', 'list'])
-  const index = indexes.find(i => i.name === VECTORIZE_INDEX)
-  if (index) {
-    if (index.config?.dimensions !== 1024 || index.config.metric !== 'cosine')
-      throw new Error(`The Vectorize index ${VECTORIZE_INDEX} exists with ${index.config?.dimensions} dimensions and metric ${index.config?.metric}. Kioku needs 1024 and cosine. Delete or rename that index, then run kioku init again.`)
-    session.say(`Vectorize index ${VECTORIZE_INDEX} exists.`)
-  }
-  else {
-    await cf.change([
-      'vectorize',
-      'create',
-      '--name',
-      VECTORIZE_INDEX,
-      '--index-config-dimensions',
-      '1024',
-      '--index-config-metric',
-      'cosine',
-      '--description',
-      'Kioku note chunks (bge-m3)',
-    ])
-  }
-  const listed = async () => new Set((await cf.read<{ metadataIndexes?: { propertyName: string }[] }>([
-    'vectorize',
-    'metadata-index',
-    'list',
-    '--index-name',
-    VECTORIZE_INDEX,
-  ])).metadataIndexes?.map(m => m.propertyName))
-  const present = index
-    ? await listed()
-    : new Set<string>()
-  const missing = METADATA_INDEXES.filter(p => !present.has(p))
-  if (missing.length === 0) {
-    session.say('Vectorize metadata indexes exist.')
-    return
-  }
-  for (const property of missing) {
-    await cf.change([
-      'vectorize',
-      'metadata-index',
-      'create',
-      VECTORIZE_INDEX,
-      '--property-name',
-      property,
-      '--index-type',
-      'string',
-    ])
-  }
-  if (session.dryRun)
-    return
-  const deadline = Date.now() + options.limitMs
-  for (;;) {
-    const now = await listed()
-    if (METADATA_INDEXES.every(p => now.has(p)))
-      return
-    if (Date.now() >= deadline)
-      throw new Error(`Cloudflare did not list the metadata indexes ${METADATA_INDEXES.filter(p => !now.has(p)).join(', ')} within ${Math.round(options.limitMs / 1000)} seconds. Run kioku init again to check them.`)
-    await session.sleep(options.intervalMs)
-  }
 }
 
 export async function workerSecretNames(cf: Cf): Promise<Set<string>> {
@@ -419,10 +350,7 @@ export async function init(session: Session, options: InitOptions): Promise<void
   const origin = await chooseOrigin(session, cf, options.origin)
   session.say(`Public origin: ${origin}`)
 
-  session.say('3. Vectorize')
-  await ensureVectorize(session, cf, poll)
-
-  session.say('4. GitHub App')
+  session.say('3. GitHub App')
   const existing = await workerSecretNames(cf)
   const user = await githubUser(session, checkout.root)
   let github: GitHubAppCredentials | undefined
@@ -441,7 +369,7 @@ export async function init(session: Session, options: InitOptions): Promise<void
     })
   }
 
-  session.say('5. Secrets and deploy')
+  session.say('4. Secrets and deploy')
   const secrets = await collectSecrets(session, { existing, github, githubId: user.id })
   let deployed = false
   for (;;) {
@@ -469,11 +397,11 @@ export async function init(session: Session, options: InitOptions): Promise<void
   if (github && existing.has('GITHUB_SYNC_REPOS'))
     session.io.info(`The new GitHub App is not installed on the vault repositories yet. Install it at https://github.com/apps/${github.slug}/installations/new and select each repository in GITHUB_SYNC_REPOS.`)
 
-  session.say('6. Check')
+  session.say('5. Check')
   await checkDeploy(session, origin, poll)
 
   if (options.builds) {
-    session.say('7. Workers Builds')
+    session.say('6. Workers Builds')
     await connectBuilds(session, cf, {
       origin,
       root: checkout.root,

@@ -1,74 +1,49 @@
-import type { NoteStatus, NoteType } from '../../src/markdown/note'
-import type { VectorMetadata } from '../../src/semantic/vectors'
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { embedTexts } from '../../src/semantic/embed'
-import { pathPrefix, vectorId } from '../../src/semantic/vectors'
+import { EMBEDDING_DIMENSIONS, embedTexts } from '../../src/semantic/embed'
+import { vectorBlob } from '../../src/semantic/vectors'
 import { vaultStub } from '../../src/vault/stub'
 
-export interface VectorMeta {
-  type?: NoteType
-  status?: NoteStatus
+// A vector of EMBEDDING_DIMENSIONS values that starts with the given ones and has zeros after them.
+export function vectorOf(...head: number[]): number[] {
+  return [
+    ...head,
+    ...Array.from<number>({ length: EMBEDDING_DIMENSIONS - head.length }).fill(0),
+  ]
 }
 
-export async function indexVectors(vault: string, note: { id: string, path: string }, texts: string[], meta: VectorMeta = {}): Promise<void> {
-  const values = await embedTexts(env.AI, texts)
-  await env.VECTORIZE.upsert(values.map((vector, chunk) => ({
-    id: vectorId(vault, note.id, chunk),
-    namespace: vault,
-    values: vector,
-    metadata: {
-      note_id: note.id,
-      type: meta.type ?? 'fact',
-      status: meta.status ?? 'active',
-      path_prefix: pathPrefix(note.path),
-      version: 1,
-      chunk_hash: `hash-${chunk}`,
-    } satisfies VectorMetadata as unknown as Record<string, VectorizeVectorMetadata>,
-  })))
-}
-
-export async function storeChunks(vault: string, noteId: string, texts: string[]): Promise<void> {
+// Stores one chunk row with a vector for each value list, at the current version of the note, as the indexer does.
+export async function storeVectors(vault: string, noteId: string, vectors: number[][], texts: string[] = vectors.map((_vector, idx) => `chunk ${idx}`)): Promise<void> {
   await runInDurableObject(vaultStub(env, vault), async (_instance, state) => {
-    texts.forEach((text, idx) => {
+    const { version } = state.storage.sql.exec<{ version: number }>('SELECT version FROM notes WHERE id = ?', noteId).one()
+    state.storage.sql.exec('DELETE FROM chunks WHERE note_id = ?', noteId)
+    vectors.forEach((vector, idx) => {
       state.storage.sql.exec(
-        'INSERT INTO chunks (note_id, idx, text, hash) VALUES (?, ?, ?, ?)',
+        'INSERT INTO chunks (note_id, idx, text, hash, vector, embedded_version) VALUES (?, ?, ?, ?, ?, ?)',
         noteId,
         idx,
-        text,
+        texts[idx]!,
         `hash-${idx}`,
+        vectorBlob(vector),
+        version,
       )
     })
   })
 }
 
-type SemanticBindings = Pick<Env, 'AI' | 'VECTORIZE'>
+// Embeds each text with the fake AI and stores it as one chunk of the note. The chunk rows keep `texts`, which default to the embedded texts.
+export async function indexVectors(vault: string, note: { id: string }, embedded: string[], texts: string[] = embedded): Promise<void> {
+  await storeVectors(vault, note.id, await embedTexts(env.AI, embedded), texts)
+}
 
-export async function withBindings<R>(overrides: { [K in keyof SemanticBindings]?: unknown }, run: () => Promise<R>): Promise<R> {
+export async function withAi<R>(ai: unknown, run: () => Promise<R>): Promise<R> {
   const target = env as unknown as Record<string, unknown>
-  const original = { AI: env.AI, VECTORIZE: env.VECTORIZE }
-  Object.assign(target, overrides)
+  const original = env.AI
+  target.AI = ai
   try {
     return await run()
   }
   finally {
-    Object.assign(target, original)
-  }
-}
-
-export function recordingVectorize(): { binding: Pick<VectorizeIndex, 'query'>, calls: [number[], VectorizeQueryOptions | undefined][] } {
-  const calls: [number[], VectorizeQueryOptions | undefined][] = []
-  const real = env.VECTORIZE
-  return {
-    calls,
-    binding: {
-      query: async (vector, options) => {
-        calls.push([
-          Array.from(vector),
-          options,
-        ])
-        return real.query(vector, options)
-      },
-    },
+    target.AI = original
   }
 }

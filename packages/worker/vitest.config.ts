@@ -10,7 +10,6 @@ export default defineConfig({
         outboundService: 'fake-github',
         serviceBindings: {
           AI: { name: 'fake-semantic', entrypoint: 'FakeAi' },
-          VECTORIZE: { name: 'fake-semantic', entrypoint: 'FakeVectorize' },
           FAKE_GITHUB: { name: 'fake-github', entrypoint: 'FakeGitHub' },
         },
         workers: [

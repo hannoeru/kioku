@@ -35,7 +35,6 @@ The Worker uses the `cf` CLI and `packages/worker/cloudflare.config.ts`. Do not 
 - `packages/cli/`: citty and tsdown (`kioku init`, `kioku sync init`, `kioku plugin chatgpt`, import, export).
 - `integrations/`: the Claude Code plugin (`claude/`, listed in `.claude-plugin/marketplace.json`) and the Pi package (`pi/`). Both use the skill in `claude/skills/kioku-memory/`. `kioku plugin chatgpt` copies it into the ChatGPT plugin. `claude plugin validate integrations/claude` checks the Claude plugin.
 - `packages/eval/`: the retrieval eval and its embedding cache script (`pnpm eval`).
-- `packages/vectorize-probe/`: the M0 Vectorize probe.
 
 Every pnpm workspace package is a folder in `packages/`.
 
@@ -43,8 +42,8 @@ Every pnpm workspace package is a folder in `packages/`.
 
 - Pin every dependency to an exact version. Do not add a dependency outside the stack in the design without approval from the owner.
 - Check each API against its current documentation (Cloudflare `llms.txt` pages, package READMEs and type definitions) before you use it. Many of these APIs changed recently: `createMcpHandler` replaced `McpAgent`, the MCP SDK is v2 (`@modelcontextprotocol/server`), `@cloudflare/workers-oauth-provider` is 1.x, and `@cloudflare/vitest-pool-workers` is now `@cloudflare/vitest-plugin`.
-- `@types/node` goes only in packages that run in Node (`packages/cli/`, `packages/eval/`, `packages/vectorize-probe/`). The worker gets its types from `cf workers types`.
+- `@types/node` goes only in packages that run in Node (`packages/cli/`, `packages/eval/`). The worker gets its types from `cf workers types`.
 - Use zod for all schemas. The MCP SDK requires it, and the stack has no second schema library.
-- Tests run locally with `remoteBindings: false`. They must not need a Cloudflare account. Workers AI and Vectorize have no local simulation, so put them behind a small interface and give tests a fake.
+- Tests run locally with `remoteBindings: false`. They must not need a Cloudflare account. Workers AI has no local simulation, so put it behind a small interface and give tests a fake.
 - Never commit secrets. Local secrets go in `packages/worker/.dev.vars`, which Git ignores. `packages/worker/.dev.vars.example` lists the names.
 - Do not create Cloudflare resources, set secrets or deploy. The owner does that.

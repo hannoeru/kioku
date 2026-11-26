@@ -4,7 +4,7 @@ import type { Actor } from '../vault/model'
 import type { ContextItem, ContextResult, SearchResult } from '../vault/recall'
 import { env } from 'cloudflare:workers'
 import { reciprocalRankFusion } from '../search/fuse'
-import { hybridSearch, topicHits } from '../search/hybrid'
+import { hybridSearch, topicVector } from '../search/hybrid'
 import { budgetTokensSchema } from '../vault/inputs'
 import { vaultStub } from '../vault/stub'
 
@@ -75,7 +75,7 @@ export async function contextOfVaults(vaults: readonly string[], actor: Actor, i
     throw new Error(`Refused: budget_tokens ${input.budget_tokens} gives each of ${vaults.length} vaults less than ${least} tokens. Raise budget_tokens to at least ${least * vaults.length} or ask for fewer vaults.`)
   const parts = await Promise.all(vaults.map(async (vault) => {
     const vector = input.topic
-      ? await topicHits(vault, input.topic)
+      ? await topicVector(vault, input.topic)
       : undefined
     const context = await vaultStub(env, vault).context(actor, {
       ...input,

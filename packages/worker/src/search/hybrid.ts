@@ -2,10 +2,9 @@ import type { WriteResult } from '../vault'
 import type { SearchInput, searchModes, searchModesUsed, WriteInput } from '../vault/inputs'
 import type { Actor } from '../vault/model'
 import type { SearchResult } from '../vault/recall'
-import type { VectorHit } from './search'
 import { env } from 'cloudflare:workers'
 import { vaultStub } from '../vault/stub'
-import { DEDUP_TOP_K, dedupText, nearestNotes, SEARCH_TOP_K, vectorFilter } from './semantic'
+import { dedupText, embedQuery } from './semantic'
 
 export type SearchMode = typeof searchModes[number]
 export type SearchModeUsed = typeof searchModesUsed[number]
@@ -30,9 +29,9 @@ export interface DedupWriteResult {
 
 type Source = NonNullable<WriteInput['source']>
 
-async function nearestOrError(vault: string, text: string, filter: VectorizeVectorMetadataFilter, topK: number, purpose: string): Promise<VectorHit[] | Error> {
+async function embedOrError(vault: string, text: string, purpose: string): Promise<number[] | Error> {
   try {
-    return await nearestNotes(env, vault, text, filter, topK)
+    return await embedQuery(env.AI, text)
   }
   catch (error) {
     console.error(`semantic ${purpose} failed; using keyword only`, { vault, error })
@@ -45,7 +44,7 @@ async function nearestOrError(vault: string, text: string, filter: VectorizeVect
 export async function hybridSearch(vault: string, actor: Actor, { query, mode, limit, filters }: HybridSearchInput): Promise<HybridSearchResult> {
   const found = mode === 'keyword'
     ? undefined
-    : await nearestOrError(vault, query, vectorFilter(filters), SEARCH_TOP_K, 'search')
+    : await embedOrError(vault, query, 'search')
   const vector = found instanceof Error
     ? undefined
     : found
@@ -71,11 +70,11 @@ export async function hybridSearch(vault: string, actor: Actor, { query, mode, l
   }
 }
 
-export async function topicHits(vault: string, topic: string): Promise<VectorHit[] | undefined> {
-  const found = await nearestOrError(vault, topic, vectorFilter(), SEARCH_TOP_K, 'topic search')
-  return Array.isArray(found)
-    ? found
-    : undefined
+export async function topicVector(vault: string, topic: string): Promise<number[] | undefined> {
+  const found = await embedOrError(vault, topic, 'topic search')
+  return found instanceof Error
+    ? undefined
+    : found
 }
 
 function provenanceSource(source: Source | undefined, actor: Actor): Source {
@@ -88,17 +87,15 @@ function provenanceSource(source: Source | undefined, actor: Actor): Source {
   }
 }
 
-export async function writeWithDedup(vault: string, actor: Actor, { source, ...input }: Omit<WriteInput, 'similar'>): Promise<DedupWriteResult> {
-  const found = await nearestOrError(vault, dedupText(input.title, input.body), vectorFilter(), DEDUP_TOP_K, 'duplicate check')
+export async function writeWithDedup(vault: string, actor: Actor, { source, ...input }: Omit<WriteInput, 'vector'>): Promise<DedupWriteResult> {
+  const found = await embedOrError(vault, dedupText(input.title, input.body), 'duplicate check')
   const written = await vaultStub(env, vault).write(actor, {
     ...input,
     source: provenanceSource(source, actor),
-    ...(Array.isArray(found) && {
-      similar: found.map(({ id, score }) => ({ id, score })),
-    }),
+    ...(!(found instanceof Error) && { vector: found }),
   })
   return {
     written,
-    meaningChecked: Array.isArray(found),
+    meaningChecked: !(found instanceof Error),
   }
 }

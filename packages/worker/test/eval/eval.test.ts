@@ -1,9 +1,12 @@
 import type { ModeReport, QueryRun } from './metrics'
 import type { QueryKind } from './types'
+import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vitest'
-import { DEDUP_TOP_K, dedupText, nearestNotes, vectorFilter } from '../../src/search/semantic'
-import { SIMILAR_MEANING_MIN } from '../../src/vault/store'
+import { dedupText } from '../../src/search/semantic'
+import { embedTexts } from '../../src/semantic/embed'
+import { nearestNotes, unitVector } from '../../src/semantic/vectors'
+import { SIMILAR_MEANING_HITS, SIMILAR_MEANING_MIN } from '../../src/vault/store'
 import { tool } from '../fixtures/mcp'
 import { dedupProbes } from './dedup'
 import { expectCacheCurrent, loadEvalVault } from './harness'
@@ -48,7 +51,11 @@ it('hybrid search ranks the eval set at least as well as keyword-only search, an
 
   const pairs = []
   for (const probe of dedupProbes) {
-    const hits = await nearestNotes(env, vault.name, dedupText(probe.title, probe.body), vectorFilter(), DEDUP_TOP_K)
+    const [vector] = await embedTexts(env.AI, [
+      dedupText(probe.title, probe.body),
+    ])
+    const hits = await runInDurableObject(vault.stub, (_instance, state) =>
+      nearestNotes(state.storage.sql, unitVector(vector!), { where: `notes.status = 'active'`, params: [] }, SIMILAR_MEANING_HITS))
     pairs.push({ ...probe, score: hits.find(hit => hit.id === vault.ids.get(probe.existing))?.score ?? null })
   }
   const sweep = thresholdSweep(pairs, [

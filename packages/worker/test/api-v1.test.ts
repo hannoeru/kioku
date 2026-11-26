@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { isClientRevoked } from '../src/auth/revoked'
 import { vaultStub } from '../src/vault/stub'
 import { call, oauthConnection, origin, owner, patConnection, rpc, tool } from './fixtures/mcp'
-import { indexVectors, storeChunks } from './fixtures/semantic'
+import { indexVectors } from './fixtures/semantic'
 import { api, dashboard, sessionBrowser } from './fixtures/session'
 import { actor, captureJobs } from './fixtures/vault'
 import { readZip } from './fixtures/zip'
@@ -555,8 +555,7 @@ describe('hybrid search through REST and MCP', () => {
     await createNote(session, `Docs ${word}`, `The release steps ${word} live in RELEASING.md.`)
     const vectorOnly = await createNote(session, `Publishing a new version`, 'Bump, tag, push.')
     await indexVectors(vault, both, [`release steps ${word}`])
-    await indexVectors(vault, vectorOnly, [`release steps ${word}`])
-    await storeChunks(vault, vectorOnly.id, ['Bump the version, tag it and push the tag.'])
+    await indexVectors(vault, vectorOnly, [`release steps ${word}`], ['Bump the version, tag it and push the tag.'])
 
     const rest = await (await api(session, `/vaults/${vault}/search?q=${encodeURIComponent(`release steps ${word}`)}&limit=5`)).json<any>()
     const mcp = await tool(await patConnection(['memory:read'], [vault]), 'memory_search', { query: `release steps ${word}`, limit: 5 })

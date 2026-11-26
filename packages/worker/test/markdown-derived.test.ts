@@ -75,9 +75,9 @@ describe('extractDerived observations', () => {
 
 describe('extractDerived relations', () => {
   it('reads `- relation [[Target]]` list items', () => {
-    const { links } = extractDerived('- relates_to [[Cloudflare Vectorize]]\n- part_of [[Kioku]]\n')
+    const { links } = extractDerived('- relates_to [[Cloudflare Queues]]\n- part_of [[Kioku]]\n')
     expect(links).toEqual([
-      { rel: 'relates_to', to_title: 'Cloudflare Vectorize', context: null },
+      { rel: 'relates_to', to_title: 'Cloudflare Queues', context: null },
       { rel: 'part_of', to_title: 'Kioku', context: null },
     ])
   })
@@ -161,7 +161,7 @@ describe('extractDerived inline wikilinks', () => {
 
 describe('extractDerived on a full note', () => {
   it('reads the design note example', () => {
-    const body = 'One SQLite Durable Object per vault holds notes, FTS and links.\n\n- [reason] Serialized writes prevent lost updates from parallel agents\n- [tradeoff] Vault size bounded by DO storage limits #limits\n- relates_to [[Cloudflare Vectorize]]\n- part_of [[Kioku]]\n'
+    const body = 'One SQLite Durable Object per vault holds notes, FTS and links.\n\n- [reason] Serialized writes prevent lost updates from parallel agents\n- [tradeoff] Vault size bounded by DO storage limits #limits\n- relates_to [[Cloudflare Queues]]\n- part_of [[Kioku]]\n'
     expect(extractDerived(body)).toEqual({
       observations: [
         { category: 'reason', text: 'Serialized writes prevent lost updates from parallel agents', tags: [] },
@@ -172,7 +172,7 @@ describe('extractDerived on a full note', () => {
         },
       ],
       links: [
-        { rel: 'relates_to', to_title: 'Cloudflare Vectorize', context: null },
+        { rel: 'relates_to', to_title: 'Cloudflare Queues', context: null },
         { rel: 'part_of', to_title: 'Kioku', context: null },
       ],
     })

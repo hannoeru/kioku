@@ -84,7 +84,6 @@ export default defineConfig(({ mode }) => {
         MIRROR: bindings.r2({ name: 'kioku-mirror' }),
         INDEX_QUEUE: bindings.queue({ name: 'kioku-index' }),
         AI: bindings.ai(),
-        VECTORIZE: bindings.vectorize({ name: 'kioku-notes' }),
       },
     },
   }

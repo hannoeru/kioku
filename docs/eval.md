@@ -9,7 +9,7 @@ The retrieval eval measures how well `memory_search` finds the notes that answer
 1. Write the corpus into a new vault through the vault Durable Object `write` method, with `on_duplicate: "create"`. This is the commit path with supersession. The Worker-side lookup for similar meaning does not run here, because every corpus note must be written.
 2. Run the real Queue consumer (`worker.queue`) on the index jobs that the writes sent. It cuts the notes into chunks, embeds them and writes the vectors.
 3. Send each query to the real `memory_search` tool over `/mcp` with a personal access token, once for each mode: `keyword`, `semantic` (vector-only) and `auto` (hybrid). Check that `mode_used` is the mode that was asked for, so a fallback to keyword search cannot pass unseen. Take the paths of the first 10 results.
-4. For each dedup pair, ask `nearestNotes` for the notes nearest to `dedupText(title, body)`, the same lookup that `memory_write` makes, and record the score of the existing note. Then send the pair to `memory_write` with `on_duplicate: "return"` and check that it flags the existing note as `similar_meaning` exactly when that score is at least `SIMILAR_MEANING_MIN`.
+4. For each dedup pair, embed `dedupText(title, body)` and run `nearestNotes` in the vault over the active notes, the same scan that `memory_write` makes, and record the score of the existing note. Then send the pair to `memory_write` with `on_duplicate: "return"` and check that it flags the existing note as `similar_meaning` exactly when that score is at least `SIMILAR_MEANING_MIN`.
 5. Compute the metrics and print the tables.
 6. Fail when one of these gates fails:
    - Hybrid recall@5 or hybrid MRR is lower than keyword-only, over all positive queries.
@@ -52,7 +52,7 @@ Queries refer to notes by path, because a path is unique and stays the same in a
 
 - The same agent wrote the notes and the queries. It tried not to copy note wording into the queries, but the set still has the bias of one author. Real questions are better evidence.
 - Notes of type `task` get no vectors (see `docs/vectors.md`), so vector-only search cannot find them. Nine queries expect a task note.
-- The fake Vectorize in `packages/worker/test/fakes/semantic.mjs` ranks by exact cosine similarity over all vectors. Production Vectorize uses approximate nearest-neighbor search. For a few hundred vectors the two give almost the same order, but not always the same scores.
+- The vector scan is exact in the tests and in production, because it is the same code in the vault Durable Object ([vectors.md](vectors.md#search-by-meaning)). Only the embeddings come from a cache instead of Workers AI.
 
 ## Embedding cache
 
@@ -96,7 +96,7 @@ The owner's own notes and questions are better evidence than the synthetic set:
 
 ## Calibration (M2)
 
-These numbers were measured with real bge-m3 vectors and the fake Vectorize. They set the constants on main.
+These numbers were measured with real bge-m3 vectors and an exact cosine ranking. They set the constants on main.
 
 **Stopwords.** With the first weights (keyword 1, vector 0.8, k = 60), plain English questions matched unrelated notes through words such as `the`, `what` and `I`. A short word such as `I` or `do` also went to the title `LIKE` list, which matches almost every title. Dropping English stopwords from the keyword terms (`keywordTerms` in `packages/worker/src/search/query.ts`) changed these results:
 

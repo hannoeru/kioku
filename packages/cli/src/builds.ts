@@ -10,7 +10,6 @@ export const DEPLOY_COMMAND = 'pnpm --filter @kioku/worker exec cf deploy'
 export const ACCOUNT_PERMISSIONS = [
   'Account Settings Read',
   'Queues Write',
-  'Vectorize Write',
   'Workers AI Write',
   'Workers KV Storage Write',
   'Workers R2 Storage Write',

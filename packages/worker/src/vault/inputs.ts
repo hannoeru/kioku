@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { DERIVED_LIMITS } from '../markdown/derived'
 import { extraSchema } from '../markdown/note'
+import { EMBEDDING_DIMENSIONS } from '../semantic/embed'
+import { unitVector } from '../semantic/vectors'
 import { editOpSchema } from './edit-ops'
 import { notePathSchema, noteStatusSchema, noteTypeSchema, sourceSchema, tagsSchema, titleSchema, topicKeySchema } from './model'
 
@@ -44,18 +46,8 @@ export const forgetModes = ['archive', 'delete'] as const
 export const forgetReasonSchema = z.string().trim().min(1).max(500)
 export const onDuplicateModes = ['return', 'create'] as const
 
-export const VECTOR_HITS_MAX = 100
-
-const vectorHitsSchema = z.array(z.strictObject({
-  id: noteIdSchema,
-  score: z.number().min(-1).max(1),
-  chunk: z.int().min(0),
-})).max(VECTOR_HITS_MAX)
-
-const similarNotesSchema = z.array(z.strictObject({
-  id: noteIdSchema,
-  score: z.number().min(-1).max(1),
-})).max(VECTOR_HITS_MAX)
+// The embedding of a query text, which the Worker gets from Workers AI. The vault scans its chunk vectors with it.
+export const queryVectorSchema = z.array(z.number()).length(EMBEDDING_DIMENSIONS).transform(unitVector)
 
 export const writeInputSchema = z.strictObject({
   title: titleSchema,
@@ -69,7 +61,7 @@ export const writeInputSchema = z.strictObject({
   on_duplicate: z.enum(onDuplicateModes).default('return'),
   source: sourceSchema.default({}),
   pinned: z.boolean().default(false),
-  similar: similarNotesSchema.default([]),
+  vector: queryVectorSchema.optional(),
   extra_frontmatter: extraSchema.default({}),
 }).refine(input => !(input.supersedes && input.supersede_topic), 'use supersedes or supersede_topic, not both').refine(input => !input.supersede_topic || input.topic_key, 'supersede_topic needs a topic_key')
 
@@ -109,16 +101,16 @@ export const searchInputSchema = z.strictObject({
   }),
   limit: searchLimitSchema.default(10),
   mode: z.enum(searchModesUsed).default('keyword'),
-  vector: vectorHitsSchema.default([]),
-}).refine(input => input.mode !== 'keyword' || input.vector.length === 0, 'keyword mode takes no vector hits')
+  vector: queryVectorSchema.optional(),
+}).refine(input => (input.mode === 'keyword') === (input.vector === undefined), 'keyword mode takes no query vector, and the other modes need one')
 
 export const contextInputSchema = z.strictObject({
   topic: contextTopicSchema.optional(),
   depth: contextDepthSchema.default(1),
   timeframe: timeframeSchema.default('7d'),
   budget_tokens: budgetTokensSchema.default(2000),
-  vector: vectorHitsSchema.default([]),
-}).refine(input => input.topic !== undefined || input.vector.length === 0, 'vector hits need a topic')
+  vector: queryVectorSchema.optional(),
+}).refine(input => input.topic !== undefined || input.vector === undefined, 'a query vector needs a topic')
 
 export const forgetInputSchema = z.strictObject({
   ids: forgetIdsSchema,
@@ -169,7 +161,6 @@ export type ForgetInput = z.input<typeof forgetInputSchema>
 export type RestoreInput = z.input<typeof restoreInputSchema>
 export type UnarchiveInput = z.input<typeof unarchiveInputSchema>
 export type AuditInput = z.input<typeof auditInputSchema>
-export type VectorHitInput = z.input<typeof vectorHitsSchema>[number]
 
 export type ListParams = z.output<typeof listInputSchema>
 export type SearchParams = z.output<typeof searchInputSchema>

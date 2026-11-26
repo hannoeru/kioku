@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { blob, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
 export const notes = sqliteTable('notes', {
   seq: integer('seq').primaryKey(),
@@ -72,7 +72,7 @@ export const chunks = sqliteTable('chunks', {
   idx: integer('idx').notNull(),
   text: text('text').notNull(),
   hash: text('hash').notNull(),
-  vectorId: text('vector_id'),
+  vector: blob('vector', { mode: 'buffer' }),
   embeddedVersion: integer('embedded_version'),
 }, table => [
   primaryKey({

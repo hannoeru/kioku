@@ -54,7 +54,7 @@ describe('read', () => {
   it('returns outgoing and incoming links, with unresolved targets as null', async () => {
     const vault = openVault()
     const kioku = await created(vault, note('Kioku', 'A memory server.', { type: 'project' }))
-    const decision = await created(vault, note('One DO per vault', '- part_of [[Kioku]]\n- relates_to [[Cloudflare Vectorize]]', { type: 'decision' }))
+    const decision = await created(vault, note('One DO per vault', '- part_of [[Kioku]]\n- relates_to [[Cloudflare Queues]]', { type: 'decision' }))
     await derive(vault, decision.id)
     const { notes } = await vault.read(actor, {
       refs: [decision.id, kioku.id],
@@ -70,7 +70,7 @@ describe('read', () => {
       {
         rel: 'relates_to',
         to_id: null,
-        to_title: 'Cloudflare Vectorize',
+        to_title: 'Cloudflare Queues',
         to_path: null,
         context: null,
       },

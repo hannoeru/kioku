@@ -160,19 +160,6 @@ export function existingAccount(f: Fake): void {
       subdomain: { url: 'https://other.example-sub.workers.dev' },
     },
   ])
-  f.cf('vectorize list', [
-    {
-      name: 'kioku-notes',
-      config: { dimensions: 1024, metric: 'cosine' },
-    },
-  ])
-  f.cf('vectorize metadata-index list', {
-    metadataIndexes: [
-      { propertyName: 'type' },
-      { propertyName: 'status' },
-      { propertyName: 'path_prefix' },
-    ],
-  })
   f.cf('workers secrets list', [
     'GITHUB_CLIENT_ID',
     'GITHUB_CLIENT_SECRET',
@@ -191,9 +178,6 @@ export function freshAccount(f: Fake): void {
     accounts: [ACCOUNT],
   })
   f.cf('workers list', [])
-  f.cf('vectorize list', [])
-  f.cf('vectorize create', ok('{}'))
-  f.cf('vectorize metadata-index create', ok('{}'))
   f.cf('workers secrets list', apiError(10007, 'This Worker does not exist on your account.'))
   f.cf('deploy', ok(''))
   f.cf('workers secrets bulk-edit', ok('{}'))

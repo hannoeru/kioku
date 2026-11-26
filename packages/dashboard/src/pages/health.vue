@@ -20,7 +20,6 @@ const report = computed(() => drift.data.value)
 const groups = computed(() => report.value
   ? [
       { key: 'missing_vectors', label: 'Notes without meaning-search vectors', icon: 'i-pixelarticons-zoom-in', ids: report.value.missing_vectors, linked: true },
-      { key: 'orphan_vectors', label: 'Vectors of notes that no longer exist', icon: 'i-pixelarticons-unlink', ids: report.value.orphan_vectors, linked: false },
       { key: 'stale_mirrors', label: 'Markdown copies behind the note', icon: 'i-pixelarticons-files', ids: report.value.stale_mirrors, linked: true },
       { key: 'orphan_mirrors', label: 'Markdown copies of notes that no longer exist', icon: 'i-pixelarticons-file-delete', ids: report.value.orphan_mirrors, linked: false },
     ]

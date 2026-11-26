@@ -4,10 +4,8 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createCf } from '../src/cf.ts'
-import { chooseOrigin, ensureVectorize, findCheckout, init, selectAccount } from '../src/init.ts'
+import { chooseOrigin, findCheckout, init, selectAccount } from '../src/init.ts'
 import { ACCOUNT, apiError, convertedApp, existingAccount, fake, freshAccount, ok, REPO_ROOT } from './fakes.ts'
-
-const poll = { intervalMs: 1, limitMs: 1000 }
 
 function cfFor(f: Fake) {
   return createCf(f.session, { bin: '/bin/cf', cwd: REPO_ROOT, accountId: ACCOUNT.id })
@@ -41,13 +39,6 @@ function recordSecretsFile(f: Fake, code = 0) {
 }
 
 function approveManifest(f: Fake) {
-  f.cf('vectorize metadata-index list', {
-    metadataIndexes: [
-      { propertyName: 'type' },
-      { propertyName: 'status' },
-      { propertyName: 'path_prefix' },
-    ],
-  })
   f.answers['Public origin'] = 'https://kioku.example.com'
   f.http('api.github.com/app-manifests/', () => Response.json(convertedApp(), { status: 201 }))
   f.listen((message) => {
@@ -121,58 +112,6 @@ describe('chooseOrigin', () => {
   })
 })
 
-describe('ensureVectorize', () => {
-  it('changes nothing when the index and the three metadata indexes exist', async () => {
-    const f = fake()
-    existingAccount(f)
-    await ensureVectorize(f.session, cfFor(f), poll)
-    expect(f.cfCalls()).toEqual(['vectorize list', 'vectorize metadata-index list --index-name kioku-notes'])
-  })
-
-  it('creates the index and the metadata indexes, then polls until all three are listed', async () => {
-    const f = fake()
-    freshAccount(f)
-    const listings = [
-      [],
-      [
-        { propertyName: 'type' },
-      ],
-      [
-        { propertyName: 'type' },
-        { propertyName: 'status' },
-        { propertyName: 'path_prefix' },
-      ],
-    ]
-    f.cf('vectorize metadata-index list', () => ok({ metadataIndexes: listings.shift() ?? [] }))
-    await ensureVectorize(f.session, cfFor(f), poll)
-    expect(f.cfCalls().filter(c => c.includes('create'))).toEqual([
-      'vectorize create --name kioku-notes --index-config-dimensions 1024 --index-config-metric cosine --description Kioku note chunks (bge-m3)',
-      'vectorize metadata-index create kioku-notes --property-name type --index-type string',
-      'vectorize metadata-index create kioku-notes --property-name status --index-type string',
-      'vectorize metadata-index create kioku-notes --property-name path_prefix --index-type string',
-    ])
-    expect(f.cfCalls().filter(c => c.startsWith('vectorize metadata-index list'))).toHaveLength(3)
-  })
-
-  it('stops at the safety limit when the metadata indexes never appear', async () => {
-    const f = fake()
-    freshAccount(f)
-    f.cf('vectorize metadata-index list', { metadataIndexes: [] })
-    await expect(ensureVectorize(f.session, cfFor(f), { intervalMs: 1, limitMs: 0 })).rejects.toThrow(/did not list the metadata indexes type, status, path_prefix/)
-  })
-
-  it('refuses an index with the wrong shape', async () => {
-    const f = fake()
-    f.cf('vectorize list', [
-      {
-        name: 'kioku-notes',
-        config: { dimensions: 768, metric: 'cosine' },
-      },
-    ])
-    await expect(ensureVectorize(f.session, cfFor(f), poll)).rejects.toThrow(/needs 1024 and cosine/)
-  })
-})
-
 describe('init', () => {
   it('skips every step that exists and deploys with no secrets file', async () => {
     const f = fake()
@@ -240,8 +179,8 @@ describe('init', () => {
     freshAccount(f)
     const seen = recordSecretsFile(f)
     await init(f.session, { ...baseOptions, origin: 'https://kioku.example.com' })
-    const changes = f.cfCalls().filter(c => /^(?:deploy|vectorize create|vectorize metadata-index create|workers secrets bulk-edit)/.test(c))
-    expect(changes).toHaveLength(6)
+    const changes = f.cfCalls().filter(c => /^(?:deploy|workers secrets bulk-edit)/.test(c))
+    expect(changes).toHaveLength(2)
     for (const change of changes)
       expect(change).toMatch(/--dry-run$/)
     expect(f.requests).toEqual([])

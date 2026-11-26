@@ -22,10 +22,10 @@ describe('write through /mcp, index through the queue, read the links back', () 
   it('mirrors the note to R2 with its frontmatter and shows the links that the indexer extracted', async () => {
     const connection = await patConnection(['memory:write'])
     const vault = connection.vaults[0]!
-    const target = await tool(connection, 'memory_write', { title: 'Cloudflare Vectorize', body: 'Vector index.', type: 'project' })
+    const target = await tool(connection, 'memory_write', { title: 'Cloudflare Queues', body: 'Message queue.', type: 'project' })
     const written = await tool(connection, 'memory_write', {
       title: 'Kioku primary store',
-      body: 'One SQLite Durable Object per vault.\n\n- [reason] Serialized writes #consistency\n- relates_to [[Cloudflare Vectorize]]\n- part_of [[Kioku]]',
+      body: 'One SQLite Durable Object per vault.\n\n- [reason] Serialized writes #consistency\n- relates_to [[Cloudflare Queues]]\n- part_of [[Kioku]]',
       type: 'decision',
       tags: ['kioku'],
       topic_key: 'kioku/primary-store',
@@ -64,7 +64,7 @@ describe('write through /mcp, index through the queue, read the links back', () 
       version: 1,
       source: { client: connection.clientId, client_name: 'Claude Code hook token' },
     })
-    expect(file.body).toContain('- relates_to [[Cloudflare Vectorize]]')
+    expect(file.body).toContain('- relates_to [[Cloudflare Queues]]')
 
     const after = await tool(connection, 'memory_read', {
       ids: [note.id],
@@ -73,13 +73,13 @@ describe('write through /mcp, index through the queue, read the links back', () 
     expect(after.structuredContent.notes[0].links.outgoing).toEqual([
       expect.objectContaining({
         rel: 'relates_to',
-        to_title: 'Cloudflare Vectorize',
+        to_title: 'Cloudflare Queues',
         to_id: target.structuredContent.id,
         to_path: target.structuredContent.path,
       }),
       expect.objectContaining({ rel: 'part_of', to_title: 'Kioku', to_id: null }),
     ])
-    expect(text(after)).toContain('-> relates_to [[Cloudflare Vectorize]]')
+    expect(text(after)).toContain('-> relates_to [[Cloudflare Queues]]')
     const incoming = await tool(connection, 'memory_read', {
       ids: [target.structuredContent.id],
     })

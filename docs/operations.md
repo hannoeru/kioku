@@ -69,56 +69,22 @@ The forget tool tells the user that snapshots keep deleted content until 30 days
 
 ## Reconcile
 
-The vault Durable Object is the source of truth. Vectorize and the R2 mirror are derived copies. The Queue keeps them in step, but a job can be lost, for example when `sendBatch` fails after a commit. The reconcile job finds this drift and repairs it.
+The vault Durable Object is the source of truth. The R2 mirror is a derived copy, and the chunk vectors are derived rows in the vault. The Queue keeps them in step, but a job can be lost, for example when `sendBatch` fails after a commit. The reconcile job finds this drift and repairs it.
 
 1. List `notes/<vault>/` in R2 with the custom metadata. It lists first, because the consumer writes a mirror only after its note commits. Thus each listed key of a live note is also in the vault pages that come next.
-2. Read the vault in pages of 200 notes with their chunk rows.
+2. Read the vault in pages of 200 notes. For each note the vault tells whether its vectors are current.
 3. For each note, compare the mirror. If no object is at `notes/<vault>/<path>.md`, or its `id` metadata is a different note, or its `version` is lower, the note has a **stale mirror**.
-4. For each note that has vectors (not `task` and not `archived`), compare the vectors. If the note has no chunk rows, or a row is not embedded at the current version, or the vector ID of a row is not `<vault>:<note id>:<idx>`, or Vectorize (`getByIds`, 20 IDs for each call) does not have the vector in the vault namespace with this note ID and version in its metadata, the note has **missing vectors**.
-5. Look for **orphan vectors** (see below).
-6. Each listed mirror key that is not the key of a note is an **orphan mirror**.
+4. A note that gets vectors (not `task` and not `archived`) has **missing vectors** when it has no chunk rows, or a row has no vector, or a row was not checked at the current note version. A note that gets no vectors has missing vectors when it still has chunk rows, for example after a lost archive job.
+5. Each listed mirror key that is not the key of a note is an **orphan mirror**.
 
 Then it repairs:
 
-- Missing vectors: it clears `embedded_version` of the note's chunk rows and puts an upsert job on the Queue. A cleared row makes the consumer write all vectors of the note again. Without this step the consumer sees current rows and stops (see [vectors.md](vectors.md)).
-- Stale mirrors: it puts an upsert job on the Queue. The consumer writes the mirror.
-- Orphan vectors: it deletes them with `deleteByIds`.
+- Missing vectors and stale mirrors: it puts an upsert job on the Queue. The consumer embeds the chunks that have no vector, removes the rows of a note that gets no vectors, and writes the mirror (see [vectors.md](vectors.md)).
 - Orphan mirrors: it reads each object again with `head` and deletes it only when its etag is still the etag of the listing. Thus a note that takes the path after the listing keeps its mirror. It deletes only under `notes/<vault>/`, never under `snapshots/`.
 
 One note gets at most one job. The repairs are idempotent. If a job is lost again, the next night finds the same drift and repairs it again.
 
-### Orphan vectors
-
-The Vectorize Workers binding cannot list vectors. Only the REST API and Wrangler can list vector IDs, and they need an API token that the Worker does not have. So the reconcile job looks only at vector IDs that the vault can name. A vector ID is `<vault>:<note id>:<chunk index>`, and the chunk indexes of a note start at 0 with no gaps. The job asks Vectorize for:
-
-- the first index after the last chunk of each current note, for vectors that remain after a note got shorter,
-- index 0 of each archived or `task` note,
-- index 0 of each note that the audit log shows as hard-deleted.
-
-When a vector is there, the job also asks for the next index, until one is not there. A vector counts as an orphan only when its metadata version is not newer than the note version that the job read. Thus a vector that a write made during the reconcile is safe.
-
-The job cannot see:
-
-- vectors in other namespaces (vaults that are not in `defaultVaults`),
-- vectors after a gap in the chunk indexes,
-- vectors with IDs that are not in the `<vault>:<note id>:<index>` form.
-
-Normal operation makes none of these. To find them, list the index with `cf vectorize list-vectors kioku-notes` and compare.
-
-### Vault-scoped vector IDs
-
-Vectorize vector IDs are unique in the whole index, not in each namespace. `getByIds` and `deleteByIds` take no namespace. Before vector IDs had the vault in them, they were `<note id>:<chunk index>`. A note with the same ID in two vaults, for example after an export of one vault and an import into another, then had one set of vectors for both vaults. An upsert in one vault moved the vectors out of the other vault, and an archive in one vault deleted them for both.
-
-Now the ID is `<vault>:<note id>:<chunk index>`. The longest ID is 63 bytes: a vault name of 32 characters, a ULID of 26 characters, chunk index 999 (a note has at most 1,000 chunks) and two colons. The Vectorize limit is 64 bytes.
-
-After the deploy that brings this ID form, migrate the vectors once:
-
-1. For each vault, run `POST /api/reindex` with a `memory:admin` token for that vault ([vectors.md](vectors.md#reindex)).
-2. Each upsert job writes the vectors with the new IDs. It also deletes the old IDs that the note's chunk rows name, and it uses their values again, so the job makes no AI call for an unchanged chunk.
-
-Until the reindex runs, semantic search ignores the old IDs, so those notes are found by keyword search only. If you do not run the reindex, the nightly reconcile reports each note with old IDs in its chunk rows as **missing vectors**, and its repair job migrates the note the same way.
-
-The migration cannot name an old ID that no chunk row holds. An archive, a `task` note and a hard delete removed those vectors already, so normally none remain. To make sure, list the index with `cf vectorize list-vectors kioku-notes`, and delete the IDs that do not start with a vault name and a colon with `cf vectorize delete-by-ids kioku-notes`.
+A hard delete removes the chunk rows of the note in its own transaction, so no vector can stay behind a deleted note.
 
 ### Drift report
 
@@ -129,10 +95,9 @@ The job stores the last report in the vault Durable Object. The dashboard shows 
 | `checked_at` | When the job finished |
 | `notes` | The number of notes that it checked |
 | `missing_vectors` | Note IDs |
-| `orphan_vectors` | Vector IDs |
 | `stale_mirrors` | Note IDs |
 | `orphan_mirrors` | R2 keys |
-| `repaired` | The number of jobs it put on the Queue, plus the number of vectors and objects that it deleted |
+| `repaired` | The number of jobs it put on the Queue, plus the number of objects that it deleted |
 
 The lists show what the job found before the repair. The repair of missing vectors and stale mirrors completes when the Queue runs the jobs, a few seconds later.
 
@@ -148,7 +113,7 @@ The lists show what the job found before the repair. The repair of missing vecto
 curl 'http://localhost:8788/cdn-cgi/local/scheduled?cron=0+18+*+*+*&format=json'
 ```
 
-The answer is `{"outcome":"ok"}` or `{"outcome":"exception"}`, and the log shows the failures. Local Vectorize and Workers AI need remote bindings. Without them, the reconcile fails when it must call Vectorize, but the snapshot still runs. The `verify-kioku` skill starts an isolated instance where you can do this.
+The answer is `{"outcome":"ok"}` or `{"outcome":"exception"}`, and the log shows the failures. The reconcile makes no Workers AI call, so it runs locally too. The repair jobs embed with Workers AI. Locally the AI binding answers `Binding AI needs to be run remotely`, so the repair job of a note with missing vectors fails and the Queue retries it. The `verify-kioku` skill starts an isolated instance where you can do this.
 
 ## Recovery
 
@@ -202,4 +167,4 @@ pnpm exec cf workers secrets update ALLOWED_GITHUB_IDS --worker kioku --type sec
 
 Get a numeric ID with `gh api users/<login> --jq .id`. The break-glass sign-in uses the first ID in the list. A session, an OAuth access token and a personal access token for an ID that is no longer in the list stop working at once. The next refresh of an OAuth grant for that ID fails with `invalid_grant`, and Kioku deletes the grant.
 
-To repair GitHub sign-in itself, make a new GitHub App or a new client secret as in [deploy.md](deploy.md#manual-steps), step 3. Then update `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` with the same command.
+To repair GitHub sign-in itself, make a new GitHub App or a new client secret as in [deploy.md](deploy.md#manual-steps), step 2. Then update `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` with the same command.

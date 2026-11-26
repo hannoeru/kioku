@@ -210,7 +210,6 @@ export interface DriftReport {
   checked_at: string | null
   notes: number
   missing_vectors: string[]
-  orphan_vectors: string[]
   stale_mirrors: string[]
   orphan_mirrors: string[]
   repaired: number

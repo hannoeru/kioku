@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { extractDerived } from '../markdown/derived'
 import { vaultStub } from '../vault/stub'
 import { deleteNoteMirrors, deleteOwnMirrorAt, writeMirror } from './mirror'
-import { deleteVectors, syncVectors } from './vectors'
+import { syncVectors } from './vectors'
 
 const indexJobSchema = z.object({
   vault: z.string().min(1),
@@ -13,7 +13,6 @@ const indexJobSchema = z.object({
   version: z.int().positive(),
   op: z.enum(['upsert', 'delete']),
   previousPath: z.string().min(1).optional(),
-  vectorIds: z.array(z.string().min(1).max(64)).max(1000).optional(),
 })
 
 export type IndexJob = z.infer<typeof indexJobSchema>
@@ -32,7 +31,6 @@ export function indexerDeps(env: Env): IndexerDeps {
   return {
     bucket: env.MIRROR,
     ai: env.AI,
-    vectorize: env.VECTORIZE,
     loadNote: (vault, id) => vaultStub(env, vault).indexNote(id),
     applyDerived: (vault, input) => vaultStub(env, vault).applyDerived(input),
     applyChunks: (vault, input) => vaultStub(env, vault).applyChunks(input),
@@ -55,7 +53,7 @@ export async function handleIndexBatch(batch: MessageBatch<unknown>, deps: Index
       return
     }
     try {
-      await runJob(job.data, deps, message.attempts > 1)
+      await runJob(job.data, deps)
       message.ack()
     }
     catch (error) {
@@ -82,10 +80,9 @@ function isRefusedInput(error: unknown): boolean {
   return error instanceof Error && error.message.startsWith('invalid input:')
 }
 
-async function runJob(job: IndexJob, deps: IndexerDeps, retried: boolean): Promise<void> {
+async function runJob(job: IndexJob, deps: IndexerDeps): Promise<void> {
   if (job.op === 'delete') {
     await deleteNoteMirrors(deps.bucket, job.vault, job.noteId)
-    await deleteVectors(deps.vectorize, job.vectorIds ?? [])
     return
   }
   const indexed = await deps.loadNote(job.vault, job.noteId)
@@ -104,5 +101,5 @@ async function runJob(job: IndexJob, deps: IndexerDeps, retried: boolean): Promi
     await deleteOwnMirrorAt(deps.bucket, job.vault, note.path, note.id)
     return
   }
-  await syncVectors(job.vault, indexed, deps, retried)
+  await syncVectors(job.vault, indexed, deps)
 }

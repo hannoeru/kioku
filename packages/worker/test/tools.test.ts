@@ -183,7 +183,7 @@ describe('memory_write', () => {
 describe('memory_search', () => {
   it('returns snippets, with the mode that ran', async () => {
     const connection = await writer()
-    const note = await write(connection, 'Vectorize limits', 'Free plan holds 4,882 vectors.\nOther line.')
+    const note = await write(connection, 'Vector limits', 'Free plan holds 4,882 vectors.\nOther line.')
     const result = await tool(connection, 'memory_search', { query: 'vectors', mode: 'keyword' })
     expect(result.structuredContent).toMatchObject({
       mode_used: 'keyword',

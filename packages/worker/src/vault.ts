@@ -1,10 +1,10 @@
 import type { AuditEntry, DriftReport, NoteVersionResponse, VersionSummary } from './api/v1/contract'
 import type { DerivedInput } from './indexer/consumer'
-import type { ChunksInput, IndexedNote } from './indexer/vectors'
+import type { IndexedNote } from './indexer/vectors'
 import type { JsonValue, MirrorNote, NoteStatus } from './markdown/note'
 import type { ReconcilePage, RepairInput, RowPage, SnapshotTable } from './ops/model'
 import type { NoteState, NoteStatePage, SyncedFileInput, SyncedFileResult, SyncedRemoveInput, SyncedRemoveResult } from './sync/model'
-import type { ChunksResult } from './vault/chunks'
+import type { ChunksInput, ChunksResult } from './vault/chunks'
 import type { ImportNoteInput, ImportNoteResult } from './vault/import'
 import type { AuditInput, ContextInput, EditInput, ForgetInput, ListInput, ReadInput, RestoreInput, SearchInput, UnarchiveInput, WriteInput } from './vault/inputs'
 import type { Actor, IndexJob, Note } from './vault/model'
@@ -23,7 +23,7 @@ import { describeSecretFindings, scanForSecrets } from './secrets/scan'
 import { remoteName, syncRemote } from './sync/config'
 import { SYNC_ACTOR_CLIENT } from './sync/model'
 import { gitSyncStub } from './sync/stub'
-import { applyChunksInputSchema, chunkRows, replaceChunkRows } from './vault/chunks'
+import { applyChunksInputSchema, chunkRows, replaceChunks } from './vault/chunks'
 import { applyEditOps } from './vault/edit-ops'
 import { auditPage, versionSummaries } from './vault/history'
 import { importNoteInputSchema } from './vault/import'
@@ -220,11 +220,11 @@ export class VaultDurableObject extends DurableObject<Env> {
       : note.supersede_topic
         ? this.store.activeByTopic(note.topic_key!)
         : []
-    const duplicates = this.store.duplicates(note.title, note.topic_key, note.similar, new Set(supersede.map(old => old.id)))
+    const duplicates = this.store.duplicates(note.title, note.topic_key, note.vector, new Set(supersede.map(old => old.id)))
     if (duplicates.length > 0 && note.on_duplicate === 'return')
       return { status: 'duplicates', duplicates }
 
-    const { similar: _similar, ...fields } = note
+    const { vector: _vector, ...fields } = note
     const committed = this.ctx.storage.transactionSync(() => this.store.create({ ...fields, contentHash: hash }, who, supersede))
     await this.send(committed.map(change => change.job), who)
     const created = committed[0]!.note
@@ -280,8 +280,14 @@ export class VaultDurableObject extends DurableObject<Env> {
     checkBodySize(parsed.note.body)
     if (parsed.format === 'kioku')
       return this.importKiokuNote(who, parsed.note)
-    const { note, on_duplicate, similar } = parsed
-    const written = await this.write(who, { ...note, on_duplicate, similar })
+    const { note, on_duplicate, vector } = parsed
+    const written = await this.write(who, {
+      ...note,
+      on_duplicate,
+      ...(vector && {
+        vector: Array.from(vector),
+      }),
+    })
     switch (written.status) {
       case 'created':
         return { status: 'created', id: written.id }
@@ -678,9 +684,8 @@ export class VaultDurableObject extends DurableObject<Env> {
       if (!note)
         return { id, result: 'not_found' as const }
       if (mode === 'delete') {
-        const vectorIds = chunkRows(this.ctx.storage.sql, note.id).flatMap(row => row.vector_id ?? [])
         const deleted = this.store.hardDelete(note, who, reason, versionHashes.get(id) ?? [])
-        jobs.push({ ...deleted.job, vectorIds }, ...deleted.undone.map(change => change.job))
+        jobs.push(deleted.job, ...deleted.undone.map(change => change.job))
         return { id, result: 'deleted' as const }
       }
       if (note.status === 'archived')
@@ -772,46 +777,37 @@ export class VaultDurableObject extends DurableObject<Env> {
   reconcilePage(after: string | null): ReconcilePage {
     const notes = this.store.after(after, RECONCILE_BATCH)
     return {
-      notes: notes.map(note => ({
-        id: note.id,
-        path: note.path,
-        version: note.version,
-        wants_vectors: hasVectors(note),
-        chunks: chunkRows(this.ctx.storage.sql, note.id).map(row => ({
-          vector_id: row.vector_id,
-          embedded_version: row.embedded_version,
-        })),
-      })),
+      notes: notes.map((note) => {
+        const chunks = chunkRows(this.ctx.storage.sql, note.id)
+        return {
+          id: note.id,
+          path: note.path,
+          version: note.version,
+          vectors_current: hasVectors(note)
+            ? chunks.length > 0 && chunks.every(row => row.embedded && row.embedded_version === note.version)
+            : chunks.length === 0,
+        }
+      }),
       next: notes.length < RECONCILE_BATCH
         ? null
         : notes.at(-1)!.id,
     }
   }
 
-  deletedNoteIds(): string[] {
-    return this.ctx.storage.sql.exec<{ note_id: string }>(
-      `SELECT DISTINCT note_id FROM audit WHERE op = 'delete' AND note_id IS NOT NULL AND note_id NOT IN (SELECT id FROM notes) ORDER BY note_id`,
-    ).toArray().map(row => row.note_id)
-  }
-
   async repair(input: RepairInput): Promise<{ enqueued: number }> {
     const { vectors, mirrors } = parse(repairInputSchema, input)
-    const jobs = this.ctx.storage.transactionSync(() => {
-      for (const id of vectors)
-        this.ctx.storage.sql.exec('UPDATE chunks SET embedded_version = NULL WHERE note_id = ?', id)
-      return [
-        ...new Set([
-          ...vectors,
-          ...mirrors,
-        ]),
-      ].flatMap((id) => {
-        const note = this.store.byId(id)
-        return note
-          ? [
-              this.store.job(note, 'upsert'),
-            ]
-          : []
-      })
+    const jobs = [
+      ...new Set([
+        ...vectors,
+        ...mirrors,
+      ]),
+    ].flatMap((id) => {
+      const note = this.store.byId(id)
+      return note
+        ? [
+            this.store.job(note, 'upsert'),
+          ]
+        : []
     })
     for (let at = 0; at < jobs.length; at += REINDEX_BATCH)
       await this.enqueue(jobs.slice(at, at + REINDEX_BATCH))
@@ -885,14 +881,15 @@ export class VaultDurableObject extends DurableObject<Env> {
   }
 
   applyChunks(input: ChunksInput): ChunksResult {
-    const { noteId, version, chunks } = parse(applyChunksInputSchema, input)
-    const note = this.store.byId(noteId)
+    const chunks = parse(applyChunksInputSchema, input)
+    const note = this.store.byId(chunks.noteId)
     if (!note)
       return { status: 'not_found' }
-    if (version !== note.version)
+    if (chunks.version !== note.version)
       return { status: 'stale' }
-    this.ctx.storage.transactionSync(() => replaceChunkRows(this.ctx.storage.sql, noteId, chunks))
-    return { status: 'applied' }
+    return this.ctx.storage.transactionSync(() => replaceChunks(this.ctx.storage.sql, chunks))
+      ? { status: 'applied' }
+      : { status: 'stale' }
   }
 
   async reindex(): Promise<{ enqueued: number }> {

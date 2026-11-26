@@ -32,7 +32,7 @@ Preconditions:
 - Use a 1320×900 viewport for screenshots, and 390×844 for the phone layout. Take each journey in light and dark mode (the sun or moon button in the sidebar footer, or `localStorage['vueuse-color-scheme']`).
 - If `screenshot` never returns (the Mac display sleeps, and Chrome logs `CVDisplayLinkCreateWithCGDisplay failed`), start a fresh session with `--executable-path` set to Playwright's `chrome-headless-shell` (`~/Library/Caches/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell`).
 - Reka UI keeps `pointer-events: none` on the body while a modal closes. Wait for the modal to leave before you click the next button.
-- For drift data, run the nightly job first: `$V http $RUN GET '/cdn-cgi/local/scheduled?cron=0+18+*+*+*&format=json'`. Locally the reconcile job can fail on the Vectorize binding; then Health shows "No reconcile report exists yet".
+- For drift data, run the nightly job first: `$V http $RUN GET '/cdn-cgi/local/scheduled?cron=0+18+*+*+*&format=json'`. Locally the AI binding is not available, so the report lists each note in "Notes without meaning-search vectors".
 
 Steps:
 

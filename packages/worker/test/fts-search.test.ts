@@ -5,7 +5,9 @@ import { runInDurableObject } from 'cloudflare:test'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { RANKING } from '../src/search/fuse'
 import { searchNotes } from '../src/search/search'
+import { unitVector, vectorBlob } from '../src/semantic/vectors'
 import { notes } from './fixtures/notes'
+import { vectorOf } from './fixtures/semantic'
 import { openVault } from './fixtures/vault'
 
 let vault: DurableObjectStub<VaultDurableObject>
@@ -30,8 +32,25 @@ function deleteNote(id: string): Promise<void> {
   })
 }
 
-function search(query: string, vector: { id: string, score: number, chunk: number }[] = []): Promise<SearchHit[]> {
-  return runInDurableObject(vault, (_instance, state) => searchNotes(state.storage.sql, query, { vector }))
+// Gives the note one chunk whose cosine similarity to the query vector of `searchNear` is `score`.
+function putVector(id: string, score: number): Promise<void> {
+  return runInDurableObject(vault, (_instance, state) => {
+    state.storage.sql.exec(
+      `INSERT INTO chunks (note_id, idx, text, hash, vector, embedded_version) VALUES (?, 0, 'chunk', 'hash', ?, 1)`,
+      id,
+      vectorBlob(vectorOf(score, Math.sqrt(1 - score * score))),
+    )
+  })
+}
+
+function search(query: string): Promise<SearchHit[]> {
+  return runInDurableObject(vault, (_instance, state) => searchNotes(state.storage.sql, query))
+}
+
+function searchNear(query: string): Promise<SearchHit[]> {
+  return runInDurableObject(vault, (_instance, state) => searchNotes(state.storage.sql, query, {
+    vector: unitVector(vectorOf(1)),
+  }))
 }
 
 async function ids(query: string): Promise<string[]> {
@@ -77,9 +96,8 @@ describe('english search through porter', () => {
     await runInDurableObject(vault, (_instance, state) => {
       state.storage.sql.exec(`UPDATE notes SET type = 'task', updated_at = ? WHERE id = 'passport'`, new Date(Date.now() - 365 * 86_400_000).toISOString())
     })
-    const hits = await search('Renew passport', [
-      { id: 'travel', score: 0.9, chunk: 0 },
-    ])
+    await putVector('travel', 0.9)
+    const hits = await searchNear('Renew passport')
     expect(hits.map(hit => [hit.id, hit.exact]).slice(0, 2)).toEqual([
       ['passport', true],
       ['travel', false],
@@ -157,7 +175,7 @@ describe('mixed queries', () => {
       'cf-workers',
       'do',
       'd1',
-      'vectorize',
+      'hyperdrive',
       'do-limits',
       'tocho',
       'tokyo-station',
@@ -284,6 +302,8 @@ describe('natural-language queries', () => {
 
 describe('vector hits', () => {
   it('drops vector hits that score below RANKING.vectorMinScore and keeps the rest', async () => {
+    await putVector('close', RANKING.vectorMinScore + 0.001)
+    await putVector('far', RANKING.vectorMinScore - 0.001)
     await putNote({
       id: 'close',
       title: 'Close in meaning',
@@ -296,10 +316,7 @@ describe('vector hits', () => {
       body: 'x',
       tags: [],
     })
-    const hits = await search('zzz-no-keyword-match', [
-      { id: 'close', score: RANKING.vectorMinScore, chunk: 0 },
-      { id: 'far', score: RANKING.vectorMinScore - 0.01, chunk: 0 },
-    ])
+    const hits = await searchNear('zzz-no-keyword-match')
     expect(hits.map(hit => hit.id)).toEqual(['close'])
   })
 })

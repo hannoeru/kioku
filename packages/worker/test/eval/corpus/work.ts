@@ -33,11 +33,11 @@ export const workNotes: EvalNote[] = [
 - [rejected] OpenAI text-embedding-3: needs a second vendor and an API key`,
   },
   {
-    path: 'projects/kioku/vectorize-free-limit',
-    title: 'Vectorize free plan holds 4,882 vectors at 1024 dimensions',
+    path: 'projects/kioku/vector-storage-size',
+    title: 'One chunk vector takes 4 KB of vault storage',
     type: 'fact',
-    tags: ['kioku', 'vectorize', 'limits'],
-    body: `The Workers Free plan allows 5 million stored vector dimensions. At 1024 dimensions that is 4,882 vectors, so 5,000 chunks do not fit. Workers Paid includes 10 million stored dimensions.`,
+    tags: ['kioku', 'vectors', 'limits'],
+    body: `A chunk vector is 1024 float32 values, so 4,096 bytes in the chunks table. 5,000 chunks take 20 MB of Durable Object storage. Workers Paid includes 5 GB-month of SQLite storage.`,
   },
   {
     path: 'projects/kioku/auth-github',
@@ -55,7 +55,7 @@ export const workNotes: EvalNote[] = [
     title: 'Kioku M2: semantic recall',
     type: 'project',
     tags: ['kioku', 'roadmap'],
-    body: `M2 adds the Queue indexer that embeds chunks into Vectorize, hybrid search with RRF, and near-duplicate checks by meaning when a note is written. The exit criterion is that hybrid search beats keyword-only search on the eval set.`,
+    body: `M2 adds the Queue indexer that embeds chunks and stores the vectors in the vault, hybrid search with RRF, and near-duplicate checks by meaning when a note is written. The exit criterion is that hybrid search beats keyword-only search on the eval set.`,
   },
   {
     path: 'projects/kioku/mirror-r2',

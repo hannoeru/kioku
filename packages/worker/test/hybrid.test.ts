@@ -7,8 +7,8 @@ import { SEMANTIC_TIMEOUT_MS } from '../src/search/semantic'
 import { SIMILAR_MEANING_MIN } from '../src/vault/store'
 import { vaultStub } from '../src/vault/stub'
 import { patConnection, text, tool } from './fixtures/mcp'
-import { indexVectors, recordingVectorize, storeChunks, withBindings } from './fixtures/semantic'
-import { actor, holdJobs, openVault, rejection } from './fixtures/vault'
+import { indexVectors, storeVectors, vectorOf, withAi } from './fixtures/semantic'
+import { actor, created, holdJobs, note, openVault, rejection, testVaultName } from './fixtures/vault'
 
 const writer = () => patConnection(['memory:write'])
 
@@ -40,8 +40,7 @@ async function releaseNotes(connection: Connection) {
   const keywordOnly = await write(connection, 'Where the docs live', 'The release steps live in RELEASING.md.')
   const vectorOnly = await write(connection, 'Publishing a new version', 'Old first line.\nMore text.')
   await indexVectors(vault, both, ['Release steps for the CLI\nTag, build, publish.'])
-  await indexVectors(vault, vectorOnly, ['release steps'])
-  await storeChunks(vault, vectorOnly.id, ['Bump the version, tag it and push the tag.\nThen write the notes.'])
+  await indexVectors(vault, vectorOnly, ['release steps'], ['Bump the version, tag it and push the tag.\nThen write the notes.'])
   return { both, keywordOnly, vectorOnly }
 }
 
@@ -67,11 +66,11 @@ describe('memory_search modes', () => {
     expect(byId.get(keywordOnly.id)!.snippet).toEqual(['The release steps live in RELEASING.md.'])
   })
 
-  it('uses the body when a vector-only hit has no stored chunk', async () => {
+  it('uses the body when the best chunk of a vector-only hit has no text', async () => {
     const connection = await writer()
     const vault = connection.vaults[0]!
     const note = await write(connection, 'Publishing a new version', 'First body line.')
-    await indexVectors(vault, note, ['release steps'])
+    await indexVectors(vault, note, ['release steps'], [''])
     const result = await tool(connection, 'memory_search', { query: 'release steps', mode: 'semantic' })
     expect(result.structuredContent.results[0]).toMatchObject({
       id: note.id,
@@ -87,7 +86,7 @@ describe('memory_search modes', () => {
     expect(ids(result)).toEqual([vectorOnly.id, both.id])
   })
 
-  it('never calls Workers AI or Vectorize in keyword mode', async () => {
+  it('never calls Workers AI in keyword mode', async () => {
     const connection = await writer()
     const { both, keywordOnly } = await releaseNotes(connection)
     let calls = 0
@@ -95,10 +94,7 @@ describe('memory_search modes', () => {
       calls++
       throw new Error('keyword mode must not call this binding')
     }
-    const result = await withBindings({
-      AI: { run: count },
-      VECTORIZE: { query: count },
-    }, () =>
+    const result = await withAi({ run: count }, () =>
       tool(connection, 'memory_search', { query: 'release steps', mode: 'keyword' }))
     expect(result.structuredContent).toMatchObject({ mode_used: 'keyword' })
     expect(result.structuredContent.notice).toBeUndefined()
@@ -111,7 +107,7 @@ describe('memory_search modes', () => {
     const { both, keywordOnly } = await releaseNotes(connection)
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     for (const mode of ['auto', 'semantic']) {
-      const result = await withBindings({ AI: failingAi }, () => tool(connection, 'memory_search', { query: 'release steps', mode }))
+      const result = await withAi(failingAi, () => tool(connection, 'memory_search', { query: 'release steps', mode }))
       expect(result.isError).toBeUndefined()
       expect(result.structuredContent.mode_used).toBe('keyword')
       expect(result.structuredContent.notice).toBe('Semantic search failed (AI is down), so this used keyword search.')
@@ -121,15 +117,13 @@ describe('memory_search modes', () => {
     error.mockRestore()
   })
 
-  it('falls back to keyword search when Vectorize does not answer in time', async () => {
+  it('falls back to keyword search when Workers AI does not answer in time', async () => {
     const connection = await writer()
     const { both } = await releaseNotes(connection)
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const started = Date.now()
-    const result = await withBindings({
-      VECTORIZE: {
-        query: () => new Promise(() => {}),
-      },
+    const result = await withAi({
+      run: () => new Promise(() => {}),
     }, () =>
       tool(connection, 'memory_search', { query: 'release steps' }))
     error.mockRestore()
@@ -141,12 +135,12 @@ describe('memory_search modes', () => {
 })
 
 describe('memory_search filters', () => {
-  it('sends type, status and the folder range to Vectorize, and the DO checks the full path and tags', async () => {
+  it('scores only the chunks of notes that pass type, status, path and tags filters', async () => {
     const connection = await writer()
     const vault = connection.vaults[0]!
     const match = await write(connection, 'Spike result', 'x', {
       type: 'decision',
-      path: 'projects/kioku/spikes/vectorize',
+      path: 'projects/kioku/spikes/fts',
       tags: ['m2'],
     })
     const otherFolder = await write(connection, 'Other note', 'x', {
@@ -154,11 +148,14 @@ describe('memory_search filters', () => {
       path: 'projects/kioku/other',
       tags: ['m2'],
     })
-    const noTag = await write(connection, 'Spike without tag', 'x', { type: 'decision', path: 'projects/kioku/spikes/fts' })
-    for (const note of [match, otherFolder, noTag])
-      await indexVectors(vault, note, ['vector filters'], { type: 'decision' })
-    const vectorize = recordingVectorize()
-    const result = await withBindings({ VECTORIZE: vectorize.binding }, () => tool(connection, 'memory_search', {
+    const noTag = await write(connection, 'Spike without tag', 'x', { type: 'decision', path: 'projects/kioku/spikes/sync' })
+    const otherType = await write(connection, 'Spike fact', 'x', {
+      path: 'projects/kioku/spikes/fact',
+      tags: ['m2'],
+    })
+    for (const note of [match, otherFolder, noTag, otherType])
+      await indexVectors(vault, note, ['vector filters'])
+    const result = await tool(connection, 'memory_search', {
       query: 'vector filters',
       mode: 'semantic',
       filters: {
@@ -167,50 +164,61 @@ describe('memory_search filters', () => {
         path_prefix: 'projects/kioku/spi',
         tags: ['m2'],
       },
-    }))
-    expect(vectorize.calls).toHaveLength(1)
-    expect(vectorize.calls[0]![1]).toEqual({
-      topK: 100,
-      namespace: vault,
-      returnMetadata: 'none',
-      filter: {
-        status: {
-          $in: ['active', 'superseded'],
-        },
-        type: {
-          $in: ['decision'],
-        },
-        path_prefix: { $gte: 'projects/kioku/', $lt: 'projects/kioku0' },
-      },
     })
     expect(ids(result)).toEqual([match.id])
   })
 
-  it('truncates a folder longer than 64 bytes to the part that Vectorize indexes', async () => {
+  it('matches a long path_prefix on the full path', async () => {
     const connection = await writer()
     const vault = connection.vaults[0]!
     const folder = `${'深'.repeat(30)}/`
-    const note = await write(connection, 'Deep note', 'x', { path: `${folder}deep` })
-    await indexVectors(vault, note, ['deep folder'])
-    const vectorize = recordingVectorize()
-    const result = await withBindings({ VECTORIZE: vectorize.binding }, () =>
-      tool(connection, 'memory_search', {
-        query: 'deep folder',
-        mode: 'semantic',
-        filters: { path_prefix: folder },
-      }))
-    const indexed = '深'.repeat(21)
-    expect(vectorize.calls[0]![1]!.filter!.path_prefix).toEqual({ $gte: indexed, $lt: `${'深'.repeat(20)}淲` })
-    expect(ids(result)).toEqual([note.id])
+    const inside = await write(connection, 'Deep note', 'x', { path: `${folder}deep` })
+    const sibling = await write(connection, 'Sibling note', 'x', { path: `${'深'.repeat(29)}浅/deep` })
+    for (const note of [inside, sibling])
+      await indexVectors(vault, note, ['deep folder'])
+    const result = await tool(connection, 'memory_search', {
+      query: 'deep folder',
+      mode: 'semantic',
+      filters: { path_prefix: folder },
+    })
+    expect(ids(result)).toEqual([inside.id])
   })
 
-  it('shows a superseded note only when filters.status asks for it, even when its vector metadata is stale', async () => {
+  it('keeps the best chunk of each note and drops chunks under the cosine floor', async () => {
+    const connection = await writer()
+    const vault = connection.vaults[0]!
+    const close = await write(connection, 'Close note', 'x')
+    const far = await write(connection, 'Far note', 'x')
+    await storeVectors(vault, close.id, [
+      vectorOf(0, 1),
+      vectorOf(0.9, Math.sqrt(0.19)),
+    ], ['other part', 'best part'])
+    await storeVectors(vault, far.id, [
+      vectorOf(0.3, Math.sqrt(0.91)),
+    ])
+    const result = await withAi({
+      run: async () => ({
+        data: [
+          vectorOf(1),
+        ],
+      }),
+    }, () =>
+      tool(connection, 'memory_search', { query: 'anything', mode: 'semantic' }))
+    expect(result.structuredContent.results).toEqual([
+      expect.objectContaining({
+        id: close.id,
+        snippet: ['best part'],
+      }),
+    ])
+  })
+
+  it('shows a superseded note only when filters.status asks for it', async () => {
     const connection = await writer()
     const vault = connection.vaults[0]!
     const old = await write(connection, 'Primary store is D1', 'D1.', { topic_key: 'kioku/store' })
     const current = await write(connection, 'Primary store is a Durable Object', 'DO.', { topic_key: 'kioku/store', supersede_topic: true })
     await indexVectors(vault, current, ['where notes live'])
-    await indexVectors(vault, old, ['where notes live'], { status: 'active' })
+    await indexVectors(vault, old, ['where notes live'])
     const active = await tool(connection, 'memory_search', { query: 'where notes live', mode: 'semantic' })
     expect(ids(active)).toEqual([current.id])
     const history = await tool(connection, 'memory_search', {
@@ -233,7 +241,7 @@ describe('memory_context topic', () => {
       state.storage.sql.exec(`UPDATE notes SET updated_at = '2020-01-01T00:00:00.000Z'`)
     })
     await indexVectors(vault, note, ['release process'])
-    const keyword = await withBindings({ AI: failingAi }, () => tool(connection, 'memory_context', { topic: 'release process', timeframe: '1h' }))
+    const keyword = await withAi(failingAi, () => tool(connection, 'memory_context', { topic: 'release process', timeframe: '1h' }))
     expect(keyword.structuredContent.related).toEqual([])
     const hybrid = await tool(connection, 'memory_context', { topic: 'release process', timeframe: '1h' })
     expect(hybrid.structuredContent.related.map((item: { id: string }) => item.id)).toEqual([note.id])
@@ -290,36 +298,29 @@ describe('memory_write dedup by meaning', () => {
   it('still writes when the embedding fails, and says that only keyword dedup ran', async () => {
     const connection = await writer()
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const result = await withBindings({ AI: failingAi }, () => tool(connection, 'memory_write', { title: 'Office hours', body: 'Ten to six.', type: 'fact' }))
+    const result = await withAi(failingAi, () => tool(connection, 'memory_write', { title: 'Office hours', body: 'Ten to six.', type: 'fact' }))
     error.mockRestore()
     expect(result.structuredContent.status).toBe('created')
     expect(result.structuredContent.message).toContain('only the keyword duplicate check ran')
   })
 })
 
-describe('vault write with similar notes', () => {
-  it('lists an active similar note at or above the threshold, and ignores weaker or inactive ones', async () => {
-    const vault = openVault()
-    const strong = await vault.write(actor, {
-      title: 'Alpha',
-      body: 'a',
-      type: 'fact',
-      source: {},
-    })
-    const weak = await vault.write(actor, {
-      title: 'Beta',
-      body: 'b',
-      type: 'fact',
-      source: {},
-    })
-    const archived = await vault.write(actor, {
-      title: 'Gamma',
-      body: 'c',
-      type: 'fact',
-      source: {},
-    })
-    if (strong.status !== 'created' || weak.status !== 'created' || archived.status !== 'created')
-      throw new Error('expected created notes')
+describe('vault write with a meaning vector', () => {
+  it('lists an active note whose chunk scores at or above the threshold, and ignores weaker or inactive ones', async () => {
+    const name = testVaultName()
+    const vault = openVault(name)
+    const strong = await created(vault, note('Alpha', 'a'))
+    const weak = await created(vault, note('Beta', 'b'))
+    const archived = await created(vault, note('Gamma', 'c'))
+    await storeVectors(name, strong.id, [
+      vectorOf(0.8, 0.6),
+    ])
+    await storeVectors(name, weak.id, [
+      vectorOf(0.7, Math.sqrt(0.51)),
+    ])
+    await storeVectors(name, archived.id, [
+      vectorOf(1),
+    ])
     await vault.forget(actor, {
       ids: [archived.id],
       mode: 'archive',
@@ -330,30 +331,26 @@ describe('vault write with similar notes', () => {
       body: 'd',
       type: 'fact',
       source: {},
-      similar: [
-        { id: strong.id, score: SIMILAR_MEANING_MIN },
-        { id: weak.id, score: SIMILAR_MEANING_MIN - 0.01 },
-        { id: archived.id, score: 0.99 },
-      ],
+      vector: vectorOf(1),
     })
+    expect(SIMILAR_MEANING_MIN).toBeGreaterThan(0.7)
+    expect(SIMILAR_MEANING_MIN).toBeLessThanOrEqual(0.8)
     expect(result).toEqual({
       status: 'duplicates',
       duplicates: [
-        expect.objectContaining({ id: strong.id, reason: 'similar_meaning', score: SIMILAR_MEANING_MIN }),
+        expect.objectContaining({ id: strong.id, reason: 'similar_meaning', score: 0.8 }),
       ],
     })
   })
 
-  it('rejects similar notes that are not ULIDs with scores in [-1, 1]', async () => {
+  it('rejects a vector that does not have 1,024 numbers', async () => {
     const vault = openVault()
     expect(await rejection(vault.write(actor, {
       title: 'Delta',
       body: 'd',
       type: 'fact',
       source: {},
-      similar: [
-        { id: 'nope', score: 2 },
-      ],
-    }))).toMatch(/Invalid ULID[\s\S]*too big/iu)
+      vector: [1, 2],
+    }))).toMatch(/1024/u)
   })
 })

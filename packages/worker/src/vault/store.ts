@@ -6,6 +6,7 @@ import type * as schema from './schema'
 import { and, asc, desc, eq, gt, isNull, sql } from 'drizzle-orm'
 import { monotonicFactory } from 'ulid'
 import { searchNotes } from '../search/search'
+import { nearestNotes } from '../semantic/vectors'
 import { audit, chunks, links, notes, noteVersions, observations, tombstones } from './schema'
 import { slugify, titleSimilarity } from './text'
 
@@ -19,11 +20,6 @@ export const duplicateReasons = [
   'similar_meaning',
 ] as const
 export type DuplicateReason = typeof duplicateReasons[number]
-
-export interface SimilarNote {
-  id: string
-  score: number
-}
 
 export interface Duplicate {
   id: string
@@ -74,6 +70,8 @@ export interface Committed {
 const SIMILAR_TITLE_MIN = 0.6
 const SIMILAR_TITLE_HITS = 5
 export const SIMILAR_MEANING_MIN = 0.75
+export const SIMILAR_MEANING_HITS = 10
+const ACTIVE_NOTES = { where: `notes.status = 'active'`, params: [] }
 
 function toNote(row: NoteRow): Note {
   return {
@@ -177,7 +175,7 @@ export class VaultStore {
     return this.db.select().from(notes).where(and(eq(notes.topicKey, topicKey), eq(notes.status, 'active'))).orderBy(sql`${notes.updatedAt} DESC`, sql`${notes.id} DESC`).all().map(toNote)
   }
 
-  duplicates(title: string, topicKey: string | undefined, similar: SimilarNote[], exclude: Set<string>): Duplicate[] {
+  duplicates(title: string, topicKey: string | undefined, vector: Float32Array | undefined, exclude: Set<string>): Duplicate[] {
     const found = new Map<string, Duplicate>()
     const add = (note: Note, score: number, reason: DuplicateReason) => {
       if (exclude.has(note.id) || (found.get(note.id)?.score ?? -1) >= score)
@@ -201,7 +199,7 @@ export class VaultStore {
     const hits = searchNotes(this.sql, title, {
       titleOnly: true,
       limit: SIMILAR_TITLE_HITS,
-      filter: { where: `notes.status = 'active'`, params: [] },
+      filter: ACTIVE_NOTES,
     })
     for (const hit of hits) {
       const score = Math.round(titleSimilarity(title, hit.title) * 100) / 100
@@ -211,11 +209,14 @@ export class VaultStore {
       if (note)
         add(note, score, 'similar_title')
     }
+    const similar = vector
+      ? nearestNotes(this.sql, vector, ACTIVE_NOTES, SIMILAR_MEANING_HITS)
+      : []
     for (const { id, score } of similar) {
       const note = score >= SIMILAR_MEANING_MIN
         ? this.byId(id)
         : undefined
-      if (note?.status === 'active')
+      if (note)
         add(note, Math.round(score * 100) / 100, 'similar_meaning')
     }
     return [

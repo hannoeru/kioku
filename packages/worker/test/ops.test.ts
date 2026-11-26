@@ -11,7 +11,6 @@ import { parseNoteFile, renderNote } from '../src/markdown/note'
 import { neverChecked, snapshotTables } from '../src/ops/model'
 import { reconcileVault } from '../src/ops/reconcile'
 import { PART_BYTES, snapshotKey, uploadStream } from '../src/ops/snapshot'
-import { vectorId } from '../src/semantic/vectors'
 import { call, origin, testEnv } from './fixtures/mcp'
 import { api, dashboard } from './fixtures/session'
 import { actor, created, holdJobs, note, openVault, testVaultName } from './fixtures/vault'
@@ -59,8 +58,8 @@ describe('nightly snapshot', () => {
   it('writes snapshots/<vault>/<day>.zip with every note in the mirror format and JSONL files whose line counts match the vault tables', async () => {
     const stub = openVault('personal')
     const held = await holdJobs(stub)
-    const target = await created(stub, note('Cloudflare Vectorize', 'Vector index.', { type: 'project' }))
-    const linked = await created(stub, note('Kioku search', 'Hybrid search.\n\n- [reason] Recall by meaning #search\n- uses [[Cloudflare Vectorize]]', { type: 'decision' }))
+    const target = await created(stub, note('Cloudflare Queues', 'Message queue.', { type: 'project' }))
+    const linked = await created(stub, note('Kioku search', 'Hybrid search.\n\n- [reason] Recall by meaning #search\n- uses [[Cloudflare Queues]]', { type: 'decision' }))
     await stub.edit(actor, {
       id: target.id,
       if_version: 1,
@@ -142,7 +141,7 @@ describe('nightly snapshot', () => {
 })
 
 describe('reconcile', () => {
-  it('repairs a missing vector and a stale mirror through index jobs, deletes the orphans of a lost delete job, and records the report', async () => {
+  it('repairs a missing vector and a stale mirror through index jobs, deletes the orphan mirror of a lost delete job, and records the report', async () => {
     const vault = testVaultName()
     const stub = openVault(vault)
     const held = await holdJobs(stub)
@@ -150,9 +149,9 @@ describe('reconcile', () => {
     const unmirrored = await created(stub, note('Kioku mirror', 'R2 keeps Markdown copies.'))
     const deleted = await created(stub, note('Old address', 'The owner moved.'))
     await runQueue(held.splice(0))
-    await env.VECTORIZE.deleteByIds([
-      vectorId(vault, unvectored.id, 0),
-    ])
+    await runInDurableObject(stub, (_instance, state) => {
+      state.storage.sql.exec('UPDATE chunks SET vector = NULL WHERE note_id = ?', unvectored.id)
+    })
     await env.MIRROR.delete(mirrorKey(vault, unmirrored.path))
     await stub.forget(actor, {
       ids: [deleted.id],
@@ -160,9 +159,6 @@ describe('reconcile', () => {
       reason: 'moved',
     })
     held.splice(0)
-    expect(await env.VECTORIZE.getByIds([
-      vectorId(vault, deleted.id, 0),
-    ]), 'the lost delete job left the vector').toHaveLength(1)
 
     const report = await reconcileVault(env, vault)
 
@@ -170,28 +166,21 @@ describe('reconcile', () => {
       checked_at: expect.any(String),
       notes: 2,
       missing_vectors: [unvectored.id],
-      orphan_vectors: [
-        vectorId(vault, deleted.id, 0),
-      ],
       stale_mirrors: [unmirrored.id],
       orphan_mirrors: [
         mirrorKey(vault, deleted.path),
       ],
-      repaired: 4,
+      repaired: 3,
     } satisfies DriftReport)
     expect(await stub.drift()).toEqual(report)
-    expect(await env.VECTORIZE.getByIds([
-      vectorId(vault, deleted.id, 0),
-    ])).toEqual([])
     expect(await env.MIRROR.head(mirrorKey(vault, deleted.path))).toBeNull()
     expect(held.map(job => job.noteId).sort()).toEqual([unvectored.id, unmirrored.id].sort())
 
     await runQueue(held.splice(0))
 
-    const [vector] = await env.VECTORIZE.getByIds([
-      vectorId(vault, unvectored.id, 0),
+    expect((await stub.indexNote(unvectored.id))!.chunks).toEqual([
+      expect.objectContaining({ embedded: true, embedded_version: 1 }),
     ])
-    expect(vector?.metadata).toMatchObject({ note_id: unvectored.id, version: 1 })
     const mirror = await env.MIRROR.get(mirrorKey(vault, unmirrored.path))
     expect(parseNoteFile(await mirror!.text()).id).toBe(unmirrored.id)
     const clean = await reconcileVault(env, vault)
@@ -242,7 +231,7 @@ describe('reconcile', () => {
     expect(await (await env.MIRROR.get(key))?.text()).toBe(replacement)
   })
 
-  it('finds the leftover vectors of an archived note and does not count a vector that a newer version wrote', async () => {
+  it('flags the leftover vectors of an archived note, and its repair job removes them', async () => {
     const vault = testVaultName()
     const stub = openVault(vault)
     const held = await holdJobs(stub)
@@ -257,13 +246,10 @@ describe('reconcile', () => {
 
     const report = await reconcileVault(env, vault)
 
-    expect(report.orphan_vectors).toEqual([
-      vectorId(vault, archived.id, 0),
-    ])
-    expect(report.missing_vectors).toEqual([])
-    expect(await env.VECTORIZE.getByIds([
-      vectorId(vault, archived.id, 0),
-    ])).toEqual([])
+    expect(report.missing_vectors).toEqual([archived.id])
+    await runQueue(held.splice(0))
+    expect((await stub.indexNote(archived.id))!.chunks).toEqual([])
+    expect((await reconcileVault(env, vault)).missing_vectors).toEqual([])
   })
 })
 

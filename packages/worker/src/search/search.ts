@@ -1,5 +1,6 @@
 import type { NoteType } from '../markdown/note'
 import type { RankedList } from './fuse'
+import { nearestNotes } from '../semantic/vectors'
 import { boost, RANKING, reciprocalRankFusion } from './fuse'
 import { codePointLength, escapeLike, keywordTerms, LIKE_ESCAPE, MIN_TRIGRAM_LENGTH, toMatchExpression } from './query'
 
@@ -28,11 +29,12 @@ export interface SearchOptions {
   filter?: NoteFilter
   titleOnly?: boolean
   keyword?: boolean
-  vector?: VectorHit[]
+  vector?: Float32Array
   now?: number
 }
 
 const LIST_LIMIT = 50
+const VECTOR_LIST_LIMIT = 100
 const BM25_WEIGHTS = '4.0, 1.0, 2.0'
 const NO_FILTER: NoteFilter = { where: '1', params: [] }
 
@@ -99,12 +101,14 @@ interface CandidateRow extends Record<string, SqlStorageValue> {
 }
 
 export function searchNotes(sql: SqlStorage, rawQuery: string, options: SearchOptions = {}): SearchHit[] {
-  const { limit = 20, filter = NO_FILTER, titleOnly = false, keyword = true, vector = [], now = Date.now() } = options
+  const { limit = 20, filter = NO_FILTER, titleOnly = false, keyword = true, vector, now = Date.now() } = options
   const query = cleanQuery(rawQuery)
   if (query.length === 0)
     return []
 
-  const vectorHits = vector.filter(hit => hit.score >= RANKING.vectorMinScore)
+  const vectorHits = vector
+    ? nearestNotes(sql, vector, filter, VECTOR_LIST_LIMIT).filter(hit => hit.score >= RANKING.vectorMinScore)
+    : []
   const keywordLists = keyword
     ? rankedLists(sql, query, filter, titleOnly)
     : []

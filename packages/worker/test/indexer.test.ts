@@ -41,7 +41,6 @@ function fakeVault(notes: MirrorNote[], options: { failApplyFor?: string } = {})
   const deps: IndexerDeps = {
     bucket: env.MIRROR,
     ai: env.AI,
-    vectorize: env.VECTORIZE,
     loadNote: async (_vault, id) => {
       const found = current.get(id)
       return found

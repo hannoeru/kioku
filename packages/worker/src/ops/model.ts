@@ -17,17 +17,11 @@ export interface RowPage {
   next: number | null
 }
 
-export interface ReconcileChunk {
-  vector_id: string | null
-  embedded_version: number | null
-}
-
 export interface ReconcileNote {
   id: string
   path: string
   version: number
-  wants_vectors: boolean
-  chunks: ReconcileChunk[]
+  vectors_current: boolean
 }
 
 export interface ReconcilePage {
@@ -47,7 +41,6 @@ export const driftReportSchema = z.strictObject({
   checked_at: z.iso.datetime().nullable(),
   notes: z.int().nonnegative(),
   missing_vectors: z.array(z.string()),
-  orphan_vectors: z.array(z.string()),
   stale_mirrors: z.array(z.string()),
   orphan_mirrors: z.array(z.string()),
   repaired: z.int().nonnegative(),
@@ -57,7 +50,6 @@ export const neverChecked: DriftReport = {
   checked_at: null,
   notes: 0,
   missing_vectors: [],
-  orphan_vectors: [],
   stale_mirrors: [],
   orphan_mirrors: [],
   repaired: 0,

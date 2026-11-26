@@ -4,7 +4,7 @@
 
 ## Requirements
 
-- A Cloudflare account. The Workers Paid plan is recommended, because OAuth and Markdown parsing can go past the 10 ms CPU limit of the Free plan.
+- A Cloudflare account. The Workers Paid plan is recommended, because OAuth, Markdown parsing and search by meaning can go past the 10 ms CPU limit of the Free plan ([vectors.md](vectors.md#cost)).
 - Node 26 and pnpm. The repository pins Node in `mise.toml`.
 - One GitHub App for sign-in and Git sync. It holds the callback URLs for local development and for production. It has the repository permission `contents: write` and the `push` event for Git sync ([sync.md](sync.md)). You install it only on your vault repositories, so the write access reaches only those. Sign-in does not use the permission: the Worker drops your GitHub user token right after `GET /user`.
 
@@ -14,26 +14,15 @@ Kioku uses the [`cf` CLI](https://developers.cloudflare.com/cf/) and `packages/w
 
 1. **Choose the public origin.** Use your `workers.dev` URL (`https://kioku.<subdomain>.workers.dev`) or a custom domain, for example `https://kioku.example.com`. `cf build` and `cf deploy` read it from the `KIOKU_PUBLIC_ORIGIN` environment variable. They stop with an error when it is missing or is not an `https` origin with no path, so a build never ships `localhost`. `cf` does not read this variable from `.env` files, so set it in your shell. `pnpm dev` and the tests use `http://localhost:8788` and do not need it.
 
-2. **Create the Vectorize index and its metadata indexes.** The metadata indexes must exist before the first vector is inserted:
-
-   ```sh
-   pnpm exec cf vectorize create --name kioku-notes --index-config-dimensions 1024 --index-config-metric cosine
-   pnpm exec cf vectorize metadata-index create kioku-notes --property-name type --index-type string
-   pnpm exec cf vectorize metadata-index create kioku-notes --property-name status --index-type string
-   pnpm exec cf vectorize metadata-index create kioku-notes --property-name path_prefix --index-type string
-   ```
-
-   Metadata indexes are created in the background. Run `pnpm exec cf vectorize metadata-index list --index-name kioku-notes` until it lists all three.
-
    You do not create the KV namespace, the R2 bucket `kioku-mirror` or the Queue `kioku-index`. `cf deploy` creates them on the first deploy, and later deploys reuse them.
 
-3. **Create one GitHub App** at GitHub, Settings, Developer settings, GitHub Apps, New GitHub App:
+2. **Create one GitHub App** at GitHub, Settings, Developer settings, GitHub Apps, New GitHub App:
    - Callback URLs: `<origin>/oauth/github/callback` and `http://localhost:8788/oauth/github/callback`. One app can hold both, so local development and production share it.
    - Installable: only on this account.
    - For Git sync ([sync.md](sync.md)): Repository permissions, Contents: Read and write. Subscribe to events: Push. Webhook: Active, URL `<origin>/api/sync/github`. Sign-in does not need these, and `kioku sync init` can add them later.
    - Copy the Client ID and generate a client secret. For Git sync, also generate a private key; `kioku sync init --private-key-file` uses it.
 
-4. **Write the secrets** to a file outside the repository, in `.env` format:
+3. **Write the secrets** to a file outside the repository, in `.env` format:
 
    ```sh
    GITHUB_CLIENT_ID=<client id>
@@ -42,7 +31,7 @@ Kioku uses the [`cf` CLI](https://developers.cloudflare.com/cf/) and `packages/w
    ALLOWED_GITHUB_IDS=<your numeric GitHub user ID, from gh api user --jq .id>
    ```
 
-5. **Deploy**, then delete the secrets file:
+4. **Deploy**, then delete the secrets file:
 
    ```sh
    KIOKU_PUBLIC_ORIGIN=https://kioku.example.com pnpm run deploy --secrets-file /path/to/secrets.env
@@ -50,7 +39,7 @@ Kioku uses the [`cf` CLI](https://developers.cloudflare.com/cf/) and `packages/w
 
    Later deploys keep the secrets. To change one secret, run `pnpm exec cf workers secrets update <NAME> --worker kioku --type secret_text --text '<value>'`.
 
-6. **Check the deploy.** `<origin>/api/health` must return `"ok": true` with `"trigram": true` for each vault, which proves that the production SQLite has the trigram tokenizer. `POST <origin>/mcp` without a token must return `401`.
+5. **Check the deploy.** `<origin>/api/health` must return `"ok": true` with `"trigram": true` for each vault, which proves that the production SQLite has the trigram tokenizer. `POST <origin>/mcp` without a token must return `401`.
 
 If you add a custom domain, use only the host in `KIOKU_PUBLIC_ORIGIN`. Any other host, including the `workers.dev` URL, gets a different OAuth issuer, and `/mcp` refuses it.
 
@@ -71,7 +60,7 @@ After the first deploy, you can connect the repository so that each push to `mai
 
 - The build image reads pnpm's version from `packageManager` in `package.json`, so you do not set it.
 - Keep previews off. A preview runs on another host, and OAuth refuses it.
-- The build token needs Workers Scripts, Workers KV Storage, Workers R2 Storage, Queues, Vectorize and Workers AI write access and Account Settings read on the account, plus Memberships read and User Details read on your user.
+- The build token needs Workers Scripts, Workers KV Storage, Workers R2 Storage, Queues and Workers AI write access and Account Settings read on the account, plus Memberships read and User Details read on your user.
 - Secrets stay on the Worker. Builds do not need them.
 
 The same setup works from the terminal with `cf user tokens create`, `cf builds tokens create` and `cf builds workers create --body '<json>'`. Run `cf schema builds workers create` for the request shape. In the request, each build variable is an object, `{"value": "...", "is_secret": false}`.

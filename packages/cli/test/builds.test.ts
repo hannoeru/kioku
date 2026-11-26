@@ -20,7 +20,6 @@ const options = {
 const groupNames = [
   'Account Settings Read',
   'Queues Write',
-  'Vectorize Write',
   'Workers AI Write',
   'Workers KV Storage Write',
   'Workers R2 Storage Write',
@@ -129,7 +128,7 @@ describe('connectBuilds', () => {
       {
         effect: 'allow',
         resources: { 'com.cloudflare.api.account.acc123': '*' },
-        permission_groups: groupNames.slice(0, 7).map(name => ({ id: `id:${name}` })),
+        permission_groups: groupNames.slice(0, 6).map(name => ({ id: `id:${name}` })),
       },
       {
         effect: 'allow',
@@ -156,9 +155,9 @@ describe('connectBuilds', () => {
 
   it('falls back to the paste prompt when a permission group is missing', async () => {
     const { f, cf } = setup()
-    f.cf('user tokens permission-groups list', groups.filter(g => g.name !== 'Vectorize Write'))
+    f.cf('user tokens permission-groups list', groups.filter(g => g.name !== 'Queues Write'))
     await expect(connectBuilds(f.session, cf, { ...options, yes: true })).rejects.toThrow(/--yes cannot ask for the API token/)
-    expect(f.output.join('\n')).toContain('no group named "Vectorize Write"')
+    expect(f.output.join('\n')).toContain('no group named "Queues Write"')
     expect(f.cfCalls()).not.toContainEqual(expect.stringMatching(/^user tokens create/))
   })
 
