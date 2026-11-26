@@ -16,16 +16,29 @@ describe('estimateTokens', () => {
   })
 })
 
+// The body lines of a chunk, joined and trimmed.
+function bodyText(body: string, { lines: [from, to] }: { lines: [number, number] }): string {
+  return body.split('\n').slice(from, to).join('\n').trim()
+}
+
 describe('chunkBody', () => {
   it('keeps a short note as one chunk with the body text unchanged', () => {
     expect(chunkBody('One DO per vault.\n\n- [reason] Serialized writes')).toEqual([
-      { idx: 0, text: 'One DO per vault.\n\n- [reason] Serialized writes' },
+      {
+        idx: 0,
+        text: 'One DO per vault.\n\n- [reason] Serialized writes',
+        lines: [0, 3],
+      },
     ])
   })
 
   it('gives a note with an empty body one empty chunk, so the title alone is embedded', () => {
     expect(chunkBody('  \n')).toEqual([
-      { idx: 0, text: '' },
+      {
+        idx: 0,
+        text: '',
+        lines: [0, 1],
+      },
     ])
     expect(embeddingText('Only a title', '')).toBe('Only a title')
   })
@@ -39,12 +52,30 @@ describe('chunkBody', () => {
     const b = section('Search', 'Keyword search uses FTS5 with two tokenizers.', 500)
     const chunks = chunkBody(`${a}\n\n${b}`)
     expect(chunks.map(chunk => chunk.text)).toEqual([a, b])
+    expect(chunks.map(chunk => bodyText(`${a}\n\n${b}`, chunk))).toEqual([a, b])
+  })
+
+  it('gives each chunk the body lines where it starts and ends, also when the chunk text joins pieces differently', () => {
+    const a = section('Day 1', 'Plain words fill this section.', 500)
+    const b = section('Day 2', 'More plain words.', 500)
+    const body = `${a}\n\n\n\n${b}\n### Decisions\nShip it.`
+    const chunks = chunkBody(body)
+    expect(chunks.map(chunk => chunk.lines)).toEqual([
+      [0, 3],
+      [6, 9],
+      [9, 11],
+    ])
+    expect(chunks.map(chunk => bodyText(body, chunk))).toEqual([a, b, '### Decisions\nShip it.'])
   })
 
   it('merges small sections into one chunk', () => {
     const body = '## A\n\nFirst.\n\n## B\n\nSecond.\n\n## C\n\nThird.'
     expect(chunkBody(body)).toEqual([
-      { idx: 0, text: body },
+      {
+        idx: 0,
+        text: body,
+        lines: [0, 11],
+      },
     ])
   })
 
@@ -63,6 +94,7 @@ describe('chunkBody', () => {
     for (const chunk of chunks)
       expect(estimateTokens(chunk.text)).toBeLessThanOrEqual(CHUNK_MAX_TOKENS)
     expect(chunks.map(chunk => chunk.text).join('\n\n')).toBe(body)
+    expect(chunks.map(chunk => bodyText(body, chunk))).toEqual(chunks.map(chunk => chunk.text))
     for (const chunk of chunks.slice(1))
       expect(chunk.text).toMatch(/^Paragraph \d+\./u)
   })
@@ -76,6 +108,14 @@ describe('chunkBody', () => {
       expect(chunk.text).toMatch(/^The consumer.*chunks\.$/u)
     }
     expect(chunks.map(chunk => chunk.text).join(' ')).toBe(paragraph)
+    expect(chunks.every(chunk => chunk.lines[0] === 0 && chunk.lines[1] === 1)).toBe(true)
+  })
+
+  it('gives a sentence chunk the line where its first character is', () => {
+    const paragraph = Array.from({ length: 200 }, (_, i) => `Line ${i} ends here.`).join('\n')
+    const chunks = chunkBody(paragraph)
+    expect(chunks.length).toBeGreaterThan(1)
+    expect(chunks.map(chunk => bodyText(paragraph, chunk))).toEqual(chunks.map(chunk => chunk.text))
   })
 
   it('splits Japanese text without spaces at 。 and keeps each chunk within the maximum', () => {

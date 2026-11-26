@@ -72,7 +72,7 @@ Finds notes by keywords and by meaning, and returns snippets. Annotations: read-
   - Each keyword list (English BM25, trigram BM25, and the title `LIKE` list for terms shorter than 3 characters) has weight 1. Each vector list has weight 4.
   - Typed searches: the lists of the first item get a factor of 2 (`firstSearch`, `searchWeight`). So the agent puts its strongest search first. The weight depends only on the position of the item in `searches`.
   - Pinned notes get a factor of 1.2. Notes of type `event` and `task` lose score with age: a half-life of 30 days, but never below half. Other types do not decay.
-- The snippet of a hit that only the vector lists found comes from the body lines of its best chunk, not from the start of the body. If the chunk text is no longer in the body, the snippet comes from the whole body.
+- The snippet of a hit that only the vector lists found comes from the body lines of its best chunk, not from the start of the body. The vault splits the current body into chunks again to find the lines of that chunk. If the stored chunk text is not the same as that chunk (the note changed after its vectors were made), the snippet comes from the whole body.
 - A note written a few seconds ago can be missing from vector hits, because the Queue indexes it after the write. Keyword search finds it at once.
 
 ### `memory_read`

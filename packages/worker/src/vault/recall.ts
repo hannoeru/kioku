@@ -5,6 +5,7 @@ import type { NoteStatus, NoteType } from './model'
 import { z } from 'zod'
 import { searchNotes, searchPlan } from '../search/search'
 import { snippetOf } from '../search/snippet'
+import { chunkBody } from '../semantic/chunk'
 import { listSorts } from './inputs'
 import { estimateTokens } from './text'
 
@@ -225,16 +226,20 @@ export function searchVault(sql: SqlStorage, input: SearchParams): SearchResult[
       ...row,
       title: hit.title,
       score: Math.round(hit.score * 10_000) / 10_000,
-      ...snippetOf(body, plan.snippetTerms, bestChunk(sql, hit)),
+      ...snippetOf(body, plan.snippetTerms, bestChunkLines(sql, hit, body)),
     }
   })
 }
 
-function bestChunk(sql: SqlStorage, hit: SearchHit): string | undefined {
+// The body lines of the best chunk of a vector-only hit. A chunk row from an older version of the note or of the chunker has no range.
+function bestChunkLines(sql: SqlStorage, hit: SearchHit, body: string): [number, number] | undefined {
   if (hit.keyword || hit.chunk === null)
     return undefined
   const text = sql.exec<{ text: string }>('SELECT text FROM chunks WHERE note_id = ? AND idx = ?', hit.id, hit.chunk).toArray()[0]?.text
-  return text || undefined
+  const chunk = chunkBody(body)[hit.chunk]
+  return text && chunk?.text === text
+    ? chunk.lines
+    : undefined
 }
 
 export interface ContextItem {

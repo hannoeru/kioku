@@ -5,6 +5,7 @@ import { env } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vitest'
 import { handleIndexBatch, indexerDeps } from '../src/indexer/consumer'
 import { SEMANTIC_TIMEOUT_MS } from '../src/search/semantic'
+import { chunkBody } from '../src/semantic/chunk'
 import { SIMILAR_MEANING_MIN } from '../src/vault/store'
 import { vaultStub } from '../src/vault/stub'
 import { patConnection, text, tool } from './fixtures/mcp'
@@ -68,13 +69,25 @@ function recordingAi(): { ai: { run: (model: string, input: { text: string[] }) 
   }
 }
 
+// About 500 tokens, so that the next heading starts a second chunk.
+const FILLER = 'Plain words fill this paragraph to reach the size. '.repeat(40).trim()
+
+// Stores the real chunks of the note body, each with the vector of one embedded text.
+async function indexChunks(vault: string, note: Written, embedded: string[]): Promise<void> {
+  const body = await runInDurableObject(vaultStub(env, vault), async (_instance, state) =>
+    state.storage.sql.exec<{ body: string }>('SELECT body FROM notes WHERE id = ?', note.id).one().body)
+  const texts = chunkBody(body).map(chunk => chunk.text)
+  expect(texts).toHaveLength(embedded.length)
+  await indexVectors(vault, note, embedded, texts)
+}
+
 async function releaseNotes(connection: Connection) {
   const vault = connection.vaults[0]!
   const both = await write(connection, 'Release steps for the CLI', 'Tag, build, publish.')
   const keywordOnly = await write(connection, 'Where the docs live', 'The release steps live in RELEASING.md.')
-  const vectorOnly = await write(connection, 'Publishing a new version', 'Old first line.\n\nBump the version, tag it and push the tag.\nThen write the notes.')
+  const vectorOnly = await write(connection, 'Publishing a new version', `${FILLER}\n\n## Publishing\n\nBump the version, tag it and push the tag.\nThen write the notes.`)
   await indexVectors(vault, both, ['Release steps for the CLI\nTag, build, publish.'])
-  await indexVectors(vault, vectorOnly, ['release steps'], ['Bump the version, tag it and push the tag.\nThen write the notes.'])
+  await indexChunks(vault, vectorOnly, ['unrelated words', 'release steps'])
   return { both, keywordOnly, vectorOnly }
 }
 
@@ -96,12 +109,31 @@ describe('memory_search with a plain query', () => {
     const byId = new Map<string, { line: number, snippet: string[] }>(result.structuredContent.results.map((hit: { id: string }) => [hit.id, hit]))
     expect(byId.get(vectorOnly.id)).toMatchObject({
       line: 3,
-      snippet: ['Bump the version, tag it and push the tag.'],
+      snippet: ['## Publishing'],
     })
     expect(byId.get(keywordOnly.id)).toMatchObject({
       line: 1,
       snippet: ['The release steps live in RELEASING.md.'],
     })
+  })
+
+  it('takes the line of a vector-only hit from the position of its chunk, also when an earlier section starts with the same heading', async () => {
+    const connection = await writer()
+    const vault = connection.vaults[0]!
+    const log = await write(connection, 'Work log', `### Decisions\n\n${FILLER}\n\n### Decisions\n\n- Ship the CLI first.`)
+    await indexChunks(vault, log, ['unrelated words', 'release order'])
+    const result = await tool(connection, 'memory_search', {
+      searches: [
+        { type: 'vec', query: 'release order' },
+      ],
+    })
+    expect(result.structuredContent.results).toEqual([
+      expect.objectContaining({
+        id: log.id,
+        line: 5,
+        snippet: ['### Decisions'],
+      }),
+    ])
   })
 
   it('uses the whole body when the best chunk of a vector-only hit has no text or is not in the body', async () => {
@@ -356,12 +388,13 @@ describe('memory_search filters', () => {
   it('keeps the best chunk of each note and drops chunks under the cosine floor', async () => {
     const connection = await writer()
     const vault = connection.vaults[0]!
-    const close = await write(connection, 'Close note', 'other part\nbest part')
+    const body = `## Other part\n\n${FILLER}\n\n## Best part\n\nMore words.`
+    const close = await write(connection, 'Close note', body)
     const far = await write(connection, 'Far note', 'x')
     await storeVectors(vault, close.id, [
       vectorOf(0, 1),
       vectorOf(0.9, Math.sqrt(0.19)),
-    ], ['other part', 'best part'])
+    ], chunkBody(body).map(chunk => chunk.text))
     await storeVectors(vault, far.id, [
       vectorOf(0.3, Math.sqrt(0.91)),
     ])
@@ -380,8 +413,8 @@ describe('memory_search filters', () => {
     expect(result.structuredContent.results).toEqual([
       expect.objectContaining({
         id: close.id,
-        line: 2,
-        snippet: ['best part'],
+        line: 5,
+        snippet: ['## Best part'],
       }),
     ])
   })
