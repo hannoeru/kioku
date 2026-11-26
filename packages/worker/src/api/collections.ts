@@ -90,9 +90,15 @@ export function collectionRoutes() {
     const body = await readBody(c.req.raw, collectionPutBody)
     if (body instanceof Response)
       return body
-    const result = await vaultStub(c.env, allowed.vault).putCollection({ name: allowed.name, ...body })
-    return result.status === 'ok'
-      ? c.json(result.collection, 200, noStore)
+    const result = await vaultStub(c.env, allowed.vault).putCollection({
+      name: allowed.name,
+      ...body,
+      admin: hasScopes(allowed.record.scopes, ['memory:admin']),
+    })
+    if (result.status === 'ok')
+      return c.json(result.collection, 200, noStore)
+    return result.status === 'forbidden'
+      ? failure('forbidden', result.message, 403)
       : failure('conflict', result.message, 409)
   })
 

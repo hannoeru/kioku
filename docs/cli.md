@@ -17,7 +17,7 @@ pnpm kioku import ~/notes
 Every command that talks to a running Kioku (`search`, `get`, `status`, `collection`, `export` and `import`) uses one rule:
 
 - **Origin:** `--origin <origin>`, else the `KIOKU_ORIGIN` environment variable. The origin is an `https` origin with no path, such as `https://kioku.example.com`. `http` is allowed only for `localhost`.
-- **Token:** the `KIOKU_TOKEN` environment variable, a personal access token (`kioku_pat_…`, [tokens.md](tokens.md)). The CLI never takes a token as an argument, and it replaces the token with `***` in its output. `search`, `get`, `status` and `export` need `memory:read`. `collection add`, `sync` and `remove`, and `import`, need `memory:write`. The token must be bound to each vault that you use.
+- **Token:** the `KIOKU_TOKEN` environment variable, a personal access token (`kioku_pat_…`, [tokens.md](tokens.md)). The CLI never takes a token as an argument, and it replaces the token with `***` in its output. `search`, `get`, `status` and `export` need `memory:read`. `collection sync` and `remove`, and `import`, need `memory:write`. `collection add` needs `memory:admin`, because it creates the collection or changes its description; a later `collection sync` with the same description needs only `memory:write`. The token must be bound to each vault that you use.
 
 ```sh
 export KIOKU_ORIGIN=https://kioku.example.com

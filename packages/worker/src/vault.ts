@@ -26,7 +26,7 @@ import { remoteName, syncRemote } from './sync/config'
 import { syncedNoteMessage } from './sync/model'
 import { gitSyncStub } from './sync/stub'
 import { applyChunksInputSchema, chunkRows, replaceChunks, waitingForVectors } from './vault/chunks'
-import { collectionFilesInputSchema, collectionNameSchema, collectionNoteMessage, collectionNotePath, collectionOf, collectionPlanInputSchema, collectionPutInputSchema, collectionRemoveInputSchema, getCollection, listCollections, readOnlyOf, sha256Hex } from './vault/collections'
+import { COLLECTION_ADMIN_MESSAGE, collectionFilesInputSchema, collectionNameSchema, collectionNoteMessage, collectionNotePath, collectionOf, collectionPlanInputSchema, collectionPutInputSchema, collectionRemoveInputSchema, getCollection, listCollections, readOnlyOf, sha256Hex } from './vault/collections'
 import { applyEditOps } from './vault/edit-ops'
 import { auditPage, versionSummaries } from './vault/history'
 import { importNoteInputSchema, parseCollectionFile } from './vault/import'
@@ -567,11 +567,14 @@ export class VaultDurableObject extends DurableObject<Env> {
 
   // Creates the collection or changes its description. A new collection needs a top-level folder without active notes.
   putCollection(input: CollectionPutInput): CollectionPutResult {
-    const { name, description } = parse(collectionPutInputSchema, input)
+    const { name, description, admin } = parse(collectionPutInputSchema, input)
     const { sql } = this.ctx.storage
     const now = new Date().toISOString()
-    if (getCollection(sql, name)) {
-      if (description !== undefined)
+    const known = getCollection(sql, name)
+    if (!admin && (!known || (description !== undefined && description !== known.description)))
+      return { status: 'forbidden', message: COLLECTION_ADMIN_MESSAGE }
+    if (known) {
+      if (description !== undefined && description !== known.description)
         sql.exec('UPDATE collections SET description = ?, updated_at = ? WHERE name = ?', description, now, name)
       return {
         status: 'ok',

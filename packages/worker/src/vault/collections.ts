@@ -31,7 +31,11 @@ export const collectionRemoveBody = z.strictObject({
   paths: z.array(filePathSchema).max(COLLECTION_REMOVE_PATHS_MAX),
 })
 
-export const collectionPutInputSchema = collectionPutBody.extend({ name: collectionNameSchema })
+// `admin`: the caller has memory:admin. A new collection and a new description change the server instructions of every connection, so they need it.
+export const collectionPutInputSchema = collectionPutBody.extend({
+  name: collectionNameSchema,
+  admin: z.boolean(),
+})
 export const collectionPlanInputSchema = collectionPlanBody.extend({ name: collectionNameSchema })
 export const collectionFilesInputSchema = collectionFilesBody.extend({ name: collectionNameSchema })
 export const collectionRemoveInputSchema = collectionRemoveBody.extend({ name: collectionNameSchema })
@@ -63,7 +67,7 @@ export interface CollectionFileResult {
 
 export type CollectionPutResult
   = | { status: 'ok', collection: Collection }
-    | { status: 'conflict', message: string }
+    | { status: 'conflict' | 'forbidden', message: string }
 
 // The note path of a collection file: "<collection>/<relative path without .md>".
 export function collectionNotePath(name: string, file: string): string {
@@ -79,6 +83,8 @@ export interface ReadOnly {
 function collectionFile(name: string, notePath: string): string {
   return `${notePath.slice(name.length + 1)}.md`
 }
+
+export const COLLECTION_ADMIN_MESSAGE = 'Creating a collection or changing its description needs a token with the memory:admin scope, because the description goes into the server instructions of every connection.'
 
 export function collectionNoteMessage(name: string, notePath: string): string {
   return `This note comes from the collection ${name}. Change the file ${collectionFile(name, notePath)} and run kioku collection sync.`
