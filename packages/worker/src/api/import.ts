@@ -20,7 +20,7 @@ type ParsedBody
 
 const decoder = new TextDecoder()
 
-async function readCapped(request: Request, max: number): Promise<string | null> {
+export async function readCapped(request: Request, max: number): Promise<string | null> {
   if (Number(request.headers.get('Content-Length') ?? 0) > max)
     return null
   if (!request.body)

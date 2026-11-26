@@ -60,7 +60,7 @@ export interface NoteChange {
   contentHash?: string
 }
 
-export type RejectedOp = 'write' | 'edit' | 'restore' | 'import' | 'sync' | 'archive' | 'delete' | 'unarchive'
+export type RejectedOp = 'write' | 'edit' | 'restore' | 'import' | 'sync' | 'collection' | 'archive' | 'delete' | 'unarchive'
 
 export interface Committed {
   note: Note
@@ -271,7 +271,7 @@ export class VaultStore {
     }
   }
 
-  create(input: NewNote, actor: Actor, supersede: Note[], op: 'create' | 'sync' = 'create'): Committed[] {
+  create(input: NewNote, actor: Actor, supersede: Note[], op: 'create' | 'sync' | 'collection' = 'create', label = ''): Committed[] {
     const id = this.newId()
     const now = new Date().toISOString()
     const topicKey = input.topic_key ?? supersede[0]?.topic_key ?? null
@@ -297,7 +297,7 @@ export class VaultStore {
     const summary = supersede.length > 0
       ? `${op} v1 type=${note.type}, supersedes ${supersede.map(old => old.id).join(',')}`
       : `${op} v1 type=${note.type}`
-    this.record(note, actor, op, summary)
+    this.record(note, actor, op, `${label}${summary}`)
     const committed: Committed[] = [
       {
         note,

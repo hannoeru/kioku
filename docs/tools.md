@@ -7,7 +7,7 @@ The code is in `packages/worker/src/mcp/`:
 - `handler.ts` checks the token, and builds the server instructions for an `initialize` or `server/discover` request.
 - `server.ts` builds one `McpServer` per request and registers `memory_status`, the tools and the note resources.
 - `tools.ts` holds the other 7 memory tools.
-- `status.ts` collects the description, note counts, vector backlog and sync repository of each vault of the connection.
+- `status.ts` collects the description, note counts, vector backlog, sync repository and collections of each vault of the connection.
 - `resources.ts` holds the `memory://` resource template.
 - `access.ts` checks scopes and vaults and builds the actor for the audit log.
 - `retrieved.ts` wraps note text with provenance.
@@ -26,6 +26,7 @@ The code is in `packages/worker/src/mcp/`:
 
   `memory:write` includes `memory:read`. `memory:admin` includes both.
 - **Notes from Git.** In a vault with Git sync, a note that comes from a file in the repository changes only through Git ([sync.md](sync.md)). `memory_edit`, `memory_write` with `supersedes` or `supersede_topic`, and `memory_forget` with `archive` or `delete` give a tool error for it: `This note comes from Git. Change it in <owner>/<repo>/<path>.`. Nothing is written. The read tools work as for any note.
+- **Notes of a collection.** A note in the folder of a collection changes only through its file ([collections.md](collections.md)). The same tools give a tool error for it, and so does `memory_write` with a `path` in the folder of a collection: `This note comes from the collection <name>. Change the file <relative path>.md and run kioku collection sync.`. Nothing is written. To search one collection, give `filters.path_prefix: "<name>/"`.
 - **Actor.** Each change records the client ID of the token (an OAuth client ID, or `pat:<id>` for a PAT), the client name, the client domain when it is known, the PAT ID, and the GitHub user ID. Audit rows keep the client ID and the client name.
 - **Client name.** For an OAuth token, the name is the `client_name` of the client at sign-in. For a PAT, it is the token name. A grant without a name uses the client ID as the name. Kioku removes control and format characters, collapses whitespace and keeps at most 80 characters.
   - The name of a dynamically registered client is not verified: anyone who registers a client chooses it. A Client ID Metadata Document (CIMD) client also has a `client_domain`: the host of its HTTPS client ID, which is verified. Trust the domain, not the name.
@@ -143,10 +144,11 @@ Archives, deletes or un-archives notes. Annotations: destructive, idempotent.
 
 Returns the identity of the connection and the state of each of its vaults. Annotations: read-only, idempotent.
 
-- Output: `{ githubId, login, scopes, clientId, clientName, clientDomain?, vaults: [{ name, description, notes: { active, superseded, archived }, waiting_for_vectors, sync }] }`. `clientDomain` is there for a CIMD client only. `vaults` is in the order of the connection, so the first one is the default.
+- Output: `{ githubId, login, scopes, clientId, clientName, clientDomain?, vaults: [{ name, description, notes: { active, superseded, archived }, waiting_for_vectors, sync, collections: [{ name, description, files }] }] }`. `clientDomain` is there for a CIMD client only. `vaults` is in the order of the connection, so the first one is the default.
 - `description` is the vault description from the registry (Settings > Vaults), or `""`.
 - `waiting_for_vectors` counts the notes that get vectors (not `task` and not archived) whose chunk vectors are missing or older than the note. Semantic search cannot find them until the Queue embeds them. It is the same test as the nightly reconcile.
 - `sync` is the sync remote `<owner>/<repo>@<branch>` of a vault with Git sync, or `null`. Notes from Git are read-only.
+- `collections` lists the collections of the vault with their description and file count. Their notes have the path `<name>/…` and are read-only.
 - The tool makes one registry call and one call to each vault of the connection.
 
 ## Resources
@@ -160,7 +162,7 @@ The server publishes the resource template `memory://{vault}/{+path}` (MIME type
 
 The server sends `instructions` in the result of `initialize` (2025 protocol) and `server/discover` (2026 protocol). `handler.ts` reads the JSON-RPC method of each request and builds the instructions only for these two, because they cost one registry call and one call to each vault of the connection. Change the text in `packages/worker/src/mcp/instructions.ts`.
 
-The instructions are the protocol, then one line for each vault of the connection:
+The instructions are the protocol, then one line for each vault of the connection, and under it one line for each collection of the vault:
 
 ```text
 Kioku is the user's long-term memory, shared by all their AI tools. Follow this protocol.
@@ -175,9 +177,10 @@ Kioku is the user's long-term memory, shared by all their AI tools. Follow this 
 Vaults of this connection (memory_status gives the details):
 - personal (the default for this connection): 128 active notes. Personal facts and preferences.
 - work: 42 active notes. Work notes. Notes from Git are read-only; change them in owner/notes@main.
+  - Collection handbook (search it with filters.path_prefix "handbook/"): The team handbook. Its notes are read-only.
 ```
 
-A vault without a description has no description text. The repository sentence is there only for a vault with Git sync.
+A vault without a description has no description text. The repository sentence is there only for a vault with Git sync. A collection without a description has no description text.
 
 ## Health
 

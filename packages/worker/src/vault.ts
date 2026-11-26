@@ -5,6 +5,7 @@ import type { JsonValue, MirrorNote, NoteStatus } from './markdown/note'
 import type { ReconcilePage, RepairInput, RowPage, SnapshotTable } from './ops/model'
 import type { SyncedFileInput, SyncedFileResult, SyncedRemoveInput, SyncedRemoveResult } from './sync/model'
 import type { ChunksInput, ChunksResult } from './vault/chunks'
+import type { Collection, CollectionFileResult, CollectionFilesInput, CollectionPlan, CollectionPlanInput, CollectionPutInput, CollectionPutResult, CollectionRemoveInput } from './vault/collections'
 import type { ImportNoteInput, ImportNoteResult } from './vault/import'
 import type { AuditInput, ContextInput, EditInput, ForgetInput, ListInput, ReadInput, RestoreInput, SearchInput, UnarchiveInput, WriteInput } from './vault/inputs'
 import type { Actor, IndexJob, Note } from './vault/model'
@@ -25,11 +26,12 @@ import { remoteName, syncRemote } from './sync/config'
 import { syncedNoteMessage } from './sync/model'
 import { gitSyncStub } from './sync/stub'
 import { applyChunksInputSchema, chunkRows, replaceChunks } from './vault/chunks'
+import { collectionFilesInputSchema, collectionNameSchema, collectionNoteMessage, collectionNotePath, collectionOf, collectionPlanInputSchema, collectionPutInputSchema, collectionRemoveInputSchema, getCollection, listCollections, sha256Hex } from './vault/collections'
 import { applyEditOps } from './vault/edit-ops'
 import { auditPage, versionSummaries } from './vault/history'
-import { importNoteInputSchema } from './vault/import'
+import { importNoteInputSchema, parseCollectionFile } from './vault/import'
 import { applyDerivedInputSchema, auditInputSchema, contextInputSchema, editInputSchema, forgetInputSchema, listInputSchema, noteIdSchema, readInputSchema, restoreInputSchema, searchInputSchema, unarchiveInputSchema, versionSchema, writeInputSchema } from './vault/inputs'
-import { actorSchema, NOTE_BODY_MAX_BYTES } from './vault/model'
+import { actorSchema, NOTE_BODY_MAX_BYTES, notePathSchema } from './vault/model'
 import { GLOB_NOTES_MAX, globMatcher, SKIPPED_PATHS_MAX, sliceBody } from './vault/read'
 import { buildContext, listNotes, noteLinks, searchVault } from './vault/recall'
 import * as schema from './vault/schema'
@@ -70,6 +72,16 @@ export interface ForgetResult {
 export interface VaultStatus {
   notes: Record<NoteStatus, number>
   waiting_for_vectors: number
+  collections: { name: string, description: string, files: number }[]
+}
+
+// Where an owned file comes from: Git sync or a collection. Its note changes only through that source.
+interface FileOrigin {
+  op: 'sync' | 'collection'
+  source: Record<string, JsonValue>
+  place: string
+  label: string
+  record?: (noteId: string) => void
 }
 
 export interface VaultHealth {
@@ -189,14 +201,28 @@ export class VaultDurableObject extends DurableObject<Env> {
     }
   }
 
-  // A note that Git sync owns changes only through Git, so agents and the API get an error that names its file.
-  private async refuseSynced(ids: string[]): Promise<void> {
+  // One read-only rule: a note of a collection changes only through its file and kioku collection sync, and a note that Git
+  // sync owns changes only through Git. Agents and the API get an error that names the file.
+  private async refuseReadOnly(ids: string[]): Promise<void> {
+    for (const id of ids) {
+      const path = this.store.byId(id)?.path
+      if (path !== undefined)
+        this.refuseCollectionPath(path)
+    }
     const remote = syncRemote(this.env, this.store.vault)
     if (!remote || ids.length === 0)
       return
     const file = await gitSyncStub(this.env, this.store.vault).ownedFile(ids)
     if (file !== null)
       throw new Error(syncedNoteMessage(remote, file))
+  }
+
+  private refuseCollectionPath(path: string | undefined): void {
+    if (path === undefined)
+      return
+    const name = collectionOf(this.ctx.storage.sql, path)
+    if (name !== null)
+      throw new Error(collectionNoteMessage(name, path))
   }
 
   private async enqueue(jobs: IndexJob[]): Promise<void> {
@@ -207,6 +233,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     const who = parse(actorSchema, actor)
     const note = parse(writeInputSchema, input)
     checkBodySize(note.body)
+    this.refuseCollectionPath(note.path)
     const rejected = this.rejectSecrets(who, 'write', null, note)
     if (rejected)
       return rejected
@@ -223,7 +250,7 @@ export class VaultDurableObject extends DurableObject<Env> {
       : note.supersede_topic
         ? this.store.activeByTopic(note.topic_key!)
         : []
-    await this.refuseSynced(supersede.map(old => old.id))
+    await this.refuseReadOnly(supersede.map(old => old.id))
     const duplicates = this.store.duplicates(note.title, note.topic_key, note.vector, new Set(supersede.map(old => old.id)))
     if (duplicates.length > 0 && note.on_duplicate === 'return')
       return { status: 'duplicates', duplicates }
@@ -313,6 +340,7 @@ export class VaultDurableObject extends DurableObject<Env> {
   }
 
   private async importKiokuNote(actor: Actor, note: MirrorNote): Promise<ImportNoteResult> {
+    this.refuseCollectionPath(note.path)
     const existing = this.store.byId(note.id)
     if (existing) {
       return sameNote(toMirror(existing), note)
@@ -354,7 +382,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     const note = this.store.byId(id)
     if (!note)
       throw new Error(`note ${id} does not exist`)
-    await this.refuseSynced([id])
+    await this.refuseReadOnly([id])
     if (note.version !== if_version)
       return { status: 'conflict', current: note }
 
@@ -379,6 +407,7 @@ export class VaultDurableObject extends DurableObject<Env> {
       topic_key,
       pinned,
     })
+    this.refuseCollectionPath(change.path)
     if (Object.keys(change).length === 0) {
       return {
         status: 'unchanged',
@@ -412,6 +441,19 @@ export class VaultDurableObject extends DurableObject<Env> {
     const who = parse(actorSchema, actor)
     const file = parse(syncedFileInputSchema, input)
     checkBodySize(file.body)
+    const collection = collectionOf(this.ctx.storage.sql, file.path)
+    if (collection !== null)
+      return { status: 'invalid', message: `path ${file.path} is in the collection ${collection}, which only kioku collection sync changes` }
+    return this.applyFile(who, file, {
+      op: 'sync',
+      source: { sync: 'git', file: `${file.path}.md` },
+      place: 'Git',
+      label: '',
+    })
+  }
+
+  // The file overwrites its note as a new version, and a file of an archived note makes the note active again.
+  private async applyFile(who: Actor, file: z.output<typeof syncedFileInputSchema>, origin: FileOrigin): Promise<SyncedFileResult> {
     const { title, type, tags, topic_key, pinned } = file.fields
     const hash = await contentHash(title, file.body)
     const holder = this.store.byPath(file.path)
@@ -423,7 +465,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     if (target?.superseded_by)
       return { status: 'invalid', message: `note ${target.id} was superseded by note ${target.superseded_by}, so this file cannot change it. Move the file to a new path to make a new note.` }
 
-    const rejected = this.rejectSecrets(who, 'sync', target?.id ?? null, {
+    const rejected = this.rejectSecrets(who, origin.op, target?.id ?? null, {
       ...file.fields,
       body: file.body,
       path: file.path,
@@ -438,18 +480,22 @@ export class VaultDurableObject extends DurableObject<Env> {
       return { status: 'tombstoned', deleted_at: tombstone.deleted_at }
 
     if (!target) {
-      const committed = this.ctx.storage.transactionSync(() => this.store.create({
-        title,
-        body: file.body,
-        type,
-        tags,
-        path: file.path,
-        ...(topic_key !== null && { topic_key }),
-        pinned,
-        source: { sync: 'git', file: `${file.path}.md` },
-        extra_frontmatter: file.extra_frontmatter,
-        contentHash: hash,
-      }, who, [], 'sync'))
+      const committed = this.ctx.storage.transactionSync(() => {
+        const made = this.store.create({
+          title,
+          body: file.body,
+          type,
+          tags,
+          path: file.path,
+          ...(topic_key !== null && { topic_key }),
+          pinned,
+          source: origin.source,
+          extra_frontmatter: file.extra_frontmatter,
+          contentHash: hash,
+        }, who, [], origin.op, origin.label)
+        origin.record?.(made[0]!.note.id)
+        return made
+      })
       await this.send(committed.map(change => change.job))
       return { status: 'created', id: committed[0]!.note.id, version: 1 }
     }
@@ -472,14 +518,20 @@ export class VaultDurableObject extends DurableObject<Env> {
       if (JSON.stringify(value) !== JSON.stringify(target[key as keyof typeof wanted]))
         Object.assign(change, { [key]: value })
     }
-    if (Object.keys(change).length === 0)
+    if (Object.keys(change).length === 0) {
+      origin.record?.(target.id)
       return { status: 'unchanged', id: target.id, version: target.version }
+    }
     if (hash !== target.content_hash)
       change.contentHash = hash
-    const summary = `${revived
-      ? 'un-archived: the file is in Git; '
+    const summary = `${origin.label}${revived
+      ? `un-archived: the file is in ${origin.place}; `
       : ''}changed ${changeSummary(change)}`
-    const committed = this.ctx.storage.transactionSync(() => this.store.update(target, change, who, 'sync', summary))
+    const committed = this.ctx.storage.transactionSync(() => {
+      const updated = this.store.update(target, change, who, origin.op, summary)
+      origin.record?.(target.id)
+      return updated
+    })
     await this.send([committed.job])
     return { status: 'updated', id: target.id, version: committed.note.version }
   }
@@ -495,6 +547,163 @@ export class VaultDurableObject extends DurableObject<Env> {
     const committed = this.ctx.storage.transactionSync(() => this.store.update(note, { status: 'archived' }, who, 'archive', `status archived: ${reason}`))
     await this.send([committed.job])
     return { status: 'archived', version: committed.note.version }
+  }
+
+  collections(): Collection[] {
+    return listCollections(this.ctx.storage.sql)
+  }
+
+  // Creates the collection or changes its description. A new collection needs a top-level folder without active notes.
+  putCollection(input: CollectionPutInput): CollectionPutResult {
+    const { name, description } = parse(collectionPutInputSchema, input)
+    const { sql } = this.ctx.storage
+    const now = new Date().toISOString()
+    if (getCollection(sql, name)) {
+      if (description !== undefined)
+        sql.exec('UPDATE collections SET description = ?, updated_at = ? WHERE name = ?', description, now, name)
+      return {
+        status: 'ok',
+        collection: getCollection(sql, name)!,
+      }
+    }
+    const used = sql.exec<{ count: number }>('SELECT count(*) AS count FROM notes WHERE status = \'active\' AND instr(path, ?) = 1', `${name}/`).one().count
+    if (used > 0)
+      return { status: 'conflict', message: `${used} active notes already use the folder ${name}/. Choose another collection name, or move those notes first.` }
+    sql.exec('INSERT INTO collections (name, description, updated_at) VALUES (?, ?, ?)', name, description ?? '', now)
+    return {
+      status: 'ok',
+      collection: getCollection(sql, name)!,
+    }
+  }
+
+  // The files to upload (new or changed sha256) and the known files that the list no longer has.
+  planCollection(input: CollectionPlanInput): CollectionPlan | null {
+    const { name, files } = parse(collectionPlanInputSchema, input)
+    const { sql } = this.ctx.storage
+    if (!getCollection(sql, name))
+      return null
+    const known = new Map(sql.exec<{ path: string, sha256: string }>('SELECT path, sha256 FROM collection_files WHERE collection = ?', name).toArray().map(row => [row.path, row.sha256]))
+    const listed = new Set(files.map(file => file.path))
+    return {
+      upload: [
+        ...new Set(files.filter(file => known.get(file.path) !== file.sha256).map(file => file.path)),
+      ],
+      remove: [
+        ...known.keys(),
+      ].filter(path => !listed.has(path)).sort(),
+    }
+  }
+
+  async uploadCollectionFiles(actor: Actor, input: CollectionFilesInput): Promise<CollectionFileResult[] | null> {
+    const who = parse(actorSchema, actor)
+    const { name, files } = parse(collectionFilesInputSchema, input)
+    const { sql } = this.ctx.storage
+    if (!getCollection(sql, name))
+      return null
+    const results: CollectionFileResult[] = []
+    for (const { path, content } of files) {
+      try {
+        results.push({
+          path,
+          ...await this.applyCollectionFile(who, name, path, content),
+        })
+      }
+      catch (error) {
+        results.push({ path, status: 'refused', reason: (error as Error).message })
+      }
+    }
+    sql.exec('UPDATE collections SET updated_at = ? WHERE name = ?', new Date().toISOString(), name)
+    return results
+  }
+
+  private async applyCollectionFile(who: Actor, name: string, path: string, content: string): Promise<Omit<CollectionFileResult, 'path'>> {
+    const { sql } = this.ctx.storage
+    if (!/\.md$/iu.test(path) || path.startsWith('/') || path.includes('\\'))
+      return { status: 'refused', reason: 'a collection file is a relative path with "/" separators that ends in .md' }
+    const notePath = collectionNotePath(name, path)
+    const validPath = notePathSchema.safeParse(notePath)
+    if (!validPath.success)
+      return { status: 'refused', reason: `the note path ${notePath} is not valid: ${validPath.error.issues[0]!.message}` }
+    const sha256 = await sha256Hex(content)
+    const row = sql.exec<{ sha256: string, note_id: string }>('SELECT sha256, note_id FROM collection_files WHERE collection = ? AND path = ?', name, path).toArray()[0]
+    const known = row && this.store.byId(row.note_id)
+    if (row?.sha256 === sha256 && known?.status === 'active')
+      return { status: 'unchanged', id: known.id, version: known.version }
+    const parsed = parseCollectionFile(path, content)
+    const bytes = byteLength(parsed.body)
+    if (bytes > NOTE_BODY_MAX_BYTES)
+      return { status: 'refused', reason: `the note body is ${bytes} bytes; the limit is ${NOTE_BODY_MAX_BYTES}` }
+    const file = parse(syncedFileInputSchema, {
+      id: row?.note_id ?? null,
+      path: notePath,
+      fields: {
+        title: parsed.title,
+        type: 'note',
+        tags: parsed.tags,
+        topic_key: null,
+        pinned: false,
+      },
+      extra_frontmatter: {},
+      body: parsed.body,
+    })
+    const applied = await this.applyFile(who, file, {
+      op: 'collection',
+      source: { collection: name, file: path },
+      place: `the collection ${name}`,
+      label: `collection:${name}; `,
+      record: noteId => sql.exec(`INSERT INTO collection_files (collection, path, sha256, note_id) VALUES (?, ?, ?, ?)
+        ON CONFLICT (collection, path) DO UPDATE SET sha256 = excluded.sha256, note_id = excluded.note_id`, name, path, sha256, noteId),
+    })
+    switch (applied.status) {
+      case 'created':
+      case 'updated':
+      case 'unchanged':
+        return applied
+      case 'rejected':
+        return { status: 'refused', reason: applied.message }
+      case 'tombstoned':
+        return { status: 'refused', reason: `the owner deleted this content on ${applied.deleted_at}` }
+      case 'invalid':
+        return { status: 'refused', reason: applied.message }
+    }
+  }
+
+  async removeCollectionFiles(actor: Actor, input: CollectionRemoveInput): Promise<{ archived: number } | null> {
+    const who = parse(actorSchema, actor)
+    const { name, paths } = parse(collectionRemoveInputSchema, input)
+    if (!getCollection(this.ctx.storage.sql, name))
+      return null
+    return this.archiveCollectionFiles(who, name, paths)
+  }
+
+  async deleteCollection(actor: Actor, name: string): Promise<{ archived: number } | null> {
+    const who = parse(actorSchema, actor)
+    const { sql } = this.ctx.storage
+    if (!getCollection(sql, parse(collectionNameSchema, name)))
+      return null
+    const paths = sql.exec<{ path: string }>('SELECT path FROM collection_files WHERE collection = ?', name).toArray().map(row => row.path)
+    const removed = await this.archiveCollectionFiles(who, name, paths)
+    sql.exec('DELETE FROM collections WHERE name = ?', name)
+    return removed
+  }
+
+  // Archives the notes of the files and deletes their file state, so a file that comes back makes its note active again.
+  private async archiveCollectionFiles(who: Actor, name: string, paths: string[]): Promise<{ archived: number }> {
+    const { sql } = this.ctx.storage
+    const jobs = this.ctx.storage.transactionSync(() => paths.flatMap((path) => {
+      const row = sql.exec<{ note_id: string }>('SELECT note_id FROM collection_files WHERE collection = ? AND path = ?', name, path).toArray()[0]
+      if (!row)
+        return []
+      sql.exec('DELETE FROM collection_files WHERE collection = ? AND path = ?', name, path)
+      const note = this.store.byId(row.note_id)
+      if (note?.status !== 'active')
+        return []
+      return [this.store.update(note, { status: 'archived' }, who, 'archive', `status archived: collection:${name}; the file ${path} is gone`).job]
+    }))
+    if (jobs.length > 0)
+      sql.exec('UPDATE collections SET updated_at = ? WHERE name = ?', new Date().toISOString(), name)
+    await this.send(jobs)
+    return { archived: jobs.length }
   }
 
   versions(id: string): VersionSummary[] | null {
@@ -528,7 +737,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     const note = this.store.byId(id)
     if (!note)
       throw new Error(`note ${id} does not exist. A hard-deleted note cannot be restored, because its versions were deleted with it.`)
-    await this.refuseSynced([id])
+    await this.refuseReadOnly([id])
     if (note.version !== if_version)
       return { status: 'conflict', current: note }
     const old = this.store.version(id, version)
@@ -552,6 +761,7 @@ export class VaultDurableObject extends DurableObject<Env> {
       topic_key: old.topic_key,
       body: old.body,
     })
+    this.refuseCollectionPath(change.path)
     if (Object.keys(change).length === 0) {
       return {
         status: 'unchanged',
@@ -672,7 +882,11 @@ export class VaultDurableObject extends DurableObject<Env> {
         NOT EXISTS (SELECT 1 FROM chunks c WHERE c.note_id = n.id)
         OR EXISTS (SELECT 1 FROM chunks c WHERE c.note_id = n.id AND (c.vector IS NULL OR c.embedded_version IS NOT n.version))
       )`).one()
-    return { notes: counts, waiting_for_vectors: waiting }
+    return {
+      notes: counts,
+      waiting_for_vectors: waiting,
+      collections: listCollections(this.ctx.storage.sql).map(({ name, description, files }) => ({ name, description, files })),
+    }
   }
 
   private resolveRef(ref: string): Note | undefined {
@@ -719,7 +933,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     this.rejectReason(who, mode, ids.length === 1
       ? ids[0]!
       : null, reason)
-    await this.refuseSynced(ids)
+    await this.refuseReadOnly(ids)
     const versionHashes = new Map<string, string[]>()
     if (mode === 'delete') {
       for (const id of ids)
@@ -768,6 +982,7 @@ export class VaultDurableObject extends DurableObject<Env> {
       throw new Error(`note ${id} was superseded by note ${note.superseded_by}, so it cannot be un-archived. Restore the newer note ${note.superseded_by} instead.`)
     if (note.status !== 'archived')
       throw new Error(`note ${id} is ${note.status}, not archived, so there is nothing to un-archive.`)
+    await this.refuseReadOnly([id])
     if (note.version !== if_version)
       return { status: 'conflict', current: note }
     const committed = this.ctx.storage.transactionSync(() => this.store.update(note, { status: 'active' }, who, 'unarchive', reason === undefined

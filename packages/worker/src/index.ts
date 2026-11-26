@@ -3,6 +3,7 @@ import type { AuthBindings } from './auth/routes'
 import { OAuthError, OAuthProvider } from '@cloudflare/workers-oauth-provider'
 import { env } from 'cloudflare:workers'
 import { Hono } from 'hono'
+import { collectionRoutes } from './api/collections'
 import { contextRoutes } from './api/context'
 import { exportRoutes } from './api/export'
 import { importRoutes } from './api/import'
@@ -47,6 +48,7 @@ app.route('/', authRoutes(publicOrigin))
 app.route('/', recoverRoutes(publicOrigin))
 app.route('/', exportRoutes())
 app.route('/', importRoutes())
+app.route('/', collectionRoutes())
 app.route('/', reindexRoutes())
 app.route('/', syncRoutes())
 app.route(API_BASE, apiV1Routes(publicOrigin))

@@ -192,6 +192,7 @@ describe('memory_status', () => {
         notes: { active: 3, superseded: 0, archived: 1 },
         waiting_for_vectors: 1,
         sync: null,
+        collections: [],
       },
     ])
     expect(text(status)).toContain(`- ${name}: Personal facts.`)

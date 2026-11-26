@@ -98,3 +98,21 @@ export const tombstones = sqliteTable('tombstones', {
   deletedAt: text('deleted_at').notNull(),
   reason: text('reason').notNull(),
 })
+
+export const collections = sqliteTable('collections', {
+  name: text('name').primaryKey(),
+  description: text('description').notNull(),
+  updatedAt: text('updated_at').notNull(),
+})
+
+export const collectionFiles = sqliteTable('collection_files', {
+  collection: text('collection').notNull(),
+  path: text('path').notNull(),
+  sha256: text('sha256').notNull(),
+  noteId: text('note_id').notNull(),
+}, table => [
+  primaryKey({
+    columns: [table.collection, table.path],
+  }),
+  index('collection_files_note').on(table.noteId),
+])

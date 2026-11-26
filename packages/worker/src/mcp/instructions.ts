@@ -22,7 +22,12 @@ function vaultLine(vault: VaultOverview, first: boolean): string {
       ? []
       : [`Notes from Git are read-only; change them in ${vault.sync}.`]),
   ]
-  return parts.join(' ')
+  return [
+    parts.join(' '),
+    ...vault.collections.map(collection => `  - Collection ${collection.name} (search it with filters.path_prefix "${collection.name}/")${collection.description === ''
+      ? ''
+      : `: ${collection.description}`}. Its notes are read-only.`),
+  ].join('\n')
 }
 
 // The protocol and the vaults of this connection, in connection order, so the first one is the default.

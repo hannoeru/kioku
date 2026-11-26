@@ -8,6 +8,7 @@ export interface VaultOverview {
   description: string
   notes: Record<NoteStatus, number>
   waiting_for_vectors: number
+  collections: { name: string, description: string, files: number }[]
   // The sync remote, "<owner>/<repo>@<branch>", while Git sync is on.
   sync: string | null
 }

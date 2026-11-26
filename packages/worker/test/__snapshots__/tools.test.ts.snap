@@ -9,7 +9,7 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
       "openWorldHint": false,
       "readOnlyHint": true,
     },
-    "description": "Return the signed-in Kioku user, the scopes of this connection, and for each of its vaults the description, the note counts by status, the notes still waiting for vectors and the Git sync repository. Call it when you need to know which vault to use or why a new note is not in semantic search yet.",
+    "description": "Return the signed-in Kioku user, the scopes of this connection, and for each of its vaults the description, the note counts by status, the notes still waiting for vectors, the Git sync repository and the collections. Call it when you need to know which vault to use or why a new note is not in semantic search yet.",
     "inputSchema": {
       "properties": {},
       "type": "object",
@@ -47,6 +47,32 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
           "items": {
             "additionalProperties": false,
             "properties": {
+              "collections": {
+                "description": "The collections of this vault: folders of Markdown files that the owner keeps outside Kioku. Their notes have paths "<name>/..." and are read-only.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "description": {
+                      "type": "string",
+                    },
+                    "files": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer",
+                    },
+                    "name": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "name",
+                    "description",
+                    "files",
+                  ],
+                  "type": "object",
+                },
+                "type": "array",
+              },
               "description": {
                 "type": "string",
               },
@@ -99,6 +125,7 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
               "notes",
               "waiting_for_vectors",
               "sync",
+              "collections",
             ],
             "type": "object",
           },

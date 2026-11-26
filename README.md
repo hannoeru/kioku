@@ -16,6 +16,7 @@ Kioku (記憶, "memory") gives Claude, ChatGPT, Claude Code, Pi and any other MC
 - **Full history.** Every change keeps a version. You can compare two versions and restore an old one. Forget archives a note, or deletes it for good.
 - **A dashboard** on your own domain to browse, edit and search notes, review what each agent changed, and manage tokens and connected apps.
 - **Git sync.** Connect a vault to a private GitHub repository and keep notes as Markdown files in Git. Each push reaches the agents in seconds. The repository is the source of truth for its files: agents read them, but they cannot change them ([docs/sync.md](docs/sync.md)).
+- **Collections.** Make a folder of Markdown files on your computer a read-only collection in a vault. `kioku collection sync` sends only the changed files. Every agent can search and read the collection, but only you change it ([docs/collections.md](docs/collections.md)).
 - **Your data stays yours.** Each note is a Markdown file with frontmatter. Kioku keeps a copy of every note in R2 and a zip snapshot every night. You can export everything as a zip at any time, and import a folder of Markdown notes.
 - **Private by default.** Only the GitHub accounts on your allowlist can sign in. Kioku refuses notes that contain API keys, tokens or private keys ([docs/secret-scanning.md](docs/secret-scanning.md)).
 
@@ -74,6 +75,7 @@ The dashboard shows note text safely: it never runs HTML or scripts from a note 
 ## Documentation
 
 - [docs/tools.md](docs/tools.md): the tools, their arguments and output, and the access scopes.
+- [docs/collections.md](docs/collections.md): collections of Markdown files, their read-only notes and the `/api/collections` routes.
 - [docs/tokens.md](docs/tokens.md): personal access tokens, the context endpoint and the Claude Code hook.
 - [docs/chatgpt-and-claude.md](docs/chatgpt-and-claude.md): connect ChatGPT and Claude, with custom instructions to paste.
 - [docs/integrations.md](docs/integrations.md): the plugins for Claude Code, Pi, ChatGPT and Codex.
