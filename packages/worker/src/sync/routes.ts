@@ -18,10 +18,6 @@ const pushSchema = z.object({
   repository: z.object({
     full_name: z.string(),
   }),
-  sender: z.object({
-    login: z.string(),
-    type: z.string(),
-  }),
 })
 
 // GET /api/sync: app is null while the GITHUB_SYNC_* secrets are missing; remotes maps each vault to "<owner>/<repo>@<branch>".
@@ -30,7 +26,7 @@ export interface SyncSetup {
   remotes: Record<string, string>
 }
 
-const seedQuerySchema = z.object({
+const runQuerySchema = z.object({
   vault: z.string().optional(),
 })
 
@@ -66,16 +62,12 @@ export function syncRoutes() {
     const push = pushSchema.safeParse(payload)
     if (!push.success)
       return plainText(`The body is not a push event: ${z.prettifyError(push.error)}`, 400)
-    const { ref, after, deleted, repository, sender } = push.data
+    const { ref, after, deleted, repository } = push.data
     const remote = config.remotes.find(entry => `${entry.owner}/${entry.repo}`.toLowerCase() === repository.full_name.toLowerCase())
     if (!remote)
       return accepted(`repository ${repository.full_name} is not in GITHUB_SYNC_REPOS`)
     if (ref !== `refs/heads/${remote.branch}` || deleted)
       return accepted(`ref ${ref} is not the synced branch`)
-    // A quick filter for the App's own commits: correctness comes from the blob SHAs in the sync state, so a failed slug
-    // lookup only wakes the object.
-    if (sender.type === 'Bot' && sender.login === `${await appSlug(config.app).catch(() => null)}[bot]`)
-      return accepted('push by the sync App')
     if (!vaultNames(await registeredVaults(c.env)).includes(remote.vault))
       return accepted(`vault ${remote.vault} is not registered`)
     await gitSyncStub(c.env, remote.vault).notify(after)
@@ -112,11 +104,12 @@ export function syncRoutes() {
     } satisfies SyncSetup, 200, noStore)
   })
 
-  app.post('/api/sync/seed', async (c) => {
+  // `kioku sync init` starts the first run here, and tries again while the answer is 409 disabled or not_installed.
+  app.post('/api/sync/run', async (c) => {
     const access = await authenticatePat(c.env, c.req.header('Authorization'))
     if (access instanceof Response)
       return access
-    const query = seedQuerySchema.safeParse(c.req.query())
+    const query = runQuerySchema.safeParse(c.req.query())
     if (!query.success)
       return plainText(`Bad query: ${z.prettifyError(query.error)}`, 400)
     const { record } = access
@@ -125,9 +118,9 @@ export function syncRoutes() {
       return plainText('This token does not have the memory:admin scope.', 403)
     if (!record.vaults.includes(vault))
       return plainText(`Vault ${JSON.stringify(vault)} is not available to this token. Available vaults: ${record.vaults.join(', ')}.`, 403)
-    const result = await gitSyncStub(c.env, vault).seed()
-    return 'commit' in result
-      ? c.json({ vault, ...result }, 200, noStore)
+    const result = await gitSyncStub(c.env, vault).start()
+    return result.status === 'started'
+      ? c.json({ vault, ...result }, 202, noStore)
       : c.json({ error: 'conflict', ...result } satisfies ApiError & { status: string }, 409, noStore)
   })
 

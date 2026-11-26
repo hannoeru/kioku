@@ -6,7 +6,7 @@ Each night a cron trigger runs three jobs for each vault: a snapshot, a reconcil
 
 The cron trigger in `packages/worker/cloudflare.config.ts` is `0 18 * * *`. Workers cron uses UTC, so the jobs start at 03:00 in Asia/Tokyo.
 
-The `scheduled` handler in `packages/worker/src/index.ts` reads the vault registry and calls `runNightly` for each registered vault. For each vault it writes the snapshot first, then runs the reconcile, and then runs the Git sync catch-up. The catch-up runs only for a vault with a sync remote. It pulls the branch head when it is not the synced commit, and then commits the pending Kioku changes ([sync.md](sync.md)). When one step fails, the other steps still run. The handler logs each failure (`nightly snapshot failed`, `nightly reconcile failed` or `nightly sync failed`, with the vault) and then throws, so Workers Logs shows the invocation as failed.
+The `scheduled` handler in `packages/worker/src/index.ts` reads the vault registry and calls `runNightly` for each registered vault. For each vault it writes the snapshot first, then runs the reconcile, and then runs the Git sync catch-up. The catch-up runs only for a vault with a sync remote. It applies the changes from the synced commit to the branch head when they are different ([sync.md](sync.md)). When one step fails, the other steps still run. The handler logs each failure (`nightly snapshot failed`, `nightly reconcile failed` or `nightly sync failed`, with the vault) and then throws, so Workers Logs shows the invocation as failed.
 
 A daily cron on Workers Paid gets up to 15 minutes of CPU time. Workers Free gives a cron 10 ms of CPU time, which is not enough for these jobs.
 

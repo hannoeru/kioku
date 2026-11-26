@@ -16,6 +16,5 @@
 - **Mirror**: the Markdown copy of each note in R2. The Queue writes it after each commit.
 - **Personal access token (PAT)**: a bearer token with the `kioku_pat_` prefix, stored hashed, bound to vaults and scopes.
 - **Allowlist**: the numeric GitHub user IDs in `ALLOWED_GITHUB_IDS` that can sign in.
-- **Sync remote**: the Git repository and branch that mirror one vault for editing outside Kioku (M4). Only active notes are in it.
-- **Sync state**: per vault, the commit both sides agree on and one row per file (note id, path, version, blob SHA). It tells Kioku's own commits apart from the user's edits.
-- **Conflict copy**: when a note changed in Kioku and in Git between syncs, the user's file is kept as `<path>.conflict-<time>.md` and the note stays as Kioku has it.
+- **Sync remote**: the Git repository and branch that one vault imports from (M4). Sync goes one way, Git to Kioku: the repository is the source of truth for its files, and Kioku never writes to it.
+- **Sync state**: per vault, the last synced commit and one row per file (note id, path, version, blob SHA). A note with a row comes from Git: agents and the API cannot change it.

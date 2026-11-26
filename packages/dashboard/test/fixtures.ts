@@ -75,7 +75,6 @@ export const syncOff: SyncStatusResponse = {
   synced_commit: null,
   last_run_at: null,
   last_error: null,
-  pending_outbound: 0,
   issues: [],
 }
 
@@ -86,7 +85,6 @@ export function syncOn(overrides: Partial<SyncStatusResponse> = {}): SyncStatusR
     synced_commit: syncedCommit,
     last_run_at: new Date(Date.now() - 5 * 60_000).toISOString(),
     last_error: null,
-    pending_outbound: 0,
     issues: [],
     ...overrides,
   }

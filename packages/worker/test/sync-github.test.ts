@@ -1,7 +1,8 @@
 import type { GitHubApp } from '../src/sync/github'
 import type { SyncRemote } from '../src/sync/model'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { appSlug, branchHead, compareCommits, createAppJwt, createCommit, diffTrees, gitBlobSha, installationToken, readBlob, readTree, tokenExpiresSoon, updateRef, verifyWebhookSignature } from '../src/sync/github'
+import { appSlug, branchHead, compareCommits, createAppJwt, diffTrees, installationToken, readBlob, readTree, tokenExpiresSoon, verifyWebhookSignature } from '../src/sync/github'
+import { blobSha as sha } from './fixtures/sync'
 import { fakeGitHub } from './github'
 
 const remote: SyncRemote = {
@@ -11,7 +12,6 @@ const remote: SyncRemote = {
   branch: 'main',
 }
 const encoder = new TextEncoder()
-const sha = (text: string) => gitBlobSha(encoder.encode(text))
 const bytes = (text: string) => encoder.encode(text).buffer as ArrayBuffer
 
 let app: GitHubApp
@@ -200,106 +200,6 @@ describe('compare', () => {
   })
 })
 
-describe('writing a commit', () => {
-  it('commits files on top of the parent tree without moving the branch, then fast-forwards it', async () => {
-    const { head, token } = await repository({
-      files: { 'a.md': 'a\n', '.obsidian/app.json': '{}' },
-    })
-
-    const commit = await createCommit(token, remote, {
-      parent: head,
-      message: 'Kioku: 2 notes',
-      files: [
-        { path: 'a.md', content: 'a, from kioku\n' },
-        { path: 'projects/東京.md', content: '東京\n' },
-      ],
-    })
-    expect(await branchHead(token, remote)).toBe(head)
-
-    expect(await updateRef(token, remote, { sha: commit, create: false })).toBe('updated')
-    expect(await fakeGitHub().files(remote.owner, remote.repo)).toEqual({
-      'a.md': 'a, from kioku\n',
-      'projects/東京.md': '東京\n',
-      '.obsidian/app.json': '{}',
-    })
-    expect(await readTree(token, remote, commit)).toContainEqual({ path: 'projects/東京.md', sha: await sha('東京\n') })
-  })
-
-  it('makes the first commit in an empty repository, and updateRef with create puts the branch on it', async () => {
-    const { token } = await repository({ empty: true })
-
-    const commit = await createCommit(token, remote, {
-      parent: null,
-      message: 'Kioku: seed',
-      files: [
-        { path: 'Meeting notes.md', content: 'one\n' },
-        { path: 'projects/kioku.md', content: 'two\n' },
-        { path: 'people/ハン.md', content: 'three\n' },
-      ],
-    })
-    expect(await updateRef(token, remote, { sha: commit, create: true })).toBe('updated')
-
-    expect(await branchHead(token, remote)).toBe(commit)
-    expect(await fakeGitHub().files(remote.owner, remote.repo)).toEqual({
-      'Meeting notes.md': 'one\n',
-      'projects/kioku.md': 'two\n',
-      'people/ハン.md': 'three\n',
-    })
-  })
-
-  it('makes a one-file first commit in an empty repository', async () => {
-    const { token } = await repository({ empty: true })
-    const commit = await createCommit(token, remote, {
-      parent: null,
-      message: 'Kioku: seed',
-      files: [
-        { path: 'a.md', content: 'a\n' },
-      ],
-    })
-    expect(await updateRef(token, remote, { sha: commit, create: true })).toBe('updated')
-    expect(await fakeGitHub().files(remote.owner, remote.repo)).toEqual({ 'a.md': 'a\n' })
-  })
-
-  it('creates a missing branch with updateRef create', async () => {
-    const { head, token } = await repository({
-      files: { 'a.md': 'a\n' },
-    })
-    const branch = { ...remote, branch: 'kioku' }
-    expect(await updateRef(token, branch, { sha: head, create: true })).toBe('updated')
-    expect(await branchHead(token, branch)).toBe(head)
-  })
-
-  it('reports an update that is not a fast-forward and leaves the branch alone', async () => {
-    const { head, token } = await repository({
-      files: { 'a.md': 'a\n' },
-    })
-    const userPush = await fakeGitHub().push(remote.owner, remote.repo, {
-      files: { 'a.md': 'user edit\n' },
-    })
-    const commit = await createCommit(token, remote, {
-      parent: head,
-      message: 'Kioku',
-      files: [
-        { path: 'a.md', content: 'kioku edit\n' },
-      ],
-    })
-
-    expect(await updateRef(token, remote, { sha: commit, create: false })).toBe('not_fast_forward')
-    expect(await updateRef(token, remote, { sha: commit, create: true })).toBe('not_fast_forward')
-    expect(await branchHead(token, remote)).toBe(userPush)
-  })
-
-  it('throws a GitHubError for other failures', async () => {
-    const { token } = await repository()
-    await expect(updateRef(token, { ...remote, branch: 'missing' }, {
-      sha: '0'.repeat(40),
-      create: false,
-    }))
-      .rejects
-      .toMatchObject({ name: 'GitHubError', status: 422 })
-  })
-})
-
 describe('webhook signature', () => {
   const secret = 'webhook secret'
   const body = bytes('{"ref":"refs/heads/main","after":"abc"}')
@@ -322,13 +222,5 @@ describe('webhook signature', () => {
     expect(await verifyWebhookSignature(secret, body, null)).toBe(false)
     expect(await verifyWebhookSignature(secret, body, good.replace('sha256=', 'sha1='))).toBe(false)
     expect(await verifyWebhookSignature(secret, body, 'sha256=zz')).toBe(false)
-  })
-})
-
-describe('git blob SHA', () => {
-  it('equals `git hash-object` for ASCII, Japanese and empty content', async () => {
-    expect(await sha('hello world\n')).toBe('3b18e512dba79e4c8300dd08aeb37f8e728b8dad')
-    expect(await sha('---\ntitle: 記憶\n---\n東京の天気は晴れです。\n')).toBe('9d5d4e3ee50656f068192a55e6d076cb501c2fd6')
-    expect(await gitBlobSha(new Uint8Array())).toBe('e69de29bb2d1d6434b8b29ae775ad8c2e48c5391')
   })
 })

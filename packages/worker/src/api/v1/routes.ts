@@ -37,7 +37,6 @@ const syncOff: SyncStatusResponse = {
   synced_commit: null,
   last_run_at: null,
   last_error: null,
-  pending_outbound: 0,
   issues: [],
 }
 const versionParam = z.coerce.number().pipe(versionSchema)

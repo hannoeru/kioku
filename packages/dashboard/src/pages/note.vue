@@ -30,7 +30,7 @@ const unarchive = useMutation({
   mutationFn: (version: number) => api.unarchiveNote(vault.value, id.value, { if_version: version }),
   onSuccess: async (result) => {
     toast.add(result.status === 'unarchived'
-      ? { title: 'Active again.', description: 'Search and agents see this note again. With Git sync on, its file comes back to the repository.', color: 'success', icon: 'i-pixelarticons-undo' }
+      ? { title: 'Active again.', description: 'Search and agents see this note again.', color: 'success', icon: 'i-pixelarticons-undo' }
       : { title: 'This note changed. Check it and try again.', color: 'warning', icon: 'i-pixelarticons-warning-box' })
     await noteChanged(vault.value, id.value)
   },

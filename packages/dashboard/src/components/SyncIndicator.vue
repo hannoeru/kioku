@@ -15,7 +15,7 @@ const shown = computed(() => {
   if (state === 'off')
     return undefined
   const display = syncStateDisplay[state]
-  return { state, icon: display.icon, color: display.color, label: display.label(data) }
+  return { state, icon: display.icon, color: display.color, label: display.label }
 })
 </script>
 

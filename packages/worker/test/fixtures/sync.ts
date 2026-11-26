@@ -1,6 +1,6 @@
 import type { GitSync } from '../../src/sync/durable-object'
 import type { VaultDurableObject } from '../../src/vault'
-import { createExecutionContext, runDurableObjectAlarm, waitOnExecutionContext } from 'cloudflare:test'
+import { createExecutionContext, runDurableObjectAlarm, runInDurableObject, waitOnExecutionContext } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { onTestFinished } from 'vitest'
 import worker from '../../src/index'
@@ -71,11 +71,19 @@ export async function syncedVault({ files = { '.gitignore': '.obsidian/workspace
     GITHUB_SYNC_WEBHOOK_SECRET: webhookSecret,
     GITHUB_SYNC_REPOS: JSON.stringify({ [vault]: `${repoOwner}/${repo}@main` }),
   })
+  const sync = gitSyncStub(env, vault)
+  // A vault name such as `personal` can be in more than one test, and the object keeps its state between tests.
+  await runInDurableObject(sync, (_instance, state) => {
+    state.storage.sql.exec('DELETE FROM files')
+    state.storage.sql.exec('DELETE FROM issues')
+    for (const [key] of state.storage.kv.list())
+      state.storage.kv.delete(key)
+  })
   return {
     vault,
     repo,
     notes: openVault(vault),
-    sync: gitSyncStub(env, vault),
+    sync,
   }
 }
 
@@ -101,6 +109,31 @@ export async function runAlarms(synced: SyncedVault): Promise<void> {
 export async function deliver(synced: SyncedVault, after: string): Promise<void> {
   await synced.sync.notify(after)
   await runAlarms(synced)
+}
+
+// The first run: with no synced commit, it imports every note file of the branch head.
+export async function imported(synced: SyncedVault): Promise<void> {
+  await synced.sync.run()
+  await runAlarms(synced)
+  if ((await synced.sync.status()).last_error !== null)
+    throw new Error(`the import failed: ${(await synced.sync.status()).last_error}`)
+}
+
+// Every request to the fake GitHub that is not a read. Kioku asks for installation tokens, and makes no other POST, PUT or PATCH.
+export async function gitWrites(): Promise<string[]> {
+  return (await fakeGitHub().stats()).requests.filter(request => !request.startsWith('GET ') && !/^POST \/app\/installations\/\d+\/access_tokens$/u.test(request))
+}
+
+// Same value as `git hash-object`.
+export async function blobSha(text: string): Promise<string> {
+  const content = encoder.encode(text)
+  const header = encoder.encode(`blob ${content.byteLength}\0`)
+  const object = new Uint8Array(header.byteLength + content.byteLength)
+  object.set(header)
+  object.set(content, header.byteLength)
+  return [
+    ...new Uint8Array(await crypto.subtle.digest('SHA-1', object)),
+  ].map(byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
 export async function signature(body: string, secret = webhookSecret): Promise<string> {

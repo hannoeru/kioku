@@ -249,7 +249,7 @@ describe('init', () => {
     const output = f.output.join('\n')
     expect(output).not.toContain(seen.content!.COOKIE_SECRET)
     expect(output).toContain('"callback_urls": [\n    "https://kioku.example.com/oauth/github/callback",\n    "http://localhost:8788/oauth/github/callback"\n  ]')
-    expect(output).toContain('"default_permissions": {\n    "contents": "write"\n  }')
+    expect(output).toContain('"default_permissions": {\n    "contents": "read"\n  }')
     expect(output).toContain('"url": "https://kioku.example.com/api/sync/github",\n    "active": true')
     expect(output).toContain('Dry run complete. Nothing changed.')
   })

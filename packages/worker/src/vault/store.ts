@@ -3,7 +3,7 @@ import type { Derived } from '../markdown/derived'
 import type { JsonValue } from '../markdown/note'
 import type { Actor, IndexJob, Note, NoteStatus, NoteType } from './model'
 import type * as schema from './schema'
-import { and, asc, desc, eq, gt, isNull, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm'
 import { monotonicFactory } from 'ulid'
 import { searchNotes } from '../search/search'
 import { audit, chunks, links, notes, noteVersions, observations, tombstones } from './schema'
@@ -154,18 +154,6 @@ export class VaultStore {
       title: sql<string>`json_extract(${noteVersions.frontmatterJson}, '$.title')`,
       body: noteVersions.body,
     }).from(noteVersions).where(eq(noteVersions.noteId, id)).all()
-  }
-
-  latestArchive(noteId: string): { actorClient: string, actorName: string | null, version: number } | undefined {
-    const row = this.db.select().from(audit).where(and(eq(audit.noteId, noteId), eq(audit.op, 'archive'))).orderBy(desc(audit.id)).limit(1).get()
-    const version = row && /^archive v(\d+):/u.exec(row.summary)?.[1]
-    return row && version
-      ? {
-          actorClient: row.actorClient,
-          actorName: row.actorName,
-          version: Number(version),
-        }
-      : undefined
   }
 
   tombstone(contentHash: string): { deleted_at: string, reason: string } | undefined {

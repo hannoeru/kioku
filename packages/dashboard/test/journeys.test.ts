@@ -575,15 +575,15 @@ describe('dashboard journeys', () => {
   it('starts a sync run from Git sync, shows the status it answers and confirms with a toast', async () => {
     const server = new FakeServer()
       .on('GET /api/v1/vaults/personal/sync', syncOn())
-      .on('POST /api/v1/vaults/personal/sync/run', syncOn({ pending_outbound: 2 }), 202)
+      .on('POST /api/v1/vaults/personal/sync/run', syncOn({ last_error: 'GitHub answered 502.' }), 202)
     await open('/settings/sync', server)
 
     button('Sync now').click()
     await vi.waitFor(() => expect(pageText()).toContain('Sync started.'))
     expect(server.callsTo('POST /api/v1/vaults/personal/sync/run')).toHaveLength(1)
     expect(server.callsTo('POST /api/v1/vaults/personal/sync/run')[0]!.headers.get('X-Kioku-CSRF')).toBe('csrf-token-1')
-    expect(pageText()).toContain('2 notes wait for the next commit')
-    expect(document.body.querySelector('[data-sync-state]')?.getAttribute('data-sync-state')).toBe('pending')
+    expect(pageText()).toContain('GitHub answered 502.')
+    expect(document.body.querySelector('[data-sync-state]')?.getAttribute('data-sync-state')).toBe('error')
   })
 
   it('clears the sync issues only after confirmation and then shows the empty list', async () => {

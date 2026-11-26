@@ -3,7 +3,7 @@ import type { DerivedInput } from './indexer/consumer'
 import type { ChunksInput, IndexedNote } from './indexer/vectors'
 import type { JsonValue, MirrorNote, NoteStatus } from './markdown/note'
 import type { ReconcilePage, RepairInput, RowPage, SnapshotTable } from './ops/model'
-import type { NoteState, NoteStatePage, SyncedFileInput, SyncedFileResult, SyncedRemoveInput, SyncedRemoveResult } from './sync/model'
+import type { SyncedFileInput, SyncedFileResult, SyncedRemoveInput, SyncedRemoveResult } from './sync/model'
 import type { ChunksResult } from './vault/chunks'
 import type { ImportNoteInput, ImportNoteResult } from './vault/import'
 import type { AuditInput, ContextInput, EditInput, ForgetInput, ListInput, ReadInput, RestoreInput, SearchInput, UnarchiveInput, WriteInput } from './vault/inputs'
@@ -21,7 +21,7 @@ import { driftReportSchema, neverChecked, repairInputSchema, snapshotTableSchema
 import { rowPage } from './ops/rows'
 import { describeSecretFindings, scanForSecrets } from './secrets/scan'
 import { remoteName, syncRemote } from './sync/config'
-import { SYNC_ACTOR_CLIENT } from './sync/model'
+import { syncedNoteMessage } from './sync/model'
 import { gitSyncStub } from './sync/stub'
 import { applyChunksInputSchema, chunkRows, replaceChunkRows } from './vault/chunks'
 import { applyEditOps } from './vault/edit-ops'
@@ -90,7 +90,6 @@ const EXPORT_PAGE_BYTES = 4 * 1024 * 1024
 const EXPORT_BATCH = 50
 const REINDEX_BATCH = 100
 const RECONCILE_BATCH = 200
-const NOTE_STATE_BATCH = 500
 const LAST_SNAPSHOT_KEY = 'ops:last_snapshot_at'
 const DRIFT_KEY = 'ops:drift'
 const RESIDUAL_COPY_DAYS = 30
@@ -130,11 +129,7 @@ function tombstonedMessage(tombstone: { deleted_at: string, reason: string }): s
   return `the owner deleted this content on ${tombstone.deleted_at} (reason: ${tombstone.reason})`
 }
 
-function revivable(note: Note): boolean {
-  return note.status === 'archived' && note.superseded_by === null
-}
-
-// Every user-supplied note field, because each one reaches the R2 mirror and the Git history.
+// Every user-supplied note field, because each one reaches the R2 mirror.
 interface ScannedFields {
   title: string
   body: string
@@ -175,9 +170,8 @@ export class VaultDurableObject extends DurableObject<Env> {
     })
   }
 
-  // After each commit: the index jobs, and the Git sync outbound list unless Git sync made the change itself (no echo loop).
-  // Neither failure fails the write, because the change is already committed.
-  private async send(jobs: IndexJob[], who: Actor): Promise<void> {
+  // After each commit: the index jobs. A failure does not fail the write, because the change is already committed.
+  private async send(jobs: IndexJob[]): Promise<void> {
     if (jobs.length === 0)
       return
     try {
@@ -186,14 +180,16 @@ export class VaultDurableObject extends DurableObject<Env> {
     catch (error) {
       console.error('index job send failed after commit; the reconcile cron repairs the drift', { jobs, error })
     }
-    if (who.clientId === SYNC_ACTOR_CLIENT || !syncRemote(this.env, this.store.vault))
+  }
+
+  // A note that Git sync owns changes only through Git, so agents and the API get an error that names its file.
+  private async refuseSynced(ids: string[]): Promise<void> {
+    const remote = syncRemote(this.env, this.store.vault)
+    if (!remote || ids.length === 0)
       return
-    try {
-      await gitSyncStub(this.env, this.store.vault).enqueue(jobs.map(job => job.noteId))
-    }
-    catch (error) {
-      console.error('git sync notify failed after commit; the catch-up of the nightly run or POST /sync/run writes it', { jobs, error })
-    }
+    const file = await gitSyncStub(this.env, this.store.vault).ownedFile(ids)
+    if (file !== null)
+      throw new Error(syncedNoteMessage(remote, file))
   }
 
   private async enqueue(jobs: IndexJob[]): Promise<void> {
@@ -220,13 +216,14 @@ export class VaultDurableObject extends DurableObject<Env> {
       : note.supersede_topic
         ? this.store.activeByTopic(note.topic_key!)
         : []
+    await this.refuseSynced(supersede.map(old => old.id))
     const duplicates = this.store.duplicates(note.title, note.topic_key, note.similar, new Set(supersede.map(old => old.id)))
     if (duplicates.length > 0 && note.on_duplicate === 'return')
       return { status: 'duplicates', duplicates }
 
     const { similar: _similar, ...fields } = note
     const committed = this.ctx.storage.transactionSync(() => this.store.create({ ...fields, contentHash: hash }, who, supersede))
-    await this.send(committed.map(change => change.job), who)
+    await this.send(committed.map(change => change.job))
     const created = committed[0]!.note
     return {
       status: 'created',
@@ -325,7 +322,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     if (holder)
       return { status: 'skipped', reason: 'duplicate', message: `path ${note.path} is in use by note ${holder.id}` }
     const committed = this.ctx.storage.transactionSync(() => this.store.insertImported({ ...note, content_hash: hash }, actor))
-    await this.send([committed.job], actor)
+    await this.send([committed.job])
     return { status: 'created', id: note.id }
   }
 
@@ -344,6 +341,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     const note = this.store.byId(id)
     if (!note)
       throw new Error(`note ${id} does not exist`)
+    await this.refuseSynced([id])
     if (note.version !== if_version)
       return { status: 'conflict', current: note }
 
@@ -386,7 +384,7 @@ export class VaultDurableObject extends DurableObject<Env> {
       return { status: 'conflict', current }
     const summary = `${ops.map(op => op.op).join(',')}; changed ${changeSummary(change)}`
     const committed = this.ctx.storage.transactionSync(() => this.store.update(current, change, who, 'edit', summary))
-    await this.send([committed.job], who)
+    await this.send([committed.job])
     return {
       status: 'updated',
       id,
@@ -395,6 +393,8 @@ export class VaultDurableObject extends DurableObject<Env> {
     }
   }
 
+  // Git wins: a file overwrites its note as a new version, and a file of an archived note makes the note active again.
+  // The target is the note that the file names (the sync state's note or the frontmatter `id`), or else the note at the file's path.
   async applySyncedFile(actor: Actor, input: SyncedFileInput): Promise<SyncedFileResult> {
     const who = parse(actorSchema, actor)
     const file = parse(syncedFileInputSchema, input)
@@ -402,21 +402,13 @@ export class VaultDurableObject extends DurableObject<Env> {
     const { title, type, tags, topic_key, pinned } = file.fields
     const hash = await contentHash(title, file.body)
     const holder = this.store.byPath(file.path)
-    const target = file.id === null
-      ? (holder && revivable(holder)
-          ? holder
-          : undefined)
-      : this.store.byId(file.id)
-    if (holder && holder.id !== target?.id) {
-      return target
-        ? { status: 'invalid', message: `path ${file.path} is in use by note ${holder.id}` }
-        : { status: 'conflict', id: holder.id, current_version: holder.version }
-    }
-    const revival = target && revivable(target)
-      ? this.revival(target, file)
-      : undefined
-    if (target && target.version !== (revival ? revival.base_version : file.base_version))
-      return { status: 'conflict', id: target.id, current_version: target.version }
+    const target = (file.id === null
+      ? undefined
+      : this.store.byId(file.id)) ?? holder
+    if (holder && holder.id !== target?.id)
+      return { status: 'invalid', message: `path ${file.path} is in use by note ${holder.id}` }
+    if (target?.superseded_by)
+      return { status: 'invalid', message: `note ${target.id} was superseded by note ${target.superseded_by}, so this file cannot change it. Move the file to a new path to make a new note.` }
 
     const rejected = this.rejectSecrets(who, 'sync', target?.id ?? null, {
       ...file.fields,
@@ -445,7 +437,7 @@ export class VaultDurableObject extends DurableObject<Env> {
         extra_frontmatter: file.extra_frontmatter,
         contentHash: hash,
       }, who, [], 'sync'))
-      await this.send(committed.map(change => change.job), who)
+      await this.send(committed.map(change => change.job))
       return { status: 'created', id: committed[0]!.note.id, version: 1 }
     }
 
@@ -459,7 +451,8 @@ export class VaultDurableObject extends DurableObject<Env> {
       path: file.path,
       extra_frontmatter: file.extra_frontmatter,
     }
-    const change: NoteChange = revival
+    const revived = target.status === 'archived'
+    const change: NoteChange = revived
       ? { status: 'active' }
       : {}
     for (const [key, value] of Object.entries(wanted)) {
@@ -470,41 +463,25 @@ export class VaultDurableObject extends DurableObject<Env> {
       return { status: 'unchanged', id: target.id, version: target.version }
     if (hash !== target.content_hash)
       change.contentHash = hash
-    const summary = revival
-      ? `${revival.reason}; changed ${changeSummary(change)}`
-      : `changed ${changeSummary(change)}`
+    const summary = `${revived
+      ? 'un-archived: the file is in Git; '
+      : ''}changed ${changeSummary(change)}`
     const committed = this.ctx.storage.transactionSync(() => this.store.update(target, change, who, 'sync', summary))
-    await this.send([committed.job], who)
+    await this.send([committed.job])
     return { status: 'updated', id: target.id, version: committed.note.version }
-  }
-
-  // A file in Git un-archives its note. A file that the sync state tracks is checked against its row version, as for an
-  // active note, so a stale edit of a note archived in Kioku is a conflict. A file that comes back after a Git sync archive
-  // (the file was removed) has the version that archive made as its base, so a plain revert applies and a later Kioku change
-  // still makes a conflict copy. A file that comes back after an archive in Kioku is the user's explicit intent: no version check.
-  private revival(note: Note, file: SyncedFileInput): { base_version: number | null, reason: string } {
-    if (file.tracked)
-      return { base_version: file.base_version, reason: 'un-archived: the file changed in Git' }
-    const archive = this.store.latestArchive(note.id)
-    if (archive?.actorClient === SYNC_ACTOR_CLIENT)
-      return { base_version: archive.version, reason: `un-archived: the file came back in Git after Git sync archived the note in v${archive.version}` }
-    const by = archive
-      ? `${archive.actorName ?? archive.actorClient} archived the note in Kioku in v${archive.version}`
-      : 'the note was archived in Kioku'
-    return { base_version: note.version, reason: `un-archived: the file came back in Git after ${by}; applied as the user's intent, with no version check` }
   }
 
   async archiveSyncedNote(actor: Actor, input: SyncedRemoveInput): Promise<SyncedRemoveResult> {
     const who = parse(actorSchema, actor)
-    const { id, base_version, reason } = parse(syncedRemoveInputSchema, input)
+    const { id, reason } = parse(syncedRemoveInputSchema, input)
     const note = this.store.byId(id)
     if (!note)
       return { status: 'not_found' }
     if (note.status !== 'active')
       return { status: 'not_active' }
     const committed = this.ctx.storage.transactionSync(() => this.store.update(note, { status: 'archived' }, who, 'archive', `status archived: ${reason}`))
-    await this.send([committed.job], who)
-    return { status: 'archived', version: committed.note.version, conflict: note.version !== base_version }
+    await this.send([committed.job])
+    return { status: 'archived', version: committed.note.version }
   }
 
   versions(id: string): VersionSummary[] | null {
@@ -538,6 +515,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     const note = this.store.byId(id)
     if (!note)
       throw new Error(`note ${id} does not exist. A hard-deleted note cannot be restored, because its versions were deleted with it.`)
+    await this.refuseSynced([id])
     if (note.version !== if_version)
       return { status: 'conflict', current: note }
     const old = this.store.version(id, version)
@@ -578,7 +556,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     if (current.version !== if_version)
       return { status: 'conflict', current }
     const committed = this.ctx.storage.transactionSync(() => this.store.update(current, change, who, 'restore', `from v${version}; changed ${changeSummary(change)}`))
-    await this.send([committed.job], who)
+    await this.send([committed.job])
     return {
       status: 'updated',
       id,
@@ -667,6 +645,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     this.rejectReason(who, mode, ids.length === 1
       ? ids[0]!
       : null, reason)
+    await this.refuseSynced(ids)
     const versionHashes = new Map<string, string[]>()
     if (mode === 'delete') {
       for (const id of ids)
@@ -688,7 +667,7 @@ export class VaultDurableObject extends DurableObject<Env> {
       jobs.push(this.store.update(note, { status: 'archived' }, who, 'archive', `status archived: ${reason}`).job)
       return { id, result: 'archived' as const }
     }))
-    await this.send(jobs, who)
+    await this.send(jobs)
     const until = new Date(Date.now() + RESIDUAL_COPY_DAYS * 86_400_000).toISOString()
     const remote = syncRemote(this.env, this.store.vault)
     return {
@@ -721,28 +700,12 @@ export class VaultDurableObject extends DurableObject<Env> {
     const committed = this.ctx.storage.transactionSync(() => this.store.update(note, { status: 'active' }, who, 'unarchive', reason === undefined
       ? 'status active'
       : `status active: ${reason}`))
-    await this.send([committed.job], who)
+    await this.send([committed.job])
     return {
       status: 'unarchived',
       id,
       version: committed.note.version,
       path: committed.note.path,
-    }
-  }
-
-  noteStates(after: string | null): NoteStatePage {
-    const notes = this.ctx.storage.sql.exec<NoteState & Record<string, SqlStorageValue>>(
-      'SELECT id, path, version, status FROM notes WHERE id > ? ORDER BY id LIMIT ?',
-      after === null
-        ? ''
-        : parse(noteIdSchema, after),
-      NOTE_STATE_BATCH,
-    ).toArray()
-    return {
-      notes,
-      next: notes.length < NOTE_STATE_BATCH
-        ? null
-        : notes.at(-1)!.id,
     }
   }
 
@@ -831,10 +794,6 @@ export class VaultDurableObject extends DurableObject<Env> {
     return note
       ? toMirror(note)
       : null
-  }
-
-  exportNotes(ids: string[]): MirrorNote[] {
-    return parse(z.array(noteIdSchema).max(EXPORT_BATCH * 2), ids).flatMap(id => this.exportNote(id) ?? [])
   }
 
   exportPage(after: string | null): ExportPage {

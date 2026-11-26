@@ -14,7 +14,6 @@ export type SyncSecretName = typeof SYNC_SECRET_NAMES[number]
 const VAULT_NAME = /^[a-z][a-z0-9-]{0,31}$/
 const REPO_NAME = /^[\w.-]+\/[\w.-]+$/
 const BRANCH_NAME = /^(?!\/|.*(?:\.\.|\/\/|\/$|\.lock$))[\w./-]+$/
-export const GITIGNORE = '.obsidian/workspace*.json\n'
 
 export interface SyncInitOptions {
   cwd: string
@@ -99,18 +98,7 @@ export async function ensureRepository(session: Session, options: { cwd: string,
     throw new Error(`gh repo view ${repo} failed with exit code ${view.code}. Run gh auth login if gh is signed out.\n${view.stderr.trim()}`)
   }
   if (empty) {
-    await ghChange(session, cwd, [
-      'api',
-      '--method',
-      'PUT',
-      `repos/${repo}/contents/.gitignore`,
-      '-f',
-      'message=chore: start the Kioku vault',
-      '-f',
-      `content=${Buffer.from(GITIGNORE).toString('base64')}`,
-      '-f',
-      `branch=${branch}`,
-    ])
+    session.say(`${repo} is empty. Kioku imports its notes after your first push to ${branch}.`)
     return
   }
   const found = await gh(session, cwd, ['api', `repos/${repo}/branches/${encodeURIComponent(branch)}`, '--silent'])
@@ -190,7 +178,7 @@ export async function waitForInstallation(session: Session, app: SyncApp, repo: 
 
 export function appSettingsSteps(origin: string): string {
   return `The sign-in GitHub App of this Kioku was made before Kioku used it for Git sync. Change it once on GitHub: open https://github.com/settings/apps, select the App, then select Edit.
-  1. Page Permissions & events, Repository permissions: set Contents to "Read and write".
+  1. Page Permissions & events, Repository permissions: set Contents to "Read-only".
   2. Same page, Subscribe to events: select Push. Select Save changes.
   3. Page General, Webhook: select Active and set the Webhook URL to ${origin}/api/sync/github. Leave the secret empty; kioku sync init sets it. Select Save changes.
   4. Page General, Private keys: select Generate a private key. GitHub downloads a .pem file.
@@ -249,16 +237,16 @@ async function connectSignInApp(session: Session, options: { origin: string, pri
   if (found.client_id !== clientId)
     throw new Error(`The key in ${options.privateKeyFile} belongs to the App ${found.slug}, not to the sign-in App ${clientId}.`)
   const missing = [
-    found.permissions?.contents === 'write'
+    found.permissions?.contents === 'read' || found.permissions?.contents === 'write'
       ? undefined
-      : 'step 1 (Contents: Read and write)',
+      : 'step 1 (Contents: Read-only)',
     found.events?.includes('push')
       ? undefined
       : 'step 2 (the Push event)',
   ].filter(step => step !== undefined)
   if (missing.length > 0)
     throw new Error(`The App ${found.slug} does not have ${missing.join(' and ')}. Do the steps above, then run the command again.`)
-  session.say(`The key belongs to the sign-in App ${found.slug} (ID ${found.id}), which has Contents write and the Push event.`)
+  session.say(`The key belongs to the sign-in App ${found.slug} (ID ${found.id}), which can read Contents and has the Push event.`)
 
   const webhookSecret = session.masker.add(randomBytes(32).toString('hex'))
   if (session.dryRun) {
@@ -309,10 +297,10 @@ async function waitForAppSlug(session: Session, origin: string, token: string, p
   }
 }
 
-export interface SeedResult { status: 'seeded', commit: string, files: number }
-
-export async function seed(session: Session, options: { origin: string, token: string, vault: string, poll: Poll }): Promise<SeedResult> {
-  const url = `${options.origin}/api/sync/seed?vault=${encodeURIComponent(options.vault)}`
+// The first run imports the note files of the branch head. The Worker answers 409 disabled or not_installed while the new
+// secrets are not live yet or the installation is not visible yet, so the command tries again.
+export async function startSync(session: Session, options: { origin: string, token: string, vault: string, poll: Poll }): Promise<void> {
+  const url = `${options.origin}/api/sync/run?vault=${encodeURIComponent(options.vault)}`
   session.say(`POST ${url}`)
   const deadline = Date.now() + options.poll.limitMs
   for (;;) {
@@ -322,9 +310,9 @@ export async function seed(session: Session, options: { origin: string, token: s
     })
     if (response.status === 401 || response.status === 403)
       throw refusedToken(options.origin, response.status)
-    const body = await response.json().catch(() => ({})) as { status?: string, commit?: string, files?: number, message?: string }
-    if (response.ok && body.status === 'seeded' && typeof body.commit === 'string' && typeof body.files === 'number')
-      return { status: 'seeded', commit: body.commit, files: body.files }
+    const body = await response.json().catch(() => ({})) as { status?: string, message?: string }
+    if (response.ok && body.status === 'started')
+      return
     const retry = response.status === 503 || (response.status === 409 && (body.status === 'disabled' || body.status === 'not_installed'))
     if (!retry || Date.now() >= deadline) {
       throw new Error(`POST ${url} returned HTTP ${response.status}${body.status
@@ -424,7 +412,7 @@ export async function syncInit(session: Session, options: SyncInitOptions): Prom
   await uploadSecrets(session, cf, secrets)
 
   session.say(`5. Install on ${options.repo}`)
-  let seedPoll = poll
+  let startPoll = poll
   if (session.dryRun) {
     await askToInstall(session, connected?.slug ?? status.app?.slug ?? '<app slug>', options.repo, options.yes)
     session.say(`Would wait until the App is installed on ${options.repo}.`)
@@ -444,26 +432,26 @@ export async function syncInit(session: Session, options: SyncInitOptions): Prom
   else {
     const slug = status.app?.slug ?? await waitForAppSlug(session, origin, options.token!, poll)
     await askToInstall(session, slug, options.repo, options.yes)
-    session.io.info('The seed step waits until the installation is done.')
-    seedPoll = install
+    session.io.info('The next step waits until the installation is done.')
+    startPoll = install
   }
 
-  session.say(`6. Seed ${options.repo}`)
+  session.say(`6. Import ${options.repo}`)
   if (session.dryRun) {
-    session.say(`Would POST ${origin}/api/sync/seed?vault=${options.vault} with KIOKU_TOKEN, and retry while it answers 409 disabled or not_installed, or 503.`)
+    session.say(`Would POST ${origin}/api/sync/run?vault=${options.vault} with KIOKU_TOKEN, and retry while it answers 409 disabled or not_installed, or 503.`)
     session.io.info('\nDry run complete. Nothing changed.')
     return
   }
-  const seeded = await seed(session, {
+  await startSync(session, {
     origin,
     token: options.token!,
     vault: options.vault,
-    poll: seedPoll,
+    poll: startPoll,
   })
   session.io.info(`
-The vault ${options.vault} syncs with ${target} (seed commit ${seeded.commit}, ${seeded.files} notes).
+The vault ${options.vault} syncs from ${target}. Kioku imports the note files of ${options.branch} now, and each push after that.
 
 Next steps:
-  - Clone https://github.com/${options.repo} and open the folder as an Obsidian vault.
-  - Set up the Obsidian Git plugin as docs/sync.md says.`)
+  - Check the import on the Git sync page of the dashboard: ${origin}/settings/sync?vault=${options.vault}
+  - Edit the notes in the repository. Agents can read them, but they cannot change them (docs/sync.md).`)
 }

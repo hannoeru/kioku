@@ -23,13 +23,13 @@ export function githubAppManifest(name: string, origin: string, redirectUrl: str
   return {
     name,
     url: PROJECT_URL,
-    description: 'Sign-in and Git sync for a self-hosted Kioku memory server. Contents write only on the repositories where you install it.',
+    description: 'Sign-in and Git sync for a self-hosted Kioku memory server. Contents read only, on the repositories where you install it.',
     hook_attributes: { url: `${origin}/api/sync/github`, active: true },
     redirect_url: redirectUrl,
     callback_urls: [`${origin}/oauth/github/callback`, LOCAL_CALLBACK],
     public: false,
     request_oauth_on_install: false,
-    default_permissions: { contents: 'write' },
+    default_permissions: { contents: 'read' },
     default_events: ['push'],
   }
 }

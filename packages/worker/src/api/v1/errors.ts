@@ -25,6 +25,7 @@ export class ApiFailure extends Error {
 const vaultErrors: [RegExp, ApiError['error']][] = [
   [/^note \S+ does not exist/u, 'not_found'],
   [/ is in use by note /u, 'conflict'],
+  [/^This note comes from Git\./u, 'conflict'],
   [/^note \S+ (?:was superseded by note \S+, so it cannot be un-archived|is \w+, not archived)/u, 'conflict'],
   [/^(?:invalid input|invalid cursor|note body is|supersedes:|replace_section:|find_replace:)/u, 'invalid_request'],
 ]
