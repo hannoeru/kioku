@@ -81,7 +81,7 @@ describe.runIf(import.meta.env.MODE === 'bench')('vector scan cost', () => {
       const keyword: number[] = []
       for (let run = 0; run < RUNS; run++) {
         let started = Date.now()
-        const hits = await stub.search(actor, {
+        const { results: hits } = await stub.search(actor, {
           searches: [
             { type: 'vec', query: 'zzz' },
           ],

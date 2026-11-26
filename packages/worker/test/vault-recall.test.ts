@@ -149,7 +149,7 @@ describe('search', () => {
     const { id } = await created(vault, note('Cloudflare 東京 データセンター', 'Intro.\nCloudflare has a data center in 東京 (NRT).\nOther line.\nAlso 東京 again.\nLast 東京.', {
       tags: ['cloudflare'],
     }))
-    const [hit] = await vault.search(actor, { query: '東京' })
+    const [hit] = (await vault.search(actor, { query: '東京' })).results
     expect(hit).toEqual({
       id,
       title: 'Cloudflare 東京 データセンター',
@@ -166,16 +166,16 @@ describe('search', () => {
   it('counts the line of the snippet in the body, blank lines included, and gives the first line when no line matches', async () => {
     const vault = openVault()
     await created(vault, note('Release steps', '# Release\n\nTag the commit.\n\n  Then publish the package.'))
-    const [byBody] = await vault.search(actor, {
+    const [byBody] = (await vault.search(actor, {
       searches: [
         { type: 'lex', query: 'publish' },
       ],
-    })
+    })).results
     expect(byBody).toMatchObject({
       line: 5,
       snippet: ['Then publish the package.'],
     })
-    const [byTitle] = await vault.search(actor, { query: 'Release steps' })
+    const [byTitle] = (await vault.search(actor, { query: 'Release steps' })).results
     expect(byTitle).toMatchObject({
       line: 1,
       snippet: ['# Release'],
@@ -211,8 +211,8 @@ describe('search', () => {
     const vault = openVault()
     const run = await created(vault, note('Morning run routine', 'I run 5 km before work.'))
     const tocho = await created(vault, note('東京都庁の展望台', '東京都庁は新宿にある。'))
-    expect((await vault.search(actor, { query: 'running' })).map(hit => hit.id)).toEqual([run.id])
-    expect((await vault.search(actor, { query: '東京都' })).map(hit => hit.id)).toEqual([tocho.id])
+    expect((await vault.search(actor, { query: 'running' })).results.map(hit => hit.id)).toEqual([run.id])
+    expect((await vault.search(actor, { query: '東京都' })).results.map(hit => hit.id)).toEqual([tocho.id])
   })
 
   it('applies type, tags, path_prefix and since filters', async () => {
@@ -227,7 +227,7 @@ describe('search', () => {
       path: 'dev/beta',
     }))
     await setUpdatedAt(vault, b.id, '2026-01-01T00:00:00.000Z')
-    const ids = async (filters: object) => (await vault.search(actor, { query: 'deploy', filters })).map(hit => hit.id).sort()
+    const ids = async (filters: object) => (await vault.search(actor, { query: 'deploy', filters })).results.map(hit => hit.id).sort()
     expect(await ids({})).toEqual([a.id, b.id].sort())
     expect(await ids({ type: 'decision' })).toEqual([a.id])
     expect(await ids({

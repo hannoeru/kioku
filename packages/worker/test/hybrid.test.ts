@@ -96,10 +96,10 @@ describe('memory_search with a plain query', () => {
     const connection = await writer()
     const { both, keywordOnly, vectorOnly } = await releaseNotes(connection)
     const result = await tool(connection, 'memory_search', { query: 'release steps' })
-    expect(result.structuredContent.notice).toBeUndefined()
     // both: rank 1 in the two BM25 lists (weight 1) and rank 2 in the vector list (weight 4), with k = 5.
     // vectorOnly: rank 1 in the vector list only, 4/6, beats keywordOnly: rank 2 in the two BM25 lists, 2/7.
     expect(ids(result)).toEqual([both.id, vectorOnly.id, keywordOnly.id])
+    expect(result.structuredContent.notice, 'keywordOnly has no vectors').toBe('1 note has no vectors yet, so search by meaning can miss it.')
   })
 
   it('takes the snippet of a vector-only hit from the body lines of its best chunk, with their line', async () => {
@@ -482,9 +482,12 @@ describe('with the real indexer', () => {
         { type: 'vec', query: 'Kioku storage' },
       ],
     })
-    expect(ids(await search())).toEqual([])
+    const before = await search()
+    expect(ids(before)).toEqual([])
+    expect(before.structuredContent.notice).toBe('1 note has no vectors yet, so search by meaning can miss it.')
     await drain(connection)
     const after = await search()
+    expect(after.structuredContent.notice).toBeUndefined()
     expect(after.structuredContent.results).toEqual([
       expect.objectContaining({
         id: note.id,
@@ -508,6 +511,16 @@ describe('memory_write dedup by meaning', () => {
     ])
     expect(again.structuredContent.duplicates[0].score).toBeGreaterThanOrEqual(SIMILAR_MEANING_MIN)
     expect((await tool(connection, 'memory_list', {})).structuredContent.items).toHaveLength(1)
+  })
+
+  it('says that only keyword dedup ran when no note has vectors yet', async () => {
+    const connection = await writer()
+    const result = await tool(connection, 'memory_write', { title: 'Office hours', body: 'Ten to six.', type: 'fact' })
+    expect(result.structuredContent.status).toBe('created')
+    expect(result.structuredContent.message).toContain(`No note in ${connection.vaults[0]} has vectors yet, so only the keyword duplicate check ran.`)
+    await drain(connection)
+    const next = await tool(connection, 'memory_write', { title: 'Lunch break', body: 'Noon to one.', type: 'fact' })
+    expect(next.structuredContent.message).not.toContain('duplicate check')
   })
 
   it('still writes when the embedding fails, and says that only keyword dedup ran', async () => {
@@ -553,6 +566,7 @@ describe('vault write with a meaning vector', () => {
     expect(SIMILAR_MEANING_MIN).toBeLessThanOrEqual(0.8)
     expect(result).toEqual({
       status: 'duplicates',
+      meaning_checked: true,
       duplicates: [
         expect.objectContaining({ id: strong.id, reason: 'similar_meaning', score: 0.8 }),
       ],

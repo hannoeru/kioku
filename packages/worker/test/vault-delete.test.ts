@@ -33,7 +33,7 @@ describe('hard delete and supersession', () => {
     ])
     const audit = await vault.audit({ note_id: old.id })
     expect(audit.items.map(item => [item.op, item.summary])).toContainEqual(['supersede_undone', `supersede_undone v3: note ${next.id} was deleted; changed superseded_by,status`])
-    expect((await vault.search(actor, { query: 'Primary store' })).map(hit => hit.id)).toEqual([old.id])
+    expect((await vault.search(actor, { query: 'Primary store' })).results.map(hit => hit.id)).toEqual([old.id])
   })
 
   it('links the oldest and the newest note when the middle note of a supersession chain is deleted, so only the newest stays current', async () => {
@@ -53,7 +53,7 @@ describe('hard delete and supersession', () => {
     })
     expect(notes[0]).toMatchObject({ status: 'superseded', superseded_by: last.id })
     expect(notes[1]).toMatchObject({ status: 'active', supersedes: first.id })
-    expect((await vault.search(actor, { query: 'Store' })).map(hit => hit.id)).toEqual([last.id])
+    expect((await vault.search(actor, { query: 'Store' })).results.map(hit => hit.id)).toEqual([last.id])
   })
 
   it('keeps an archived superseded note archived but lets it be un-archived after the newer note is deleted', async () => {

@@ -10,7 +10,7 @@ import type { ImportNoteInput, ImportNoteResult } from './vault/import'
 import type { AuditInput, ContextInput, EditInput, ForgetInput, ListInput, ReadInput, RestoreInput, SearchInput, UnarchiveInput, WriteInput } from './vault/inputs'
 import type { Actor, IndexJob, Note } from './vault/model'
 import type { ReadNote, ReadResult } from './vault/read'
-import type { ContextResult, NoteSummary, SearchResult } from './vault/recall'
+import type { ContextResult, NoteSummary, VaultSearch } from './vault/recall'
 import type { Duplicate, NoteChange, RejectedOp } from './vault/store'
 import { DurableObject } from 'cloudflare:workers'
 import { drizzle } from 'drizzle-orm/durable-sqlite'
@@ -25,7 +25,7 @@ import { describeSecretFindings, scanForSecrets } from './secrets/scan'
 import { remoteName, syncRemote } from './sync/config'
 import { syncedNoteMessage } from './sync/model'
 import { gitSyncStub } from './sync/stub'
-import { applyChunksInputSchema, chunkRows, replaceChunks } from './vault/chunks'
+import { applyChunksInputSchema, chunkRows, replaceChunks, waitingForVectors } from './vault/chunks'
 import { collectionFilesInputSchema, collectionNameSchema, collectionNoteMessage, collectionNotePath, collectionOf, collectionPlanInputSchema, collectionPutInputSchema, collectionRemoveInputSchema, getCollection, listCollections, sha256Hex } from './vault/collections'
 import { applyEditOps } from './vault/edit-ops'
 import { auditPage, versionSummaries } from './vault/history'
@@ -46,8 +46,8 @@ export interface SecretRejection { status: 'rejected', message: string, rules: s
 
 export type WriteResult
   = | SecretRejection
-    | { status: 'created', id: string, version: number, path: string, superseded: string[], duplicates: Duplicate[] }
-    | { status: 'duplicates', duplicates: Duplicate[] }
+    | { status: 'created', id: string, version: number, path: string, superseded: string[], duplicates: Duplicate[], meaning_checked: boolean }
+    | { status: 'duplicates', duplicates: Duplicate[], meaning_checked: boolean }
     | { status: 'tombstoned', deleted_at: string, reason: string, duplicates: never[] }
 
 export type EditResult
@@ -252,8 +252,9 @@ export class VaultDurableObject extends DurableObject<Env> {
         : []
     await this.refuseReadOnly(supersede.map(old => old.id))
     const duplicates = this.store.duplicates(note.title, note.topic_key, note.vector, new Set(supersede.map(old => old.id)))
+    const meaning_checked = note.vector !== undefined && this.store.hasActiveVectors()
     if (duplicates.length > 0 && note.on_duplicate === 'return')
-      return { status: 'duplicates', duplicates }
+      return { status: 'duplicates', duplicates, meaning_checked }
 
     const { vector: _vector, ...fields } = note
     const committed = this.ctx.storage.transactionSync(() => this.store.create({ ...fields, contentHash: hash }, who, supersede))
@@ -266,6 +267,7 @@ export class VaultDurableObject extends DurableObject<Env> {
       path: created.path,
       superseded: supersede.map(old => old.id),
       duplicates,
+      meaning_checked,
     }
   }
 
@@ -876,15 +878,9 @@ export class VaultDurableObject extends DurableObject<Env> {
     const counts = Object.fromEntries(noteStatuses.map(status => [status, 0])) as Record<NoteStatus, number>
     for (const row of this.ctx.storage.sql.exec<{ status: NoteStatus, count: number }>('SELECT status, count(*) AS count FROM notes GROUP BY status'))
       counts[row.status] = row.count
-    // The same test as reconcilePage: a note that gets vectors needs chunks, each with a vector of its current version.
-    const { waiting } = this.ctx.storage.sql.exec<{ waiting: number }>(`SELECT count(*) AS waiting FROM notes n
-      WHERE n.type <> 'task' AND n.status <> 'archived' AND (
-        NOT EXISTS (SELECT 1 FROM chunks c WHERE c.note_id = n.id)
-        OR EXISTS (SELECT 1 FROM chunks c WHERE c.note_id = n.id AND (c.vector IS NULL OR c.embedded_version IS NOT n.version))
-      )`).one()
     return {
       notes: counts,
-      waiting_for_vectors: waiting,
+      waiting_for_vectors: waitingForVectors(this.ctx.storage.sql),
       collections: listCollections(this.ctx.storage.sql).map(({ name, description, files }) => ({ name, description, files })),
     }
   }
@@ -917,7 +913,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     return listNotes(this.ctx.storage.sql, parse(listInputSchema, input))
   }
 
-  search(actor: Actor, input: SearchInput): SearchResult[] {
+  search(actor: Actor, input: SearchInput): VaultSearch {
     parse(actorSchema, actor)
     return searchVault(this.ctx.storage.sql, parse(searchInputSchema, input))
   }

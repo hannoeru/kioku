@@ -11,6 +11,15 @@ export interface ChunkRow {
   embedded_version: number | null
 }
 
+// The same test as reconcilePage: a note that gets vectors needs chunks, each with a vector of its current version.
+export function waitingForVectors(sql: SqlStorage): number {
+  return sql.exec<{ waiting: number }>(`SELECT count(*) AS waiting FROM notes n
+    WHERE n.type <> 'task' AND n.status <> 'archived' AND (
+      NOT EXISTS (SELECT 1 FROM chunks c WHERE c.note_id = n.id)
+      OR EXISTS (SELECT 1 FROM chunks c WHERE c.note_id = n.id AND (c.vector IS NULL OR c.embedded_version IS NOT n.version))
+    )`).one().waiting
+}
+
 export function chunkRows(sql: SqlStorage, noteId: string): ChunkRow[] {
   return sql.exec<{ idx: number, text: string, hash: string, embedded: number, embedded_version: number | null }>(
     'SELECT idx, text, hash, vector IS NOT NULL AS embedded, embedded_version FROM chunks WHERE note_id = ? ORDER BY idx',

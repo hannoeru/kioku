@@ -89,4 +89,4 @@ curl -X POST -H "Authorization: Bearer $KIOKU_TOKEN" https://<your-host>/api/rei
 { "vault": "personal", "enqueued": 42 }
 ```
 
-Use it after a deploy that adds the `vector` column (migration `0003_chunk_vectors`), so that the chunks of existing notes get vectors, and after a change to the embedding model. Notes whose vectors are current cost one Durable Object call each and no AI call.
+Use it after a change to the embedding model, or when `waiting_for_vectors` in `memory_status` stays above 0, so that the chunks of existing notes get vectors. Notes whose vectors are current cost one Durable Object call each and no AI call.

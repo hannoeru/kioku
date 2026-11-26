@@ -63,6 +63,7 @@ Finds notes by keywords and by meaning, and returns snippets. Annotations: read-
   - Only `lex` items: Kioku makes no Workers AI call.
 - Several vaults: the Worker searches each vault Durable Object at the same time, then fuses the ranked lists with reciprocal rank fusion (k = 5, weight 1 for each vault) and keeps `limit` hits. The score of a hit is then its fused score, because the scores of two vaults are not on the same scale. A tie keeps the order of `vaults`. With one vault, the scores are those of that vault.
 - If the embedding fails or takes more than 2 seconds, Kioku uses keyword search alone and `notice` gives the reason. A plain query then keeps its keyword lists. A `vec` or `hyde` item then searches its text with the keyword rules of a plain query.
+- If the search has vector lists and notes in its vaults are waiting for vectors, `notice` says so: `N notes have no vectors yet, so search by meaning can miss them.` Keyword search still finds these notes. The count is the `waiting_for_vectors` of `memory_status`, summed over the vaults of the search.
 - Keyword search and the vector scan apply the same filters, in SQL, on the current note rows.
 - Keyword search drops common English stopwords (68 words such as `the`, `what`, `I` and `do`, `ENGLISH_STOPWORDS` in `packages/worker/src/search/query.ts`) from the query terms, so that a question in plain English does not match every note through those words. A query of stopwords only keeps all its terms. In a `lex` item, phrases and prefix terms are always kept.
 - A plain query or a `lex` item shorter than 3 code points searches titles only, because the trigram index needs 3 code points.
@@ -106,7 +107,7 @@ Creates a note, or supersedes one. Annotations: not read-only, not destructive, 
 - Dedup has two parts:
   - Keyword dedup finds the same `topic_key`, the same title (case-insensitive), or a title with trigram similarity of 0.6 or more. It does not catch short Japanese title variants such as 東京の天気 and 東京の天気予報.
   - Semantic dedup catches them. Before the write, the Worker embeds the title and the first paragraph of the body and sends the vector with the write. The vault Durable Object scores the chunk vectors of the active notes and adds each note with a cosine score of 0.75 or more (`SIMILAR_MEANING_MIN` in `packages/worker/src/vault/store.ts`) with reason `similar_meaning`.
-- If the embedding fails, the write continues with keyword dedup only, and `message` says so.
+- If the embedding fails, the write continues with keyword dedup only, and `message` says so. If no active note of the vault has a chunk vector, semantic dedup cannot find anything, and `message` says that only keyword dedup ran.
 - A note gets its vectors from the Queue job, a few seconds after its write. If two writes of near-duplicate notes come in that time, only keyword dedup can catch the second one.
   - `tombstoned`: nothing is written, because the user deleted the same content before.
   - `rejected`: nothing is written, because the text looks like it contains a secret. `message` names each finding, and `rules` lists the IDs of the secret rules that matched, each one time. This result also has `isError: true`.

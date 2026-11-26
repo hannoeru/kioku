@@ -442,10 +442,12 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
     const self = signedIn(caller)
     requireScope(self, 'memory:write', 'memory_write')
     const name = vaultFor(self, vault)
-    const { written, meaningChecked } = await writeWithDedup(name, self.actor, { ...input, source })
-    const dedupNotice = meaningChecked
-      ? ''
-      : ' The check for notes with a similar meaning failed, so only the keyword duplicate check ran.'
+    const { written, embedded } = await writeWithDedup(name, self.actor, { ...input, source })
+    const dedupNotice = !embedded
+      ? ' The check for notes with a similar meaning failed, so only the keyword duplicate check ran.'
+      : 'meaning_checked' in written && !written.meaning_checked
+        ? ` No note in ${name} has vectors yet, so only the keyword duplicate check ran.`
+        : ''
     if (written.status === 'rejected') {
       return result(written.message, {
         status: 'rejected',
