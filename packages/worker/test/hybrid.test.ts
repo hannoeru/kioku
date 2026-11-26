@@ -1,3 +1,4 @@
+import type { IndexJob } from '../src/vault/model'
 import type { Connection } from './fixtures/mcp'
 import { createMessageBatch, runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
@@ -10,7 +11,26 @@ import { patConnection, text, tool } from './fixtures/mcp'
 import { indexVectors, storeVectors, vectorOf, withAi } from './fixtures/semantic'
 import { actor, created, holdJobs, note, openVault, rejection, testVaultName } from './fixtures/vault'
 
-const writer = () => patConnection(['memory:write'])
+// withAi changes env.AI for the whole isolate. A Queue consumer that indexed a write in the background at that time would call the
+// changed binding, and one that never answers hangs it. So each vault in this file holds its index jobs, and a test drains them itself.
+const held = new WeakMap<Connection, IndexJob[][]>()
+
+async function writer(vaults?: string[]): Promise<Connection> {
+  const connection = await patConnection(['memory:write'], vaults)
+  held.set(connection, await Promise.all(connection.vaults.map(vault => holdJobs(vaultStub(env, vault)))))
+  return connection
+}
+
+async function drain(connection: Connection): Promise<void> {
+  const jobs = held.get(connection)!.flatMap(list => list.splice(0))
+  const batch = createMessageBatch('kioku-index', jobs.map((body, i) => ({
+    id: `m${i}`,
+    timestamp: new Date(),
+    attempts: 1,
+    body,
+  })))
+  await handleIndexBatch(batch, indexerDeps(env))
+}
 
 interface Written { id: string, path: string, url: string }
 
@@ -34,85 +54,88 @@ const failingAi = {
   run: () => Promise.reject(new Error('AI is down')),
 }
 
+function recordingAi(): { ai: { run: (model: string, input: { text: string[] }) => Promise<unknown> }, calls: string[][] } {
+  const calls: string[][] = []
+  const real = env.AI
+  return {
+    calls,
+    ai: {
+      run: async (model, input) => {
+        calls.push(input.text)
+        return real.run(model as keyof AiModels, input as never)
+      },
+    },
+  }
+}
+
 async function releaseNotes(connection: Connection) {
   const vault = connection.vaults[0]!
   const both = await write(connection, 'Release steps for the CLI', 'Tag, build, publish.')
   const keywordOnly = await write(connection, 'Where the docs live', 'The release steps live in RELEASING.md.')
-  const vectorOnly = await write(connection, 'Publishing a new version', 'Old first line.\nMore text.')
+  const vectorOnly = await write(connection, 'Publishing a new version', 'Old first line.\n\nBump the version, tag it and push the tag.\nThen write the notes.')
   await indexVectors(vault, both, ['Release steps for the CLI\nTag, build, publish.'])
   await indexVectors(vault, vectorOnly, ['release steps'], ['Bump the version, tag it and push the tag.\nThen write the notes.'])
   return { both, keywordOnly, vectorOnly }
 }
 
-describe('memory_search modes', () => {
-  it('fuses keyword and vector hits in auto mode: both lists first, then the top vector-only hit, then keyword only', async () => {
+describe('memory_search with a plain query', () => {
+  it('fuses keyword and vector hits: both lists first, then the top vector-only hit, then keyword only', async () => {
     const connection = await writer()
     const { both, keywordOnly, vectorOnly } = await releaseNotes(connection)
     const result = await tool(connection, 'memory_search', { query: 'release steps' })
-    expect(result.structuredContent.mode_used).toBe('hybrid')
     expect(result.structuredContent.notice).toBeUndefined()
     // both: rank 1 in the two BM25 lists (weight 1) and rank 2 in the vector list (weight 4), with k = 5.
     // vectorOnly: rank 1 in the vector list only, 4/6, beats keywordOnly: rank 2 in the two BM25 lists, 2/7.
     expect(ids(result)).toEqual([both.id, vectorOnly.id, keywordOnly.id])
-    expect(text(result)).toContain('(hybrid search)')
   })
 
-  it('takes the snippet of a vector-only hit from its best chunk', async () => {
+  it('takes the snippet of a vector-only hit from the body lines of its best chunk, with their line', async () => {
     const connection = await writer()
     const { vectorOnly, keywordOnly } = await releaseNotes(connection)
     const result = await tool(connection, 'memory_search', { query: 'release steps' })
-    const byId = new Map<string, { snippet: string[] }>(result.structuredContent.results.map((hit: { id: string }) => [hit.id, hit]))
-    expect(byId.get(vectorOnly.id)!.snippet).toEqual(['Bump the version, tag it and push the tag.'])
-    expect(byId.get(keywordOnly.id)!.snippet).toEqual(['The release steps live in RELEASING.md.'])
-  })
-
-  it('uses the body when the best chunk of a vector-only hit has no text', async () => {
-    const connection = await writer()
-    const vault = connection.vaults[0]!
-    const note = await write(connection, 'Publishing a new version', 'First body line.')
-    await indexVectors(vault, note, ['release steps'], [''])
-    const result = await tool(connection, 'memory_search', { query: 'release steps', mode: 'semantic' })
-    expect(result.structuredContent.results[0]).toMatchObject({
-      id: note.id,
-      snippet: ['First body line.'],
+    const byId = new Map<string, { line: number, snippet: string[] }>(result.structuredContent.results.map((hit: { id: string }) => [hit.id, hit]))
+    expect(byId.get(vectorOnly.id)).toMatchObject({
+      line: 3,
+      snippet: ['Bump the version, tag it and push the tag.'],
+    })
+    expect(byId.get(keywordOnly.id)).toMatchObject({
+      line: 1,
+      snippet: ['The release steps live in RELEASING.md.'],
     })
   })
 
-  it('returns vector hits only in semantic mode, in vector order', async () => {
+  it('uses the whole body when the best chunk of a vector-only hit has no text or is not in the body', async () => {
     const connection = await writer()
-    const { both, vectorOnly } = await releaseNotes(connection)
-    const result = await tool(connection, 'memory_search', { query: 'release steps', mode: 'semantic' })
-    expect(result.structuredContent.mode_used).toBe('semantic')
-    expect(ids(result)).toEqual([vectorOnly.id, both.id])
-  })
-
-  it('never calls Workers AI in keyword mode', async () => {
-    const connection = await writer()
-    const { both, keywordOnly } = await releaseNotes(connection)
-    let calls = 0
-    const count = () => {
-      calls++
-      throw new Error('keyword mode must not call this binding')
-    }
-    const result = await withAi({ run: count }, () =>
-      tool(connection, 'memory_search', { query: 'release steps', mode: 'keyword' }))
-    expect(result.structuredContent).toMatchObject({ mode_used: 'keyword' })
-    expect(result.structuredContent.notice).toBeUndefined()
-    expect(ids(result)).toEqual([both.id, keywordOnly.id])
-    expect(calls).toBe(0)
+    const vault = connection.vaults[0]!
+    const empty = await write(connection, 'Publishing a new version', 'First body line.')
+    const stale = await write(connection, 'Shipping a version', 'New first line.')
+    await indexVectors(vault, empty, ['release steps'], [''])
+    await indexVectors(vault, stale, ['release steps'], ['A line from an older version.'])
+    const result = await tool(connection, 'memory_search', {
+      searches: [
+        { type: 'vec', query: 'release steps' },
+      ],
+    })
+    const byId = new Map<string, { line: number, snippet: string[] }>(result.structuredContent.results.map((hit: { id: string }) => [hit.id, hit]))
+    expect(byId.get(empty.id)).toMatchObject({
+      line: 1,
+      snippet: ['First body line.'],
+    })
+    expect(byId.get(stale.id)).toMatchObject({
+      line: 1,
+      snippet: ['New first line.'],
+    })
   })
 
   it('falls back to keyword search with a notice when the AI binding throws', async () => {
     const connection = await writer()
     const { both, keywordOnly } = await releaseNotes(connection)
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    for (const mode of ['auto', 'semantic']) {
-      const result = await withAi(failingAi, () => tool(connection, 'memory_search', { query: 'release steps', mode }))
-      expect(result.isError).toBeUndefined()
-      expect(result.structuredContent.mode_used).toBe('keyword')
-      expect(result.structuredContent.notice).toBe('Semantic search failed (AI is down), so this used keyword search.')
-      expect(ids(result)).toEqual([both.id, keywordOnly.id])
-    }
+    const result = await withAi(failingAi, () => tool(connection, 'memory_search', { query: 'release steps' }))
+    expect(result.isError).toBeUndefined()
+    expect(result.structuredContent.notice).toBe('Semantic search failed (AI is down), so this used keyword search.')
+    expect(text(result)).toContain('Semantic search failed (AI is down)')
+    expect(ids(result)).toEqual([both.id, keywordOnly.id])
     expect(error).toHaveBeenCalledWith('semantic search failed; using keyword only', expect.anything())
     error.mockRestore()
   })
@@ -128,9 +151,119 @@ describe('memory_search modes', () => {
       tool(connection, 'memory_search', { query: 'release steps' }))
     error.mockRestore()
     expect(Date.now() - started).toBeLessThan(SEMANTIC_TIMEOUT_MS + 1000)
-    expect(result.structuredContent.mode_used).toBe('keyword')
     expect(result.structuredContent.notice).toContain(`more than ${SEMANTIC_TIMEOUT_MS} ms`)
     expect(ids(result)[0]).toBe(both.id)
+  })
+})
+
+describe('memory_search with typed searches', () => {
+  it('never calls Workers AI for lex items only', async () => {
+    const connection = await writer()
+    const { both, keywordOnly } = await releaseNotes(connection)
+    let calls = 0
+    const count = () => {
+      calls++
+      throw new Error('lex items must not call this binding')
+    }
+    const result = await withAi({ run: count }, () =>
+      tool(connection, 'memory_search', {
+        searches: [
+          { type: 'lex', query: 'release steps' },
+        ],
+      }))
+    expect(result.structuredContent.notice).toBeUndefined()
+    expect(ids(result)).toEqual([both.id, keywordOnly.id])
+    expect(calls).toBe(0)
+  })
+
+  it('returns vector hits only for vec items, in vector order', async () => {
+    const connection = await writer()
+    const { both, vectorOnly } = await releaseNotes(connection)
+    const result = await tool(connection, 'memory_search', {
+      searches: [
+        { type: 'vec', query: 'release steps' },
+      ],
+    })
+    expect(ids(result)).toEqual([vectorOnly.id, both.id])
+  })
+
+  it('embeds every vec and hyde text in one Workers AI call, once for all vaults', async () => {
+    const connection = await writer([
+      testVaultName(),
+      testVaultName(),
+    ])
+    const { ai, calls } = recordingAi()
+    const result = await withAi(ai, () => tool(connection, 'memory_search', {
+      vaults: '*',
+      searches: [
+        { type: 'lex', query: 'release' },
+        { type: 'vec', query: 'how do I ship a version' },
+        { type: 'hyde', query: 'Tag the commit, build, then publish.' },
+        { type: 'vec', query: 'release steps' },
+      ],
+    }))
+    expect(result.structuredContent.notice).toBeUndefined()
+    expect(calls).toEqual([
+      ['how do I ship a version', 'Tag the commit, build, then publish.', 'release steps'],
+    ])
+  })
+
+  it('gives the lists of the first item double weight', async () => {
+    const connection = await writer()
+    const vault = connection.vaults[0]!
+    const alpha = await write(connection, 'Alpha', 'x')
+    const beta = await write(connection, 'Beta', 'y')
+    await storeVectors(vault, alpha.id, [
+      vectorOf(1),
+    ])
+    await storeVectors(vault, beta.id, [
+      vectorOf(0, 1),
+    ])
+    const ai = {
+      run: async (_model: string, input: { text: string[] }) => ({
+        data: input.text.map(query => query === 'first letter'
+          ? vectorOf(0.9, Math.sqrt(0.19))
+          : vectorOf(Math.sqrt(0.19), 0.9)),
+      }),
+    }
+    const search = (order: string[]) => withAi(ai, () => tool(connection, 'memory_search', {
+      searches: order.map(query => ({ type: 'vec', query })),
+    }))
+    // Each vec list ranks its own note first and the other second, so only the position weight decides.
+    expect(ids(await search(['first letter', 'second letter']))).toEqual([alpha.id, beta.id])
+    expect(ids(await search(['second letter', 'first letter']))).toEqual([beta.id, alpha.id])
+  })
+
+  it('searches the text of each vec and hyde item by keyword when the embedding fails', async () => {
+    const connection = await writer()
+    const { both, keywordOnly } = await releaseNotes(connection)
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const result = await withAi(failingAi, () => tool(connection, 'memory_search', {
+      searches: [
+        { type: 'vec', query: 'release steps' },
+        { type: 'hyde', query: 'RELEASING.md' },
+      ],
+    }))
+    error.mockRestore()
+    expect(result.structuredContent.notice).toBe('Semantic search failed (AI is down), so this used keyword search.')
+    expect(ids(result)).toEqual([keywordOnly.id, both.id])
+  })
+
+  it('applies phrase, negation and prefix syntax in lex items, and keeps them literal in a plain query', async () => {
+    const connection = await writer()
+    const pool = await write(connection, 'Connection pool limit', 'The connection pool has 20 connections. Redis is not involved.')
+    const redis = await write(connection, 'Redis pool', 'The Redis connection pool is separate.')
+    const words = await write(connection, 'Pool of connections', 'A pool shared by every connection.')
+    const lex = (query: string) => tool(connection, 'memory_search', {
+      searches: [
+        { type: 'lex', query },
+      ],
+    })
+    expect(ids(await lex('"connection pool"')).sort()).toEqual([pool.id, redis.id].sort())
+    expect(ids(await lex('"connection pool" -redis'))).toEqual([])
+    expect(ids(await lex('pool -"redis connection"')).sort()).toEqual([pool.id, words.id].sort())
+    expect(ids(await lex('conn*')).sort()).toEqual([pool.id, redis.id, words.id].sort())
+    expect(ids(await tool(connection, 'memory_search', { query: '-redis' }))).toEqual(expect.arrayContaining([pool.id, redis.id]))
   })
 })
 
@@ -156,8 +289,9 @@ describe('memory_search filters', () => {
     for (const note of [match, otherFolder, noTag, otherType])
       await indexVectors(vault, note, ['vector filters'])
     const result = await tool(connection, 'memory_search', {
-      query: 'vector filters',
-      mode: 'semantic',
+      searches: [
+        { type: 'vec', query: 'vector filters' },
+      ],
       filters: {
         type: 'decision',
         status: ['active', 'superseded'],
@@ -177,8 +311,9 @@ describe('memory_search filters', () => {
     for (const note of [inside, sibling])
       await indexVectors(vault, note, ['deep folder'])
     const result = await tool(connection, 'memory_search', {
-      query: 'deep folder',
-      mode: 'semantic',
+      searches: [
+        { type: 'vec', query: 'deep folder' },
+      ],
       filters: { path_prefix: folder },
     })
     expect(ids(result)).toEqual([inside.id])
@@ -187,7 +322,7 @@ describe('memory_search filters', () => {
   it('keeps the best chunk of each note and drops chunks under the cosine floor', async () => {
     const connection = await writer()
     const vault = connection.vaults[0]!
-    const close = await write(connection, 'Close note', 'x')
+    const close = await write(connection, 'Close note', 'other part\nbest part')
     const far = await write(connection, 'Far note', 'x')
     await storeVectors(vault, close.id, [
       vectorOf(0, 1),
@@ -203,10 +338,15 @@ describe('memory_search filters', () => {
         ],
       }),
     }, () =>
-      tool(connection, 'memory_search', { query: 'anything', mode: 'semantic' }))
+      tool(connection, 'memory_search', {
+        searches: [
+          { type: 'vec', query: 'anything' },
+        ],
+      }))
     expect(result.structuredContent.results).toEqual([
       expect.objectContaining({
         id: close.id,
+        line: 2,
         snippet: ['best part'],
       }),
     ])
@@ -219,11 +359,16 @@ describe('memory_search filters', () => {
     const current = await write(connection, 'Primary store is a Durable Object', 'DO.', { topic_key: 'kioku/store', supersede_topic: true })
     await indexVectors(vault, current, ['where notes live'])
     await indexVectors(vault, old, ['where notes live'])
-    const active = await tool(connection, 'memory_search', { query: 'where notes live', mode: 'semantic' })
+    const active = await tool(connection, 'memory_search', {
+      searches: [
+        { type: 'vec', query: 'where notes live' },
+      ],
+    })
     expect(ids(active)).toEqual([current.id])
     const history = await tool(connection, 'memory_search', {
-      query: 'where notes live',
-      mode: 'semantic',
+      searches: [
+        { type: 'vec', query: 'where notes live' },
+      ],
       filters: {
         status: ['active', 'superseded'],
       },
@@ -248,31 +393,22 @@ describe('memory_context topic', () => {
   })
 })
 
-async function indexed(connection: Connection) {
-  const jobs = await holdJobs(vaultStub(env, connection.vaults[0]!))
-  return async () => {
-    const batch = createMessageBatch('kioku-index', jobs.splice(0).map((body, i) => ({
-      id: `m${i}`,
-      timestamp: new Date(),
-      attempts: 1,
-      body,
-    })))
-    await handleIndexBatch(batch, indexerDeps(env))
-  }
-}
-
 describe('with the real indexer', () => {
-  it('finds a note by its chunk in semantic mode after the Queue job ran', async () => {
+  it('finds a note by its chunk with a vec item after the Queue job ran', async () => {
     const connection = await writer()
-    const drain = await indexed(connection)
     const note = await write(connection, 'Kioku storage', '## Storage\n\nThe vault Durable Object keeps notes in SQLite.')
-    const before = await tool(connection, 'memory_search', { query: 'Kioku storage', mode: 'semantic' })
-    expect(ids(before)).toEqual([])
-    await drain()
-    const after = await tool(connection, 'memory_search', { query: 'Kioku storage', mode: 'semantic' })
+    const search = () => tool(connection, 'memory_search', {
+      searches: [
+        { type: 'vec', query: 'Kioku storage' },
+      ],
+    })
+    expect(ids(await search())).toEqual([])
+    await drain(connection)
+    const after = await search()
     expect(after.structuredContent.results).toEqual([
       expect.objectContaining({
         id: note.id,
+        line: 1,
         snippet: ['## Storage'],
       }),
     ])
@@ -282,10 +418,9 @@ describe('with the real indexer', () => {
 describe('memory_write dedup by meaning', () => {
   it('returns similar_meaning candidates that keyword dedup misses and writes nothing', async () => {
     const connection = await writer()
-    const drain = await indexed(connection)
     const body = '明日は晴れ。最高気温は20度。'
     const first = await write(connection, '東京の天気', body)
-    await drain()
+    await drain(connection)
     const again = await tool(connection, 'memory_write', { title: '東京の天気予報', body, type: 'fact' })
     expect(again.structuredContent.status).toBe('duplicates')
     expect(again.structuredContent.duplicates).toEqual([
@@ -309,6 +444,7 @@ describe('vault write with a meaning vector', () => {
   it('lists an active note whose chunk scores at or above the threshold, and ignores weaker or inactive ones', async () => {
     const name = testVaultName()
     const vault = openVault(name)
+    await holdJobs(vault)
     const strong = await created(vault, note('Alpha', 'a'))
     const weak = await created(vault, note('Beta', 'b'))
     const archived = await created(vault, note('Gamma', 'c'))

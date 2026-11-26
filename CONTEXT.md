@@ -15,6 +15,8 @@
 - **Waiting for vectors**: a note that gets chunk vectors (not a `task`, not archived) whose chunk vectors are missing or older than the note. Semantic search cannot find it yet.
 - **Chunk vector**: the bge-m3 embedding of a chunk, 1,024 float32 values of unit length. The vault scores chunk vectors against a query vector with an exact scan.
 - **Query vector**: the embedding of a search query, a topic or a new note, which the Worker gets from Workers AI and sends to the vault.
+- **Plain query**: the `query` text of a search. Kioku runs keyword search and search by meaning on it and fuses the results (hybrid search).
+- **Typed search**: one item of `searches`, written by the agent instead of a plain query: `lex` (keywords, with phrase, negation and prefix syntax), `vec` (a question, by meaning) or `hyde` (a short passage that looks like the expected note, by meaning).
 - **Audit**: the log of every write and forget, without deleted content.
 - **Tombstone**: the content hash of one version of a deleted note. A hard delete writes one for each version. It stops a re-import of that content.
 - **Forget**: archive (status `archived`) or hard delete of a note.

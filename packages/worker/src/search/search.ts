@@ -1,8 +1,29 @@
 import type { NoteType } from '../markdown/note'
 import type { RankedList } from './fuse'
+import type { KeywordPlan } from './query'
 import { nearestNotes } from '../semantic/vectors'
-import { boost, RANKING, reciprocalRankFusion } from './fuse'
-import { codePointLength, escapeLike, keywordTerms, LIKE_ESCAPE, MIN_TRIGRAM_LENGTH, toMatchExpression } from './query'
+import { boost, RANKING, reciprocalRankFusion, searchWeight } from './fuse'
+import { escapeLike, keywordTerms, lexKeywords, LIKE_ESCAPE, plainKeywords } from './query'
+
+export const subSearchTypes = ['lex', 'vec', 'hyde'] as const
+
+export interface SubSearch {
+  type: typeof subSearchTypes[number]
+  query: string
+}
+
+// A plain query is keyword and vector search of the same text. Typed searches give one vector for each vec and hyde item, in order,
+// or no vectors when the embedding failed: then each vec and hyde item searches its text with the plain keyword rules.
+export type SearchRequest
+  = | { query: string, vector?: Float32Array }
+    | { searches: readonly SubSearch[], vectors: readonly Float32Array[] }
+
+export interface SearchPlan {
+  keyword: { plan: KeywordPlan, weight: number }[]
+  vectors: { vector: Float32Array, weight: number }[]
+  exact: string[]
+  snippetTerms: string[]
+}
 
 export interface SearchHit {
   id: string
@@ -28,8 +49,6 @@ export interface SearchOptions {
   limit?: number
   filter?: NoteFilter
   titleOnly?: boolean
-  keyword?: boolean
-  vector?: Float32Array
   now?: number
 }
 
@@ -38,10 +57,64 @@ const VECTOR_LIST_LIMIT = 100
 const BM25_WEIGHTS = '4.0, 1.0, 2.0'
 const NO_FILTER: NoteFilter = { where: '1', params: [] }
 
-function bm25Ids(sql: SqlStorage, table: 'notes_fts' | 'notes_fts_tri', terms: string[], filter: NoteFilter, titleOnly: boolean): string[] {
-  if (terms.length === 0)
+function cleanQuery(rawQuery: string): string {
+  return rawQuery.replace(/\p{Cc}/gu, ' ').trim()
+}
+
+export function searchPlan(request: SearchRequest): SearchPlan {
+  const plan: SearchPlan = {
+    keyword: [],
+    vectors: [],
+    exact: [],
+    snippetTerms: [],
+  }
+  if ('query' in request) {
+    const query = cleanQuery(request.query)
+    if (query.length === 0)
+      return plan
+    const keywords = plainKeywords(query)
+    plan.keyword.push({ plan: keywords, weight: 1 })
+    if (request.vector)
+      plan.vectors.push({ vector: request.vector, weight: 1 })
+    plan.exact.push(query)
+    plan.snippetTerms.push(...keywords.snippetTerms)
+    return plan
+  }
+  let vectorAt = 0
+  request.searches.forEach(({ type, query: raw }, position) => {
+    const weight = searchWeight(position)
+    const vector = type === 'lex'
+      ? undefined
+      : request.vectors[vectorAt++]
+    const query = cleanQuery(raw)
+    if (query.length === 0)
+      return
+    if (type === 'lex') {
+      const keywords = lexKeywords(query)
+      plan.keyword.push({ plan: keywords, weight })
+      plan.exact.push(query)
+      plan.snippetTerms.push(...keywords.snippetTerms)
+      return
+    }
+    if (vector) {
+      plan.vectors.push({ vector, weight })
+    }
+    else {
+      plan.keyword.push({
+        plan: plainKeywords(query),
+        weight,
+      })
+    }
+    if (type === 'vec')
+      plan.snippetTerms.push(...keywordTerms(query))
+  })
+  return plan
+}
+
+function bm25Ids(sql: SqlStorage, table: 'notes_fts' | 'notes_fts_tri', fragments: string[], filter: NoteFilter, titleOnly: boolean): string[] {
+  if (fragments.length === 0)
     return []
-  const expression = toMatchExpression(terms)
+  const expression = fragments.join(' OR ')
   return sql.exec<{ id: string }>(
     `SELECT notes.id AS id FROM ${table}
      JOIN notes ON notes.seq = ${table}.rowid
@@ -72,23 +145,43 @@ function titleLikeIds(sql: SqlStorage, terms: string[], filter: NoteFilter): str
   ).toArray().map(row => row.id)
 }
 
-function rankedLists(sql: SqlStorage, query: string, filter: NoteFilter, titleOnly: boolean): string[][] {
-  if (codePointLength(query) < MIN_TRIGRAM_LENGTH) {
-    return [
-      titleLikeIds(sql, [query], filter),
-    ]
-  }
-  const terms = keywordTerms(query)
-  const isShort = (term: string) => codePointLength(term) < MIN_TRIGRAM_LENGTH
-  return [
-    bm25Ids(sql, 'notes_fts', terms, filter, titleOnly),
-    bm25Ids(sql, 'notes_fts_tri', terms.filter(term => !isShort(term)), filter, titleOnly),
-    titleLikeIds(sql, terms.filter(isShort), filter),
+function excluding(filter: NoteFilter, { excludeWord, excludeTrigram }: KeywordPlan): NoteFilter {
+  const parts = [
+    filter,
+    ...(excludeWord.length > 0
+      ? [
+          {
+            where: 'notes.seq NOT IN (SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?)',
+            params: [
+              excludeWord.join(' OR '),
+            ],
+          },
+        ]
+      : []),
+    ...(excludeTrigram.length > 0
+      ? [
+          {
+            where: 'notes.seq NOT IN (SELECT rowid FROM notes_fts_tri WHERE notes_fts_tri MATCH ?)',
+            params: [
+              excludeTrigram.join(' OR '),
+            ],
+          },
+        ]
+      : []),
   ]
+  return {
+    where: parts.map(part => `(${part.where})`).join(' AND '),
+    params: parts.flatMap(part => part.params),
+  }
 }
 
-function cleanQuery(rawQuery: string): string {
-  return rawQuery.replace(/\p{Cc}/gu, ' ').trim()
+function keywordLists(sql: SqlStorage, plan: KeywordPlan, filter: NoteFilter, titleOnly: boolean): string[][] {
+  const scoped = excluding(filter, plan)
+  return [
+    bm25Ids(sql, 'notes_fts', plan.word, scoped, titleOnly),
+    bm25Ids(sql, 'notes_fts_tri', plan.trigram, scoped, titleOnly),
+    titleLikeIds(sql, plan.titleLike, scoped),
+  ]
 }
 
 interface CandidateRow extends Record<string, SqlStorageValue> {
@@ -100,36 +193,41 @@ interface CandidateRow extends Record<string, SqlStorageValue> {
   exact: number
 }
 
-export function searchNotes(sql: SqlStorage, rawQuery: string, options: SearchOptions = {}): SearchHit[] {
-  const { limit = 20, filter = NO_FILTER, titleOnly = false, keyword = true, vector, now = Date.now() } = options
-  const query = cleanQuery(rawQuery)
-  if (query.length === 0)
+export function searchNotes(sql: SqlStorage, plan: SearchPlan, options: SearchOptions = {}): SearchHit[] {
+  const { limit = 20, filter = NO_FILTER, titleOnly = false, now = Date.now() } = options
+  if (plan.keyword.length === 0 && plan.vectors.length === 0)
     return []
 
-  const vectorHits = vector
-    ? nearestNotes(sql, vector, filter, VECTOR_LIST_LIMIT).filter(hit => hit.score >= RANKING.vectorMinScore)
-    : []
-  const keywordLists = keyword
-    ? rankedLists(sql, query, filter, titleOnly)
-    : []
+  const vectorHits = nearestNotes(sql, plan.vectors.map(({ vector }) => vector), filter, VECTOR_LIST_LIMIT)
+    .map(hits => hits.filter(hit => hit.score >= RANKING.vectorMinScore))
+  const keywordRuns = plan.keyword.map(({ plan: keywords, weight }) => ({
+    weight,
+    lists: keywordLists(sql, keywords, filter, titleOnly),
+  }))
   const lists: RankedList[] = [
-    ...keywordLists.map(ids => ({ ids, weight: RANKING.keyword })),
-    {
-      ids: vectorHits.map(hit => hit.id),
-      weight: RANKING.vector,
-    },
+    ...keywordRuns.flatMap(({ weight, lists }) => lists.map(ids => ({ ids, weight: RANKING.keyword * weight }))),
+    ...vectorHits.map((hits, at) => ({
+      ids: hits.map(hit => hit.id),
+      weight: RANKING.vector * plan.vectors[at]!.weight,
+    })),
   ]
   const scores = reciprocalRankFusion(lists)
-  const keywordIds = new Set(keywordLists.flat())
-  const chunks = new Map(vectorHits.map(hit => [hit.id, hit.chunk]))
+  const keywordIds = new Set(keywordRuns.flatMap(({ lists }) => lists.flat()))
+  const bestChunks = new Map<string, VectorHit>()
+  for (const hit of vectorHits.flat()) {
+    const known = bestChunks.get(hit.id)
+    if (!known || hit.score > known.score)
+      bestChunks.set(hit.id, hit)
+  }
   const rows = sql.exec<CandidateRow>(
     `SELECT id, title, type, pinned, updated_at,
-       (?1 AND (title = ?2 COLLATE NOCASE OR topic_key = ?2 COLLATE NOCASE)) AS exact
+       (title COLLATE NOCASE IN (SELECT value FROM json_each(?1)) OR topic_key COLLATE NOCASE IN (SELECT value FROM json_each(?1))) AS exact
      FROM notes
-     WHERE (id IN (SELECT value FROM json_each(?3)) OR (?1 AND (title = ?2 COLLATE NOCASE OR topic_key = ?2 COLLATE NOCASE)))
+     WHERE (id IN (SELECT value FROM json_each(?2))
+         OR title COLLATE NOCASE IN (SELECT value FROM json_each(?1))
+         OR topic_key COLLATE NOCASE IN (SELECT value FROM json_each(?1)))
        AND (${filter.where})`,
-    Number(keyword),
-    query,
+    JSON.stringify(plan.exact),
     JSON.stringify([
       ...scores.keys(),
     ]),
@@ -148,7 +246,7 @@ export function searchNotes(sql: SqlStorage, rawQuery: string, options: SearchOp
         score: fused * boost({ type: row.type, pinned: row.pinned === 1, updated_at: row.updated_at }, now),
         exact,
         keyword: exact || keywordIds.has(row.id),
-        chunk: chunks.get(row.id) ?? null,
+        chunk: bestChunks.get(row.id)?.chunk ?? null,
       }
     })
     .sort((a, b) => Number(b.exact) - Number(a.exact) || b.score - a.score || a.id.localeCompare(b.id))

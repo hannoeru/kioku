@@ -1,4 +1,5 @@
 import type { NoteType } from '../../src/markdown/note'
+import type { SubSearch } from '../../src/search/search'
 
 export interface EvalNote {
   path: string
@@ -24,7 +25,13 @@ export interface EvalQuery {
   kind: QueryKind
   query: string
   relevant: string[]
+  // The typed searches that an agent could write for the query. They are written from the query alone, without the wording of the notes.
+  searches: SubSearch[]
 }
+
+export const lex = (query: string): SubSearch => ({ type: 'lex', query })
+export const vec = (query: string): SubSearch => ({ type: 'vec', query })
+export const hyde = (query: string): SubSearch => ({ type: 'hyde', query })
 
 export interface DedupProbe {
   id: string

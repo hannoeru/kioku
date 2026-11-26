@@ -51,22 +51,27 @@ The code is in `packages/worker/src/mcp/`:
 
 Finds notes by keywords and by meaning, and returns snippets. Annotations: read-only, idempotent.
 
-- Arguments: `query`; `filters` with `type` (one or a list), `tags` (all must match), `path_prefix`, `status` (default `active`) and `since` (ISO time); `mode` (`auto`, `keyword` or `semantic`, default `auto`); `limit` (1 to 50, default 10).
-- Output: `{ vaults, mode_used, notice?, results: [{ vault, id, url, title, type, status, path, updated_at, score, snippet[] }] }`. `mode_used` is `hybrid`, `keyword` or `semantic`.
-- Several vaults: the Worker searches each vault Durable Object at the same time, then fuses the ranked lists with reciprocal rank fusion (k = 5, weight 1 for each vault) and keeps `limit` hits. The score of a hit is then its fused score, because the scores of two vaults are not on the same scale. A tie keeps the order of `vaults`. With one vault, the scores are those of that vault. If the vaults used different modes, `mode_used` is `keyword` and `notice` names each vault that fell back.
-- Modes:
-  - `auto`: the Worker embeds the query with `@cf/baai/bge-m3` and sends the query vector to the vault Durable Object. The vault scores the chunk vectors of the notes that pass the filters, keeps the best chunk of each note, and fuses these hits with the keyword lists ([vectors.md](vectors.md#search-by-meaning)). `mode_used` is `hybrid`.
-  - `keyword`: keyword search only. Kioku makes no Workers AI call.
-  - `semantic`: vector hits only, with the same filters.
-- If the embedding fails or takes more than 2 seconds, Kioku uses keyword search. Then `mode_used` is `keyword` and `notice` gives the reason.
+- Arguments: exactly one of `query` (1 to 1,000 characters) and `searches` (1 to 10 typed searches `{ type, query }`, each query 1 to 2,000 characters); `filters` with `type` (one or a list), `tags` (all must match), `path_prefix`, `status` (default `active`) and `since` (ISO time); `limit` (1 to 50, default 10). A call with both `query` and `searches`, or with neither, is a tool error.
+- Output: `{ vaults, notice?, results: [{ vault, id, url, title, type, status, path, updated_at, score, line, snippet[] }] }`. `line` is the 1-based line of the body, counted at each `\n`, where the first snippet line starts. An agent can read on from there with `memory_read`. The line is valid for the version that the search found.
+- A plain `query` runs keyword search and search by meaning on the same text: the Worker embeds the query with `@cf/baai/bge-m3` and sends the query vector to the vault Durable Object. The vault scores the chunk vectors of the notes that pass the filters, keeps the best chunk of each note, and fuses these hits with the keyword lists ([vectors.md](vectors.md#search-by-meaning)).
+- Typed searches let the agent write the search plan:
+  - `lex`: keyword search with the rules of a plain query, plus this syntax. `"exact phrase"` matches the words in that order. `-term` and `-"phrase"` remove each note that contains the term or phrase, also inside a longer word, from the lists of that item. `term*` matches a word prefix. Kioku builds the FTS5 expression from the parsed parts, with each part quoted, so the text never reaches FTS5 as syntax. An unclosed quote runs to the end of the text.
+  - `vec`: search by meaning of a question.
+  - `hyde`: search by meaning of a short passage that looks like the expected note, written in the language of the notes.
+  - The Worker embeds every `vec` and `hyde` text in one Workers AI call, once for all vaults of the search. The vault scans each chunk vector once for all query vectors.
+  - Only `lex` items: Kioku makes no Workers AI call.
+- Several vaults: the Worker searches each vault Durable Object at the same time, then fuses the ranked lists with reciprocal rank fusion (k = 5, weight 1 for each vault) and keeps `limit` hits. The score of a hit is then its fused score, because the scores of two vaults are not on the same scale. A tie keeps the order of `vaults`. With one vault, the scores are those of that vault.
+- If the embedding fails or takes more than 2 seconds, Kioku uses keyword search alone and `notice` gives the reason. A plain query then keeps its keyword lists. A `vec` or `hyde` item then searches its text with the keyword rules of a plain query.
 - Keyword search and the vector scan apply the same filters, in SQL, on the current note rows.
-- Keyword search drops common English stopwords (68 words such as `the`, `what`, `I` and `do`, `ENGLISH_STOPWORDS` in `packages/worker/src/search/query.ts`) from the query terms, so that a question in plain English does not match every note through those words. A query of stopwords only keeps all its terms.
-- Vector hits with a cosine score below 0.4 (`vectorMinScore`) are dropped in `auto` and `semantic` mode.
+- Keyword search drops common English stopwords (68 words such as `the`, `what`, `I` and `do`, `ENGLISH_STOPWORDS` in `packages/worker/src/search/query.ts`) from the query terms, so that a question in plain English does not match every note through those words. A query of stopwords only keeps all its terms. In a `lex` item, phrases and prefix terms are always kept.
+- A plain query or a `lex` item shorter than 3 code points searches titles only, because the trigram index needs 3 code points.
+- Vector hits with a cosine score below 0.4 (`vectorMinScore`) are dropped.
 - Ranking uses Reciprocal Rank Fusion (k = 5) with one weight for each list. All weights are in the table `RANKING` in `packages/worker/src/search/fuse.ts`, and the retrieval eval (`docs/eval.md`) sets them:
-  - A note whose title or `topic_key` is the same as the query (case-insensitive) comes first.
-  - Each keyword list (English BM25, trigram BM25, and the title `LIKE` list for terms shorter than 3 characters) has weight 1. The vector list has weight 4.
+  - A note whose title or `topic_key` is the same as the query or as the text of a `lex` item (case-insensitive) comes first.
+  - Each keyword list (English BM25, trigram BM25, and the title `LIKE` list for terms shorter than 3 characters) has weight 1. Each vector list has weight 4.
+  - Typed searches: the lists of the first item get a factor of 2 (`firstSearch`, `searchWeight`). So the agent puts its strongest search first. The weight depends only on the position of the item in `searches`.
   - Pinned notes get a factor of 1.2. Notes of type `event` and `task` lose score with age: a half-life of 30 days, but never below half. Other types do not decay.
-- Snippets of a hit that only the vector list found come from its best chunk, not from the start of the body.
+- The snippet of a hit that only the vector lists found comes from the body lines of its best chunk, not from the start of the body. If the chunk text is no longer in the body, the snippet comes from the whole body.
 - A note written a few seconds ago can be missing from vector hits, because the Queue indexes it after the write. Keyword search finds it at once.
 
 ### `memory_read`
@@ -85,7 +90,7 @@ Loads the context for a session in one call. Annotations: read-only, idempotent.
 - Arguments: `topic`; `depth` (1 or 2 link hops, default 1); `timeframe` (such as `24h`, `7d` or `2w`, default `7d`); `budget_tokens` (100 to 50,000, default 2,000).
 - Output: `{ vaults, pinned[], recent[], related[], budget_tokens, used_tokens, omitted, token_estimate }`. Each item is `{ vault, id, url, title, type, hop?, content }`.
 - Several vaults: each vault gets an equal part of `budget_tokens` and fills it as one vault does. The sections list the items of each vault in the order of `vaults`. Each part must be at least 100 tokens, so ask for `budget_tokens` of at least 100 times the number of vaults. Pinned notes come in full. Recent and related notes come as excerpts of 600 characters.
-- The topic notes come from the same hybrid search as `memory_search` in `auto` mode, with status `active`. If the semantic part fails, keyword search finds them.
+- The topic notes come from the same hybrid search as a plain `memory_search` query, with status `active`. If the semantic part fails, keyword search finds them.
 - The vault estimates tokens as JSON characters / 4 of each item before the tool adds the provenance wrapper. The result can therefore be a little larger than `budget_tokens`.
 
 ### `memory_write`

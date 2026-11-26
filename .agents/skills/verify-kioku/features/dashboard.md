@@ -8,7 +8,7 @@ The owner opens the Kioku origin in a browser. The Worker serves the Vue app fro
 - `shell`: the Nuxt UI dashboard layout. A collapsible sidebar with the logo, the navigation (Notes, Search, Activity, Health, Settings), the vault, the signed-in user and a color-mode switch. On a phone the sidebar is a menu.
 - `list`: the notes list panel with type, status, folder and sort filters in the address, "Show more notes" for the next cursor page, and the arrow keys to step through notes.
 - `palette`: ⌘K or Ctrl+K opens the search palette. It searches notes through the API, links to each note and to the search page, and lists the pages and the color modes.
-- `search`: the search page with the mode switch (auto, keyword, meaning), the filters, the mode that answered (`mode_used`) and the server notice.
+- `search`: the search page with the query, the filters, the result count and the server notice. A plain query runs keyword search and search by meaning together.
 - `read`: the note panel beside the list (a full page on a phone) with the Read, Edit and History tabs. Read shows Markdown with links. A resolved `[[wikilink]]` opens the target note, an unresolved one is marked, an observation line shows its category, and the side column lists links to and from the note.
 - `untrusted-text`: raw HTML in a note shows as text, `javascript:` links do not open, and images are links that never load.
 - `edit-conflict`: an edit through PATCH with `if_version`. When the note changed meanwhile, the tab shows the current text and a diff, and "Save my version over version N" retries on the new version.

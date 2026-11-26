@@ -178,7 +178,7 @@ describe('cross-vault search and context', () => {
     const result = await tool(connection, 'memory_search', { query: 'deploy checklist', vaults: '*' })
     const hits = result.structuredContent.results as { vault: string, id: string, score: number, url: string }[]
     expect(result.structuredContent.vaults).toEqual([first, second])
-    expect(result.structuredContent.mode_used).toBe('hybrid')
+    expect(result.structuredContent.notice).toBeUndefined()
     expect(hits.map(hit => [hit.vault, hit.id])).toEqual([
       [first, a1.id],
       [second, b1.id],

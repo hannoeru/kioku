@@ -65,7 +65,6 @@ export interface ListNotesResponse {
 // GET /vaults/:vault/search
 export const searchNotesQuery = z.strictObject({
   q: searchQuerySchema,
-  mode: z.enum(['auto', 'keyword', 'semantic']).default('auto'),
   type: noteTypeSchema.optional(),
   status: noteStatusSchema.optional(),
   path_prefix: pathPrefixSchema.optional(),
@@ -74,7 +73,6 @@ export const searchNotesQuery = z.strictObject({
   limit: z.coerce.number().pipe(searchLimitSchema).default(20),
 })
 export interface SearchNotesResponse {
-  mode_used: 'keyword' | 'semantic' | 'hybrid'
   notice?: string
   results: SearchResult[]
 }

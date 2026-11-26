@@ -48,17 +48,17 @@ If `applyChunks` answers `stale`, a newer version was committed while the job ra
 
 ## Search by meaning
 
-The Worker embeds the query with bge-m3 and sends the query vector to the vault Durable Object with the search. The vault scores the chunks in one SQL pass and a JavaScript loop (`nearestNotes` in `packages/worker/src/semantic/vectors.ts`):
+The Worker embeds the semantic texts of the search with bge-m3 in one Workers AI call: the plain query, or each `vec` and `hyde` item of typed searches ([tools.md](tools.md#memory_search)). It sends the query vectors to the vault Durable Object with the search. The vault scores the chunks in one SQL pass and a JavaScript loop (`nearestNotes` in `packages/worker/src/semantic/vectors.ts`):
 
-1. Read the vector of each chunk of the notes that pass the filters of the search: `status`, `type`, `path_prefix`, `tags` and `since`. The filters are SQL on the `notes` table, the same as for keyword search.
-2. Score each chunk by cosine similarity with the query vector. Keep the best chunk of each note. That chunk gives the snippet of a hit that keyword search did not find.
-3. Keep the 100 best notes. Drop the notes that score below `RANKING.vectorMinScore` (0.4), and fuse the rest with the keyword lists.
+1. Read the vector of each chunk of the notes that pass the filters of the search: `status`, `type`, `path_prefix`, `tags` and `since`. The filters are SQL on the `notes` table, the same as for keyword search. The scan reads each chunk row once for all query vectors.
+2. Score each chunk by cosine similarity with each query vector. Keep the best chunk of each note for each query vector. The best of these chunks gives the snippet of a hit that keyword search did not find.
+3. For each query vector, keep the 100 best notes, drop the notes that score below `RANKING.vectorMinScore` (0.4), and fuse the rest with the keyword lists as one vector list.
 
 The scan is exact. There is no approximate index, so the tests run the same code as production. Semantic dedup in `memory_write` uses the same scan over the active notes.
 
 ### Cost
 
-`pnpm bench:scan` (`packages/worker/test/vector-scan.test.ts`) measures one semantic search in a local vault (workerd, Apple laptop, five chunks for each note). Each time is the median of nine searches:
+`pnpm bench:scan` (`packages/worker/test/vector-scan.test.ts`) measures one search with one `vec` item in a local vault (workerd, Apple laptop, five chunks for each note). Each time is the median of nine searches:
 
 | Chunks | Rows read by the scan | Median time of the search | Keyword-only search |
 | --- | --- | --- | --- |

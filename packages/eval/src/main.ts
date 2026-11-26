@@ -47,7 +47,7 @@ async function main(): Promise<number> {
       await writeCache(cachePath, keepOnly(cache, output.used))
       if (output.report) {
         await writeFile(docPath, replaceResults(await readFile(docPath, 'utf8'), output.report))
-        console.log(`${output.report.modes}\n\n${output.report.negative}${output.report.dedup
+        console.log(`${output.report.modes}\n\n${output.report.heldOut ?? ''}\n\n${output.report.negative}${output.report.dedup
           ? `\n\n${output.report.dedup}`
           : ''}`)
         console.log(`wrote the results to ${docPath}`)

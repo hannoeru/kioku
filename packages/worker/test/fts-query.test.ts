@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { reciprocalRankFusion } from '../src/search/fuse'
-import { codePointLength, escapeLike, keywordTerms, splitTerms, toMatchExpression } from '../src/search/query'
+import { codePointLength, escapeLike, keywordTerms, lexKeywords, parseLex, plainKeywords, splitTerms, toMatchExpression } from '../src/search/query'
 
 describe('query building', () => {
   it('counts code points, not UTF-16 units', () => {
@@ -13,6 +13,87 @@ describe('query building', () => {
     expect(toMatchExpression(splitTerms('a"b  NEAR(x y) -c title:d *'))).toBe(
       '"a""b" OR "NEAR(x" OR "y)" OR "-c" OR "title:d" OR "*"',
     )
+  })
+
+  it('parses phrases, negations and prefixes in a lex item, and an unclosed quote runs to the end', () => {
+    expect(parseLex('"connection pool" timeout -redis -"read replica" perf* "open')).toEqual([
+      {
+        text: 'connection pool',
+        phrase: true,
+        prefix: false,
+        negated: false,
+      },
+      {
+        text: 'timeout',
+        phrase: false,
+        prefix: false,
+        negated: false,
+      },
+      {
+        text: 'redis',
+        phrase: false,
+        prefix: false,
+        negated: true,
+      },
+      {
+        text: 'read replica',
+        phrase: true,
+        prefix: false,
+        negated: true,
+      },
+      {
+        text: 'perf',
+        phrase: false,
+        prefix: true,
+        negated: false,
+      },
+      {
+        text: 'open',
+        phrase: true,
+        prefix: false,
+        negated: false,
+      },
+    ])
+    expect(parseLex('pay-prd - * ""')).toEqual([
+      {
+        text: 'pay-prd',
+        phrase: false,
+        prefix: false,
+        negated: false,
+      },
+    ])
+  })
+
+  it('builds the FTS5 input of a lex item from quoted strings only', () => {
+    expect(lexKeywords('"a"" OR b" NEAR* -c:d 東京 the')).toEqual({
+      word: ['"a"', '"OR b"', '"NEAR"*', '"東京"'],
+      trigram: ['"OR b"', '"NEAR"'],
+      titleLike: ['東京'],
+      excludeWord: ['"c:d"'],
+      excludeTrigram: ['"c:d"'],
+      snippetTerms: ['a', 'OR b', 'NEAR', '東京'],
+    })
+  })
+
+  it('searches only titles for a lex item or a plain query shorter than 3 code points', () => {
+    expect(lexKeywords('納豆')).toMatchObject({
+      word: [],
+      titleLike: ['納豆'],
+    })
+    expect(plainKeywords('納豆')).toMatchObject({
+      word: [],
+      titleLike: ['納豆'],
+    })
+    expect(lexKeywords('"納豆"').word).toEqual(['"納豆"'])
+  })
+
+  it('keeps lex syntax literal in a plain query', () => {
+    expect(plainKeywords('"connection pool" -redis perf*').word).toEqual([
+      '"""connection"',
+      '"pool"""',
+      '"-redis"',
+      '"perf*"',
+    ])
   })
 
   it('escapes LIKE wildcards and the escape character', () => {

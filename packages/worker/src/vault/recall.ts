@@ -3,8 +3,8 @@ import type { NoteFilter, SearchHit } from '../search/search'
 import type { ContextParams, ListParams, SearchParams } from './inputs'
 import type { NoteStatus, NoteType } from './model'
 import { z } from 'zod'
-import { searchNotes } from '../search/search'
-import { snippetLines } from '../search/snippet'
+import { searchNotes, searchPlan } from '../search/search'
+import { snippetOf } from '../search/snippet'
 import { listSorts } from './inputs'
 import { estimateTokens } from './text'
 
@@ -168,6 +168,7 @@ export interface SearchResult {
   status: NoteStatus
   updated_at: string
   score: number
+  line: number
   snippet: string[]
 }
 
@@ -205,11 +206,12 @@ export function searchVault(sql: SqlStorage, input: SearchParams): SearchResult[
       ],
     })
   }
-  const hits = searchNotes(sql, input.query, {
+  const plan = searchPlan(input.query === undefined
+    ? { searches: input.searches!, vectors: input.vectors }
+    : { query: input.query, vector: input.vectors[0] })
+  const hits = searchNotes(sql, plan, {
     limit: input.limit,
     filter: combine(parts),
-    keyword: input.mode !== 'semantic',
-    vector: input.vector,
   })
   if (hits.length === 0)
     return []
@@ -223,12 +225,12 @@ export function searchVault(sql: SqlStorage, input: SearchParams): SearchResult[
       ...row,
       title: hit.title,
       score: Math.round(hit.score * 10_000) / 10_000,
-      snippet: snippetLines(snippetSource(sql, hit) ?? body, input.query),
+      ...snippetOf(body, plan.snippetTerms, bestChunk(sql, hit)),
     }
   })
 }
 
-function snippetSource(sql: SqlStorage, hit: SearchHit): string | undefined {
+function bestChunk(sql: SqlStorage, hit: SearchHit): string | undefined {
   if (hit.keyword || hit.chunk === null)
     return undefined
   const text = sql.exec<{ text: string }>('SELECT text FROM chunks WHERE note_id = ? AND idx = ?', hit.id, hit.chunk).toArray()[0]?.text
@@ -309,10 +311,9 @@ export function buildContext(sql: SqlStorage, input: ContextParams, now = Date.n
 
   const related: { row: ContextRow, hop: number }[] = []
   if (input.topic) {
-    let frontier = searchNotes(sql, input.topic, {
+    let frontier = searchNotes(sql, searchPlan({ query: input.topic, vector: input.vector }), {
       limit: TOPIC_SEEDS,
       filter: { where: `notes.status = 'active'`, params: [] },
-      vector: input.vector,
       now,
     }).map(hit => hit.id)
     const seen = new Set(frontier)

@@ -4,7 +4,7 @@ import type { FixtureNote } from './fixtures/notes'
 import { runInDurableObject } from 'cloudflare:test'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { RANKING } from '../src/search/fuse'
-import { searchNotes } from '../src/search/search'
+import { searchNotes, searchPlan } from '../src/search/search'
 import { unitVector, vectorBlob } from '../src/semantic/vectors'
 import { notes } from './fixtures/notes'
 import { vectorOf } from './fixtures/semantic'
@@ -44,13 +44,14 @@ function putVector(id: string, score: number): Promise<void> {
 }
 
 function search(query: string): Promise<SearchHit[]> {
-  return runInDurableObject(vault, (_instance, state) => searchNotes(state.storage.sql, query))
+  return runInDurableObject(vault, (_instance, state) => searchNotes(state.storage.sql, searchPlan({ query })))
 }
 
 function searchNear(query: string): Promise<SearchHit[]> {
-  return runInDurableObject(vault, (_instance, state) => searchNotes(state.storage.sql, query, {
+  return runInDurableObject(vault, (_instance, state) => searchNotes(state.storage.sql, searchPlan({
+    query,
     vector: unitVector(vectorOf(1)),
-  }))
+  })))
 }
 
 async function ids(query: string): Promise<string[]> {

@@ -50,7 +50,6 @@ export type EditOp = EditNoteBody['ops'][number]
 export type Note = Contract.NoteResponse['note']
 export type NoteSummary = Contract.ListNotesResponse['items'][number]
 export type SearchResult = Contract.SearchNotesResponse['results'][number]
-export type SearchMode = NonNullable<SearchNotesParams['mode']>
 export type NoteType = Note['type']
 export type NoteStatus = Note['status']
 export type ListSort = NonNullable<ListNotesParams['sort']>
@@ -74,7 +73,6 @@ export const noteTypes = [
 ] as const satisfies readonly NoteType[]
 export const noteStatuses = ['active', 'superseded', 'archived'] as const satisfies readonly NoteStatus[]
 export const listSorts = ['updated', 'created', 'title'] as const satisfies readonly ListSort[]
-export const searchModes = ['auto', 'keyword', 'semantic'] as const satisfies readonly SearchMode[]
 export const memoryScopes = ['memory:read', 'memory:write', 'memory:admin'] as const satisfies readonly MemoryScope[]
 export const expiryDays = [7, 30, 90, 365] as const satisfies readonly ExpiryDays[]
 
@@ -83,7 +81,6 @@ export const listsAreExhaustive: [
   Exhaustive<NoteType, typeof noteTypes>,
   Exhaustive<NoteStatus, typeof noteStatuses>,
   Exhaustive<ListSort, typeof listSorts>,
-  Exhaustive<SearchMode, typeof searchModes>,
   Exhaustive<MemoryScope, typeof memoryScopes>,
   Exhaustive<ExpiryDays, typeof expiryDays>,
-] = [true, true, true, true, true, true]
+] = [true, true, true, true, true]

@@ -1,23 +1,24 @@
 import type { WriteResult } from '../vault'
-import type { SearchInput, searchModes, searchModesUsed, WriteInput } from '../vault/inputs'
+import type { SearchInput, WriteInput } from '../vault/inputs'
 import type { Actor } from '../vault/model'
 import type { SearchResult } from '../vault/recall'
+import type { SubSearch } from './search'
 import { env } from 'cloudflare:workers'
+import { semanticTexts } from '../vault/inputs'
 import { vaultStub } from '../vault/stub'
-import { dedupText, embedQuery } from './semantic'
+import { dedupText, embedQueries, embedQuery } from './semantic'
 
-export type SearchMode = typeof searchModes[number]
-export type SearchModeUsed = typeof searchModesUsed[number]
-
-export interface HybridSearchInput {
-  query: string
-  mode: SearchMode
+export type SearchRequest = ({ query: string, searches?: undefined } | { query?: undefined, searches: SubSearch[] }) & {
   limit: number
   filters?: SearchInput['filters']
 }
 
+export interface EmbeddedSearch {
+  vectors: number[][]
+  notice?: string
+}
+
 export interface HybridSearchResult {
-  mode_used: SearchModeUsed
   notice?: string
   results: SearchResult[]
 }
@@ -29,44 +30,55 @@ export interface DedupWriteResult {
 
 type Source = NonNullable<WriteInput['source']>
 
+function asError(error: unknown): Error {
+  return error instanceof Error
+    ? error
+    : new Error(String(error))
+}
+
 async function embedOrError(vault: string, text: string, purpose: string): Promise<number[] | Error> {
   try {
     return await embedQuery(env.AI, text)
   }
   catch (error) {
     console.error(`semantic ${purpose} failed; using keyword only`, { vault, error })
-    return error instanceof Error
-      ? error
-      : new Error(String(error))
+    return asError(error)
   }
 }
 
-export async function hybridSearch(vault: string, actor: Actor, { query, mode, limit, filters }: HybridSearchInput): Promise<HybridSearchResult> {
-  const found = mode === 'keyword'
-    ? undefined
-    : await embedOrError(vault, query, 'search')
-  const vector = found instanceof Error
-    ? undefined
-    : found
-  const notice = found instanceof Error
-    ? `Semantic search failed (${found.message}), so this used keyword search.`
-    : undefined
-  const mode_used = vector === undefined
-    ? 'keyword'
-    : mode === 'semantic'
-      ? 'semantic'
-      : 'hybrid'
-  const results = await vaultStub(env, vault).search(actor, {
-    query,
+// The query vectors of a search, once for all its vaults.
+export async function embedSearch(vaults: readonly string[], input: SearchRequest): Promise<EmbeddedSearch> {
+  const texts = semanticTexts(input)
+  if (texts.length === 0)
+    return { vectors: [] }
+  try {
+    return { vectors: await embedQueries(env.AI, texts) }
+  }
+  catch (error) {
+    console.error('semantic search failed; using keyword only', { vaults, error })
+    return {
+      vectors: [],
+      notice: `Semantic search failed (${asError(error).message}), so this used keyword search.`,
+    }
+  }
+}
+
+export function searchVault(vault: string, actor: Actor, { query, searches, limit, filters }: SearchRequest, { vectors }: EmbeddedSearch): Promise<SearchResult[]> {
+  return vaultStub(env, vault).search(actor, {
+    ...(query === undefined
+      ? { searches }
+      : { query }),
     limit,
-    mode: mode_used,
-    ...(vector && { vector }),
+    vectors,
     ...(filters && { filters }),
   })
+}
+
+export async function hybridSearch(vault: string, actor: Actor, input: SearchRequest): Promise<HybridSearchResult> {
+  const embedded = await embedSearch([vault], input)
   return {
-    mode_used,
-    ...(notice && { notice }),
-    results,
+    ...(embedded.notice && { notice: embedded.notice }),
+    results: await searchVault(vault, actor, input, embedded),
   }
 }
 

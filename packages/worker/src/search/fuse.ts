@@ -6,12 +6,20 @@ export const RANKING = {
   vector: 4,
   exactMatch: 1,
   vectorMinScore: 0.4,
+  firstSearch: 2,
   pinned: 1.2,
   recency: {
     types: ['event', 'task'] as readonly NoteType[],
     halfLifeDays: 30,
     floor: 0.5,
   },
+}
+
+// Typed searches: the agent puts its strongest search first, so the lists of the first item count more.
+export function searchWeight(position: number): number {
+  return position === 0
+    ? RANKING.firstSearch
+    : 1
 }
 
 export interface RankedList {

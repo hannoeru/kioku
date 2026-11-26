@@ -6,7 +6,13 @@ import { modeReport, recallAt, reciprocalRank, thresholdSweep } from './metrics'
 import { queries } from './queries'
 
 function query(relevant: string[], kind: EvalQuery['kind'] = 'exact'): EvalQuery {
-  return { id: 'q', kind, query: 'q', relevant }
+  return {
+    id: 'q',
+    kind,
+    query: 'q',
+    relevant,
+    searches: [],
+  }
 }
 
 describe('ranking metrics', () => {

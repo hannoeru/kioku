@@ -218,9 +218,10 @@ describe('notes', () => {
     expect(list.items.map((item: { id: string }) => item.id)).toEqual([written.id])
     expect(list.next_cursor).toBeNull()
 
-    const found = await (await api(session, `/vaults/${vault}/search?q=${word}&mode=keyword&tags=ui`)).json<any>()
-    expect(found.mode_used).toBe('keyword')
+    const found = await (await api(session, `/vaults/${vault}/search?q=${word}&tags=ui`)).json<any>()
+    expect(found.notice).toBeUndefined()
     expect(found.results.map((hit: { id: string }) => hit.id)).toEqual([written.id])
+    expect((await api(session, `/vaults/${vault}/search?q=${word}&mode=keyword`)).status).toBe(400)
   })
 
   it('returns duplicates instead of writing when on_duplicate is "return"', async () => {
@@ -548,7 +549,7 @@ describe('audit', () => {
 })
 
 describe('hybrid search through REST and MCP', () => {
-  it('gives the same order and mode for the same query', async () => {
+  it('gives the same order and scores for the same query', async () => {
     const session = await dashboard()
     const word = unique()
     const both = await createNote(session, `Release steps ${word}`, 'Tag, build, publish.')
@@ -559,8 +560,8 @@ describe('hybrid search through REST and MCP', () => {
 
     const rest = await (await api(session, `/vaults/${vault}/search?q=${encodeURIComponent(`release steps ${word}`)}&limit=5`)).json<any>()
     const mcp = await tool(await patConnection(['memory:read'], [vault]), 'memory_search', { query: `release steps ${word}`, limit: 5 })
-    expect(rest.mode_used).toBe('hybrid')
-    expect(mcp.structuredContent.mode_used).toBe('hybrid')
+    expect(rest.notice).toBeUndefined()
+    expect(mcp.structuredContent.notice).toBeUndefined()
     expect(rest.results.map((hit: { id: string }) => hit.id)).toEqual(mcp.structuredContent.results.map((hit: { id: string }) => hit.id))
     expect(rest.results.map((hit: { id: string }) => hit.id)).toContain(vectorOnly.id)
     expect(rest.results.map((hit: { score: number }) => hit.score)).toEqual(mcp.structuredContent.results.map((hit: { score: number }) => hit.score))

@@ -5,7 +5,7 @@ import type { Actor, IndexJob, Note, NoteStatus, NoteType } from './model'
 import type * as schema from './schema'
 import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm'
 import { monotonicFactory } from 'ulid'
-import { searchNotes } from '../search/search'
+import { searchNotes, searchPlan } from '../search/search'
 import { nearestNotes } from '../semantic/vectors'
 import { audit, chunks, links, notes, noteVersions, observations, tombstones } from './schema'
 import { slugify, titleSimilarity } from './text'
@@ -184,7 +184,7 @@ export class VaultStore {
         add(note, 1, 'topic_key')
     }
     this.db.select().from(notes).where(and(sql`${notes.title} = ${title} COLLATE NOCASE`, eq(notes.status, 'active'))).all().forEach(row => add(toNote(row), 1, 'title'))
-    const hits = searchNotes(this.sql, title, {
+    const hits = searchNotes(this.sql, searchPlan({ query: title }), {
       titleOnly: true,
       limit: SIMILAR_TITLE_HITS,
       filter: ACTIVE_NOTES,
@@ -198,7 +198,7 @@ export class VaultStore {
         add(note, score, 'similar_title')
     }
     const similar = vector
-      ? nearestNotes(this.sql, vector, ACTIVE_NOTES, SIMILAR_MEANING_HITS)
+      ? nearestNotes(this.sql, [vector], ACTIVE_NOTES, SIMILAR_MEANING_HITS)[0]!
       : []
     for (const { id, score } of similar) {
       const note = score >= SIMILAR_MEANING_MIN
