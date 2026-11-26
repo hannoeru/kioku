@@ -2,33 +2,48 @@ import type { McpRequestContext } from '@modelcontextprotocol/server'
 import type { AuthProps } from '../auth/props'
 import { McpServer } from '@modelcontextprotocol/server'
 import { getMcpAuthContext } from 'agents/mcp/server'
+import { env } from 'cloudflare:workers'
 import { z } from 'zod'
+import { noteStatuses } from '../markdown/note'
 import { callerFrom, signedIn } from './access'
-import { serverInstructions } from './instructions'
 import { registerNoteResources } from './resources'
+import { vaultOverviews } from './status'
 import { registerMemoryTools } from './tools'
 
-const whoamiOutput = z.object({
+const statusOutput = z.object({
   githubId: z.number().int(),
   login: z.string(),
   scopes: z.array(z.string()),
-  vaults: z.array(z.string()),
   clientId: z.string(),
   clientName: z.string(),
   clientDomain: z.string().optional(),
+  vaults: z.array(z.object({
+    name: z.string(),
+    description: z.string(),
+    notes: z.object(Object.fromEntries(noteStatuses.map(status => [
+      status,
+      z.int(),
+    ])) as Record<typeof noteStatuses[number], z.ZodInt>),
+    waiting_for_vectors: z.int().describe('Notes whose chunk vectors are not current yet; semantic search cannot find them until the Queue embeds them.'),
+    sync: z.string().nullable().describe('The Git repository "<owner>/<repo>@<branch>" that this vault imports from, or null. Notes from Git are read-only.'),
+  })).describe('The vaults of this connection; the first one is the default.'),
 })
 
-export function createKiokuServer({ authInfo }: McpRequestContext): McpServer {
-  const server = new McpServer({ name: 'kioku', version: '0.1.0' }, { instructions: serverInstructions })
+// instructions is set only for a request that returns them (initialize, server/discover), because building them costs one
+// vault call for each vault of the connection.
+export function createKiokuServer({ authInfo }: McpRequestContext, instructions: string | undefined): McpServer {
+  const server = new McpServer({ name: 'kioku', version: '0.1.0' }, instructions === undefined
+    ? {}
+    : { instructions })
   const props = getMcpAuthContext()?.props as AuthProps | undefined
   const caller = callerFrom(authInfo, props)
 
   server.registerTool(
-    'whoami',
+    'memory_status',
     {
-      title: 'Who am I',
-      description: 'Return the signed-in Kioku user, the scopes of this connection and the vaults it can use.',
-      outputSchema: whoamiOutput,
+      title: 'Memory status',
+      description: 'Return the signed-in Kioku user, the scopes of this connection, and for each of its vaults the description, the note counts by status, the notes still waiting for vectors and the Git sync repository. Call it when you need to know which vault to use or why a new note is not in semantic search yet.',
+      outputSchema: statusOutput,
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -42,17 +57,32 @@ export function createKiokuServer({ authInfo }: McpRequestContext): McpServer {
         githubId: self.actor.githubId,
         login: self.login,
         scopes: self.scopes,
-        vaults: self.vaults,
         clientId: self.actor.clientId,
         clientName: self.actor.clientName,
         ...(self.actor.clientDomain !== undefined && { clientDomain: self.actor.clientDomain }),
+        vaults: await vaultOverviews(env, self.vaults),
       }
       const client = output.clientDomain === undefined
         ? JSON.stringify(output.clientName)
         : `${JSON.stringify(output.clientName)} (verified domain ${output.clientDomain})`
+      const lines = [
+        `Signed in as ${output.login} (GitHub ID ${output.githubId}). Scopes: ${output.scopes.join(' ')}. Client: ${client}.`,
+        ...output.vaults.map(vault => [
+          `- ${vault.name}${vault.description === ''
+            ? ''
+            : `: ${vault.description}`}`,
+          `  Notes: ${noteStatuses.map(status => `${vault.notes[status]} ${status}`).join(', ')}. Waiting for vectors: ${vault.waiting_for_vectors}.`,
+          ...(vault.sync === null
+            ? []
+            : [`  Git sync from ${vault.sync}: notes from Git are read-only; change them in the repository.`]),
+        ].join('\n')),
+      ]
       return {
         content: [
-          { type: 'text', text: `Signed in as ${output.login} (GitHub ID ${output.githubId}). Scopes: ${output.scopes.join(' ')}. Vaults: ${output.vaults.join(', ')}. Client: ${client}.` },
+          {
+            type: 'text',
+            text: lines.join('\n'),
+          },
         ],
         structuredContent: output,
       }

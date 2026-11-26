@@ -6,8 +6,18 @@ import { note, noteId, otherId, session, summary, syncIssue, syncOn, versions } 
 import { button, dialog, FakeServer, mountApp, pageText, settle } from './harness'
 
 const notePath = `/api/v1/vaults/personal/notes/${noteId}`
-const personal = { name: 'personal', created_at: '2026-11-01T00:00:00.000Z', default: true }
-const work = { name: 'work', created_at: '2026-11-22T00:00:00.000Z', default: false }
+const personal = {
+  name: 'personal',
+  description: '',
+  created_at: '2026-11-01T00:00:00.000Z',
+  default: true,
+}
+const work = {
+  name: 'work',
+  description: '',
+  created_at: '2026-11-22T00:00:00.000Z',
+  default: false,
+}
 let mounted: Mounted | undefined
 
 afterEach(() => {
@@ -429,7 +439,12 @@ describe('dashboard journeys', () => {
   })
 
   it('creates a vault, makes it the default and then offers it first in the vault switcher', async () => {
-    const created = { name: 'work', created_at: '2026-11-22T00:00:00.000Z', default: false }
+    const created = {
+      name: 'work',
+      description: '',
+      created_at: '2026-11-22T00:00:00.000Z',
+      default: false,
+    }
     let registered = ['personal']
     const server = new FakeServer()
       .on('GET /api/v1/session', () => ({ ...session, vaults: registered }))
@@ -466,6 +481,27 @@ describe('dashboard journeys', () => {
     await vi.waitFor(() => expect(server.callsTo('POST /api/v1/vaults/work/default')).toHaveLength(1))
     await vi.waitFor(() => expect(app.wrapper.find('button[aria-label="Make personal the default vault"]').exists()).toBe(true))
     await vi.waitFor(() => expect(document.body.innerHTML).toContain('aria-label="Vault work. Switch vault"'), { timeout: 3000 })
+  })
+
+  it('edits the description of a vault and shows the saved text', async () => {
+    const described = { ...personal, description: 'Personal facts and preferences.' }
+    const server = new FakeServer()
+      .on('GET /api/v1/vaults', {
+        vaults: [personal],
+      })
+      .on('GET /api/v1/vaults', {
+        vaults: [described],
+      })
+      .on('PATCH /api/v1/vaults/personal', { vault: described })
+    const app = await open('/settings/vaults', server)
+    await vi.waitFor(() => expect(pageText()).toContain('No description'))
+
+    await app.wrapper.find('button[aria-label="Edit the description of personal"]').trigger('click')
+    await app.wrapper.find('input[placeholder="Work notes for the Kioku project"]').setValue('Personal facts and preferences.')
+    await app.wrapper.find('form[aria-label="Description of personal"]').trigger('submit')
+    await vi.waitFor(() => expect(server.callsTo('PATCH /api/v1/vaults/personal')[0]?.body).toEqual({ description: 'Personal facts and preferences.' }))
+    await vi.waitFor(() => expect(pageText()).toContain('Personal facts and preferences.'))
+    expect(app.wrapper.find('form[aria-label="Description of personal"]').exists()).toBe(false)
   })
 
   it('offers the registered vaults for a new token and ticks only the default vault', async () => {

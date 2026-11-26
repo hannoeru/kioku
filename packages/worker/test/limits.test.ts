@@ -142,8 +142,8 @@ describe('daily cap on new client registrations', () => {
     expect(await consent.text()).toContain('Limits test')
 
     const connection = await oauthConnection(['memory:read'])
-    const whoami = await rpc(connection, 'tools/call', { name: 'whoami', arguments: {} })
-    expect(whoami.structuredContent.login).toBe(owner.login)
+    const status = await rpc(connection, 'tools/call', { name: 'memory_status', arguments: {} })
+    expect(status.structuredContent.login).toBe(owner.login)
   })
 })
 

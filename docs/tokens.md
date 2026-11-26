@@ -47,7 +47,7 @@ claude mcp add --transport http --scope user kioku https://<your-host>/mcp \
   --header "Authorization: Bearer kioku_pat_..."
 ```
 
-If Kioku refuses the header, Claude Code reports a failed connection. It does not fall back to OAuth. To check the connection, ask Claude to call the `whoami` tool. The result shows your login, the token scopes, the vaults, `clientId` `pat:<token id>` and `clientName` (the token name).
+If Kioku refuses the header, Claude Code reports a failed connection. It does not fall back to OAuth. To check the connection, ask Claude to call the `memory_status` tool. The result shows your login, the token scopes, `clientId` `pat:<token id>`, `clientName` (the token name) and the vaults.
 
 ## Use the token in a script
 
@@ -59,7 +59,7 @@ curl -s https://<your-host>/mcp \
   -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' \
   -H 'MCP-Protocol-Version: 2025-11-25' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"whoami","arguments":{}}}'
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"memory_status","arguments":{}}}'
 ```
 
 ## Load memory at the start of a Claude Code session
@@ -163,7 +163,7 @@ If Kioku fails after it starts to send the zip, the download stops before the en
 
 1. Create a new token with the same name, scopes and vaults.
 2. Put the new token in the agent's configuration.
-3. Check it with `whoami`.
+3. Check it with `memory_status`.
 4. Revoke the old token.
 
 Kioku does not record when a token was last used, so rotate on a schedule. A short expiry makes rotation necessary.

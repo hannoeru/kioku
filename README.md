@@ -50,7 +50,7 @@ Use the address of your Kioku with `/mcp` at the end, for example `https://kioku
 - **ChatGPT and Claude:** add Kioku as a custom connector, sign in with GitHub, and paste a short text into the app's custom instructions. [docs/chatgpt-and-claude.md](docs/chatgpt-and-claude.md) gives each step and which plans can save.
 - **Scripts and other headless agents:** create a personal access token in the dashboard under Settings, Tokens, then follow [docs/tokens.md](docs/tokens.md).
 
-To check the connection, ask the agent to call `whoami`.
+To check the connection, ask the agent to call `memory_status`. It names your account, your scopes and each vault of the connection.
 
 ## Use the dashboard
 

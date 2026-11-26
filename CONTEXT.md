@@ -1,6 +1,7 @@
 # Kioku domain language
 
 - **Vault**: a separate memory namespace, such as `personal` or `work`. One SQLite-backed Durable Object holds one vault.
+- **Vault registry**: the list of vaults, with the default vault and a **vault description** for each: one line of at most 200 characters that tells agents what goes in the vault. The owner edits it in Settings > Vaults.
 - **Note**: one unit of memory with a title, a Markdown body, a type, tags, a path and an optional topic key. Note IDs are ULIDs.
 - **Note type**: `fact`, `decision`, `preference`, `instruction`, `event`, `person`, `project`, `note` or `task`.
 - **Version**: every committed change to a note makes a new version. `note_versions` keeps all of them.
@@ -9,12 +10,17 @@
 - **Observation**: a body line `- [category] text #tag`.
 - **Link** (relation): a body line `- relation [[Target]]`. A link with no matching note is an unresolved wikilink.
 - **Chunk**: a part of a note body that gets one embedding (M2). The vault keeps the chunk vector in the `chunks` row.
+- **Line range**: a part of a note body that `memory_read` returns, from `from_line` (1-based) for at most `max_lines` lines. The result gives the returned range and the line count of the whole body.
+- **Glob read**: a `memory_read` with `glob` instead of `ids`. It returns the active notes whose paths match, in path order, within a byte budget (`max_bytes`), and lists the paths it skipped.
+- **Waiting for vectors**: a note that gets chunk vectors (not a `task`, not archived) whose chunk vectors are missing or older than the note. Semantic search cannot find it yet.
 - **Chunk vector**: the bge-m3 embedding of a chunk, 1,024 float32 values of unit length. The vault scores chunk vectors against a query vector with an exact scan.
 - **Query vector**: the embedding of a search query, a topic or a new note, which the Worker gets from Workers AI and sends to the vault.
 - **Audit**: the log of every write and forget, without deleted content.
 - **Tombstone**: the content hash of one version of a deleted note. A hard delete writes one for each version. It stops a re-import of that content.
 - **Forget**: archive (status `archived`) or hard delete of a note.
 - **Un-archive**: makes an archived note active again as a new version. A superseded note and a deleted note cannot come back.
+- **Memory status**: the `memory_status` tool. It gives the identity and scopes of a connection, and for each of its vaults the description, the note counts by status, the notes waiting for vectors and the sync remote.
+- **Server instructions**: the text that an MCP client gets at `initialize` or `server/discover`: the memory protocol, then one line for each vault of the connection with its description, its active note count and, with Git sync, the repository where its notes change.
 - **Mirror**: the Markdown copy of each note in R2. The Queue writes it after each commit.
 - **Personal access token (PAT)**: a bearer token with the `kioku_pat_` prefix, stored hashed, bound to vaults and scopes.
 - **Allowlist**: the numeric GitHub user IDs in `ALLOWED_GITHUB_IDS` that can sign in.

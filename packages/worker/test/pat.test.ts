@@ -122,8 +122,8 @@ async function mcpCall(token: string, method: string, params: unknown = {}): Pro
   })
 }
 
-async function whoami(token: string): Promise<any> {
-  const response = await mcpCall(token, 'tools/call', { name: 'whoami', arguments: {} })
+async function memoryStatus(token: string): Promise<any> {
+  const response = await mcpCall(token, 'tools/call', { name: 'memory_status', arguments: {} })
   expect(response.status).toBe(200)
   const text = await response.text()
   const json = response.headers.get('Content-Type')?.includes('text/event-stream')
@@ -312,19 +312,21 @@ describe('token storage', () => {
 })
 
 describe('/mcp with a personal access token', () => {
-  it('runs whoami with the token scopes, vaults, ID and name', async () => {
+  it('runs memory_status with the token scopes, vaults, ID and name', async () => {
     const token = await createPat(await signIn(), {
       name: 'Claude Code hook token',
       scopes: ['memory:write'],
     })
     const [key] = await storedTokens()
-    expect(await whoami(token)).toEqual({
+    expect(await memoryStatus(token)).toEqual({
       githubId: owner.id,
       login: owner.login,
       scopes: ['memory:write'],
-      vaults: ['personal'],
       clientId: `pat:${key?.metadata?.id}`,
       clientName: 'Claude Code hook token',
+      vaults: [
+        expect.objectContaining({ name: 'personal' }),
+      ],
     })
   })
 
@@ -380,7 +382,7 @@ describe('/mcp with a personal access token', () => {
   it('writes nothing to KV when a token is used', async () => {
     const token = await createPat(await signIn())
     const before = await kvDump()
-    await whoami(token)
+    await memoryStatus(token)
     await mcpCall(token, 'tools/list')
     expect(await kvDump()).toBe(before)
   })

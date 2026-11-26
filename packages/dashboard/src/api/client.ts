@@ -11,6 +11,8 @@ import type {
   DriftReport,
   EditNoteBody,
   EditNoteResponse,
+  EditVaultBody,
+  EditVaultResponse,
   ForgetNoteBody,
   ForgetNoteResponse,
   ListNotesParams,
@@ -158,6 +160,7 @@ export function createApi(options: ApiOptions) {
     },
     vaults: () => call<VaultsResponse>('GET', '/vaults'),
     createVault: (body: CreateVaultBody) => call<CreateVaultResponse>('POST', '/vaults', { body }),
+    editVault: (vault: string, body: EditVaultBody) => call<EditVaultResponse>('PATCH', vaultPath(vault), { body }),
     setDefaultVault: (vault: string) => call<VaultsResponse>('POST', `${vaultPath(vault)}/default`),
     listNotes: (vault: string, query: ListNotesParams) =>
       call<ListNotesResponse>('GET', `${vaultPath(vault)}/notes`, { query }),

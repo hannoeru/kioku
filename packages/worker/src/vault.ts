@@ -8,7 +8,8 @@ import type { ChunksInput, ChunksResult } from './vault/chunks'
 import type { ImportNoteInput, ImportNoteResult } from './vault/import'
 import type { AuditInput, ContextInput, EditInput, ForgetInput, ListInput, ReadInput, RestoreInput, SearchInput, UnarchiveInput, WriteInput } from './vault/inputs'
 import type { Actor, IndexJob, Note } from './vault/model'
-import type { ContextResult, IncomingLink, NoteSummary, OutgoingLink, SearchResult } from './vault/recall'
+import type { ReadNote, ReadResult } from './vault/read'
+import type { ContextResult, NoteSummary, SearchResult } from './vault/recall'
 import type { Duplicate, NoteChange, RejectedOp } from './vault/store'
 import { DurableObject } from 'cloudflare:workers'
 import { drizzle } from 'drizzle-orm/durable-sqlite'
@@ -16,7 +17,7 @@ import { migrate } from 'drizzle-orm/durable-sqlite/migrator'
 import { z } from 'zod'
 import migrations from '../drizzle/migrations.js'
 import { hasVectors } from './indexer/vectors'
-import { renderNote } from './markdown/note'
+import { noteStatuses, renderNote } from './markdown/note'
 import { driftReportSchema, neverChecked, repairInputSchema, snapshotTableSchema } from './ops/model'
 import { rowPage } from './ops/rows'
 import { describeSecretFindings, scanForSecrets } from './secrets/scan'
@@ -29,12 +30,15 @@ import { auditPage, versionSummaries } from './vault/history'
 import { importNoteInputSchema } from './vault/import'
 import { applyDerivedInputSchema, auditInputSchema, contextInputSchema, editInputSchema, forgetInputSchema, listInputSchema, noteIdSchema, readInputSchema, restoreInputSchema, searchInputSchema, unarchiveInputSchema, versionSchema, writeInputSchema } from './vault/inputs'
 import { actorSchema, NOTE_BODY_MAX_BYTES } from './vault/model'
+import { GLOB_NOTES_MAX, globMatcher, SKIPPED_PATHS_MAX, sliceBody } from './vault/read'
 import { buildContext, listNotes, noteLinks, searchVault } from './vault/recall'
 import * as schema from './vault/schema'
 import { changeSummary, VaultStore } from './vault/store'
 import { VAULT_NAME } from './vault/stub'
 import { syncedFileInputSchema, syncedRemoveInputSchema } from './vault/synced'
 import { byteLength, contentHash } from './vault/text'
+
+export type { ReadNote, ReadResult } from './vault/read'
 
 export interface SecretRejection { status: 'rejected', message: string, rules: string[] }
 
@@ -49,8 +53,6 @@ export type EditResult
     | { status: 'updated' | 'unchanged', id: string, version: number, path: string }
     | { status: 'conflict', current: Note }
 
-export type ReadNote = Note & { links?: { outgoing: OutgoingLink[], incoming: IncomingLink[] } }
-
 export type UnarchiveResult
   = | { status: 'unarchived', id: string, version: number, path: string }
     | { status: 'conflict', current: Note }
@@ -63,6 +65,11 @@ export interface ForgetResult {
     // The sync remote, "<owner>/<repo>@<branch>", while Git sync is on: its history and every clone keep the content.
     git_history?: string
   }
+}
+
+export interface VaultStatus {
+  notes: Record<NoteStatus, number>
+  waiting_for_vectors: number
 }
 
 export interface VaultHealth {
@@ -579,10 +586,25 @@ export class VaultDurableObject extends DurableObject<Env> {
     return auditPage(this.ctx.storage.sql, parse(auditInputSchema, input))
   }
 
-  read(actor: Actor, input: ReadInput): { notes: ReadNote[], missing: string[] } {
+  read(actor: Actor, input: ReadInput): ReadResult {
     parse(actorSchema, actor)
-    const { refs, include_links, version } = parse(readInputSchema, input)
-    const found: ReadNote[] = []
+    const { refs, glob, include_links, version, from_line, max_lines, max_bytes } = parse(readInputSchema, input)
+    const ranged = (note: Note): ReadNote => ({
+      ...note,
+      ...sliceBody(note.body, from_line, max_lines),
+    })
+    const result = glob === undefined
+      ? this.readRefs(refs!, version, ranged)
+      : this.readGlob(glob, max_bytes, ranged)
+    if (include_links) {
+      for (const note of result.notes)
+        note.links = noteLinks(this.ctx.storage.sql, note.id)
+    }
+    return result
+  }
+
+  private readRefs(refs: string[], version: number | undefined, ranged: (note: Note) => ReadNote): ReadResult {
+    const notes: ReadNote[] = []
     const missing: string[] = []
     const seen = new Set<string>()
     for (const ref of refs) {
@@ -597,14 +619,60 @@ export class VaultDurableObject extends DurableObject<Env> {
       if (seen.has(note.id))
         continue
       seen.add(note.id)
-      found.push(include_links
-        ? {
-            ...note,
-            links: noteLinks(this.ctx.storage.sql, note.id),
-          }
-        : note)
+      notes.push(ranged(note))
     }
-    return { notes: found, missing }
+    return {
+      notes,
+      missing,
+      skipped: [],
+      skipped_total: 0,
+    }
+  }
+
+  // The active notes whose paths match the glob, in path order, while they fit max_bytes (after the line range) and GLOB_NOTES_MAX.
+  // A note that does not fit is skipped, and the next ones still get their chance, so one large note does not hide the rest.
+  private readGlob(glob: string, maxBytes: number, ranged: (note: Note) => ReadNote): ReadResult {
+    const matcher = globMatcher(glob)
+    const matches = this.ctx.storage.sql.exec<{ id: string, path: string }>(
+      'SELECT id, path FROM notes WHERE status = \'active\' AND instr(path, ?) = 1 ORDER BY path',
+      matcher.prefix,
+    ).toArray().filter(row => matcher.test(row.path))
+    const notes: ReadNote[] = []
+    const skipped: string[] = []
+    let used = 0
+    for (const match of matches) {
+      if (notes.length >= GLOB_NOTES_MAX) {
+        skipped.push(match.path)
+        continue
+      }
+      const note = ranged(this.store.byId(match.id)!)
+      const bytes = byteLength(note.body)
+      if (used + bytes > maxBytes) {
+        skipped.push(match.path)
+        continue
+      }
+      notes.push(note)
+      used += bytes
+    }
+    return {
+      notes,
+      missing: [],
+      skipped: skipped.slice(0, SKIPPED_PATHS_MAX),
+      skipped_total: skipped.length,
+    }
+  }
+
+  status(): VaultStatus {
+    const counts = Object.fromEntries(noteStatuses.map(status => [status, 0])) as Record<NoteStatus, number>
+    for (const row of this.ctx.storage.sql.exec<{ status: NoteStatus, count: number }>('SELECT status, count(*) AS count FROM notes GROUP BY status'))
+      counts[row.status] = row.count
+    // The same test as reconcilePage: a note that gets vectors needs chunks, each with a vector of its current version.
+    const { waiting } = this.ctx.storage.sql.exec<{ waiting: number }>(`SELECT count(*) AS waiting FROM notes n
+      WHERE n.type <> 'task' AND n.status <> 'archived' AND (
+        NOT EXISTS (SELECT 1 FROM chunks c WHERE c.note_id = n.id)
+        OR EXISTS (SELECT 1 FROM chunks c WHERE c.note_id = n.id AND (c.vector IS NULL OR c.embedded_version IS NOT n.version))
+      )`).one()
+    return { notes: counts, waiting_for_vectors: waiting }
   }
 
   private resolveRef(ref: string): Note | undefined {

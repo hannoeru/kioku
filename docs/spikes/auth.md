@@ -1,8 +1,8 @@
-# Spike M0c: OAuth with CIMD and DCR, GitHub sign-in, whoami
+# Spike M0c: OAuth with CIMD and DCR, GitHub sign-in, memory_status
 
 ## Result
 
-One Worker serves OAuth 2.1, the `/mcp` endpoint and the consent page. `OAuthProvider` from `@cloudflare/workers-oauth-provider` is the outermost wrapper. An MCP client registers through a Client ID Metadata Document (CIMD) or Dynamic Client Registration (DCR), passes the consent page, signs in with GitHub, passes the allowlist and calls the `whoami` tool. `packages/worker/test/auth.test.ts` and `packages/worker/test/mcp.test.ts` prove each step in workerd, with no network.
+One Worker serves OAuth 2.1, the `/mcp` endpoint and the consent page. `OAuthProvider` from `@cloudflare/workers-oauth-provider` is the outermost wrapper. An MCP client registers through a Client ID Metadata Document (CIMD) or Dynamic Client Registration (DCR), passes the consent page, signs in with GitHub, passes the allowlist and calls the `memory_status` tool. `packages/worker/test/auth.test.ts` and `packages/worker/test/mcp.test.ts` prove each step in workerd, with no network.
 
 Still open: the owner must connect claude.ai, ChatGPT and Grok to a deployed Worker and record what each client does. The steps are below.
 
@@ -44,7 +44,7 @@ Still open: the owner must connect claude.ai, ChatGPT and Grok to a deployed Wor
 9. The callback calls `finishUpstream()`, which checks the `state` binding cookie and uses the state once. Kioku exchanges the code at GitHub with the verifier, calls `GET https://api.github.com/user` with a `User-Agent`, and checks the numeric `id` against `ALLOWED_GITHUB_IDS`. The GitHub token is then dropped.
 10. A user not on the allowlist goes back to the client with `error=access_denied`. Kioku sets no session and stores no grant.
 11. An allowed user gets a session cookie, and `completeAuthorization()` issues the grant with props `{ githubId, login, scopes, vaults: ['personal'] }`.
-12. The client exchanges the code with its PKCE verifier and calls `/mcp`. `whoami` returns `structuredContent` `{ githubId, login, scopes, vaults, clientId }`. `scopes` and `clientId` come from the verified token.
+12. The client exchanges the code with its PKCE verifier and calls `/mcp`. `memory_status` returns `structuredContent` with `githubId`, `login`, `scopes`, `clientId` and the `vaults` of the grant. `scopes` and `clientId` come from the verified token.
 
 ## What the tests prove
 
@@ -52,7 +52,7 @@ Still open: the owner must connect claude.ai, ChatGPT and Grok to a deployed Wor
 | --- | --- |
 | Metadata advertises CIMD (`client_id_metadata_document_supported` and `none`), DCR, S256 and revocation | `mcp.test.ts` discovery |
 | `/mcp` without a token gives `401` pointing at the resource metadata | `mcp.test.ts` |
-| Full DCR flow to `tools/call whoami` | `auth.test.ts` "registers, shows consent ..." |
+| Full DCR flow to `tools/call memory_status` | `auth.test.ts` "registers, shows consent ..." |
 | Wrong PKCE verifier at the token endpoint is refused | `auth.test.ts` |
 | Refresh tokens rotate; an old refresh token stops working; revocation ends access | `auth.test.ts` |
 | `insufficient_scope` for a token without `memory:read`; `memory:admin` implies `memory:read` | `auth.test.ts` |
@@ -99,9 +99,9 @@ The issuer is the origin of the request (`OAuthProvider` derives it). Use only t
 The owner does these steps. The other M0 spikes cover the remaining bindings in `packages/worker/cloudflare.config.ts`. [README.md](../../README.md), "Deploy", has the current commands. The client menu names below can change; I did not check them against the live apps.
 
 1. Deploy as [README.md](../../README.md), "Deploy", describes. One GitHub App holds both the local and the production callback URL.
-2. claude.ai: Settings, Connectors, Add custom connector. URL `https://<your-host>/mcp`. Then ask Claude to call `whoami`.
-3. ChatGPT: Settings, Apps and Connectors, Advanced, turn on Developer mode. Create a connector with URL `https://<your-host>/mcp` and OAuth authentication. Then call `whoami`.
-4. Grok: add a custom connector with URL `https://<your-host>/mcp` (see https://docs.x.ai/grok/connectors). Then call `whoami`.
+2. claude.ai: Settings, Connectors, Add custom connector. URL `https://<your-host>/mcp`. Then ask Claude to call `memory_status`.
+3. ChatGPT: Settings, Apps and Connectors, Advanced, turn on Developer mode. Create a connector with URL `https://<your-host>/mcp` and OAuth authentication. Then call `memory_status`.
+4. Grok: add a custom connector with URL `https://<your-host>/mcp` (see https://docs.x.ai/grok/connectors). Then call `memory_status`.
 
 ## What to record for each client
 
@@ -114,7 +114,7 @@ For claude.ai, ChatGPT and Grok, record:
 
 1. The registration method (CIMD or DCR), the client ID, the client name and the redirect host from the consent page.
 2. The scopes the client requested (the ticked boxes).
-3. Whether `whoami` returned the right `githubId`, `login` and `clientId`.
+3. Whether `memory_status` returned the right `githubId`, `login` and `clientId`.
 4. Whether the connection still works after one hour, when the access token expires and the client must use its refresh token.
 5. Any error page, with the time, so you can find it in Workers Logs.
 

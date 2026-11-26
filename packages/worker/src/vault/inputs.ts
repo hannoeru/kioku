@@ -71,11 +71,21 @@ export const editInputSchema = z.strictObject({
   ops: editOpsSchema,
 })
 
+export const readGlobSchema = z.string().trim().min(1).max(300)
+export const fromLineSchema = z.int().min(1).max(100_000)
+export const maxLinesSchema = z.int().min(1).max(100_000)
+export const readMaxBytesSchema = z.int().min(1_000).max(1_000_000)
+export const READ_MAX_BYTES_DEFAULT = 50_000
+
 export const readInputSchema = z.strictObject({
-  refs: refsSchema,
+  refs: refsSchema.optional(),
+  glob: readGlobSchema.optional(),
   include_links: z.boolean().default(true),
   version: z.int().positive().optional(),
-})
+  from_line: fromLineSchema.optional(),
+  max_lines: maxLinesSchema.optional(),
+  max_bytes: readMaxBytesSchema.default(READ_MAX_BYTES_DEFAULT),
+}).refine(input => (input.refs === undefined) !== (input.glob === undefined), 'pass ids or glob, not both and not neither').refine(input => input.glob === undefined || input.version === undefined, 'version needs ids, not glob')
 
 export const listSorts = ['updated', 'created', 'title'] as const
 

@@ -28,7 +28,7 @@ export interface SessionResponse {
 
 // POST /session/sign-out -> 204 and an expired __Host-kioku_session cookie.
 
-// GET /vaults, POST /vaults (201, 409 when the name exists), POST /vaults/:vault/default.
+// GET /vaults, POST /vaults (201, 409 when the name exists), PATCH /vaults/:vault (the description), POST /vaults/:vault/default.
 // The list puts the default vault first.
 export type { VaultInfo }
 export interface VaultsResponse {
@@ -38,6 +38,13 @@ export const createVaultBody = z.strictObject({
   name: z.string().regex(VAULT_NAME, 'A vault name is 1 to 32 lowercase letters, digits or hyphens, and starts with a letter.'),
 })
 export interface CreateVaultResponse {
+  vault: VaultInfo
+}
+export const VAULT_DESCRIPTION_MAX = 200
+export const editVaultBody = z.strictObject({
+  description: z.string().trim().max(VAULT_DESCRIPTION_MAX).regex(/^[^\r\n]*$/u, 'A vault description is one line.'),
+})
+export interface EditVaultResponse {
   vault: VaultInfo
 }
 
@@ -72,9 +79,9 @@ export interface SearchNotesResponse {
   results: SearchResult[]
 }
 
-// GET /vaults/:vault/notes/:id
+// GET /vaults/:vault/notes/:id. The whole note with its links; line ranges are an MCP read option only.
 export interface NoteResponse {
-  note: ReadNote
+  note: Omit<ReadNote, 'lines'>
 }
 
 // GET /vaults/:vault/notes/:id/versions

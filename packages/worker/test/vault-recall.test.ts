@@ -45,6 +45,8 @@ describe('read', () => {
     })).toEqual({
       notes: [],
       missing: ['nope/missing'],
+      skipped: [],
+      skipped_total: 0,
     })
     expect(await rejection(vault.read(actor, {
       refs: ['memory://work/a'],

@@ -32,6 +32,7 @@ describe('vault registry', () => {
     expect(vaults).toEqual([
       {
         name: 'personal',
+        description: '',
         created_at: expect.any(String),
         default: true,
       },
@@ -43,6 +44,7 @@ describe('vault registry', () => {
     const work = vaultName()
     expect(await registry.create(work)).toEqual({
       name: work,
+      description: '',
       created_at: expect.any(String),
       default: false,
     })
@@ -148,8 +150,8 @@ describe('grants limited to vaults', () => {
     const read = await tool(connection, 'memory_list', { vault: 'personal' })
     expect(read.isError).toBe(true)
 
-    const whoami = await tool(connection, 'whoami')
-    expect(whoami.structuredContent.vaults).toEqual([work])
+    const status = await tool(connection, 'memory_status')
+    expect(status.structuredContent.vaults.map((vault: { name: string }) => vault.name)).toEqual([work])
   })
 
   it('refuses vault and vaults together', async () => {

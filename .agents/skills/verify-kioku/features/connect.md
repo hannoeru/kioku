@@ -9,7 +9,7 @@ A client finds Kioku's OAuth server from a 401 on `/mcp`, registers, sees a per-
 - `discovery` advertises CIMD, DCR and S256 PKCE.
 - `register` accepts Dynamic Client Registration.
 - `consent` shows an escaped, unframeable consent page with the client's trust level.
-- `pat` accepts a `kioku_pat_` token, and `whoami` shows its scopes and `pat:<id>`.
+- `pat` accepts a `kioku_pat_` token, and `memory_status` shows its scopes, `pat:<id>` and its vaults.
 - `scope-refusal` refuses a write over a read-only token with a tool error that names the scope.
 
 ## How to get to it (user POV)
@@ -37,7 +37,7 @@ Preconditions:
   - the warning about `127.0.0.1`
   - a checked `memory:read` box
   - `Vault: personal`
-- **PAT.** Run `$V mcp $RUN whoami`. The `structuredContent` is `{"githubId":1,"login":"verify","scopes":[...3 scopes],"vaults":["personal"],"clientId":"pat:<uuid>","clientName":"verify"}`. `verify` is the name the helper gives each PAT. The text names the client as `Client: "verify".`
+- **PAT.** Run `$V mcp $RUN memory_status`. The `structuredContent` is `{"githubId":1,"login":"verify","scopes":[...3 scopes],"clientId":"pat:<uuid>","clientName":"verify","vaults":[{"name":"personal","description":"","notes":{...},"waiting_for_vectors":<n>,"sync":null}]}`. `verify` is the name the helper gives each PAT. The text names the client as `Client: "verify".`
 - **Scope refusal.** Run `RO=$($V token $RUN memory:read)`, then `KIOKU_VERIFY_TOKEN=$RO $V mcp $RUN memory_write '{"title":"x","body":"y","type":"note"}'`. The result has `isError: true` and text that starts with `Refused: memory_write needs the memory:write scope`.
 
 ## Gotchas

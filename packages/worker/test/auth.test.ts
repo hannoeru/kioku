@@ -271,7 +271,7 @@ afterEach(() => {
 })
 
 describe('dynamic client registration flow', () => {
-  it('registers, shows consent, signs in with GitHub, exchanges the code and calls whoami', async () => {
+  it('registers, shows consent, signs in with GitHub, exchanges the code and calls memory_status', async () => {
     const clientId = await registerClient()
     const browser = new Browser(call)
     const { response: consent, authorization } = await startAuthorization(browser, clientId)
@@ -312,32 +312,40 @@ describe('dynamic client registration flow', () => {
     expect(tokens.resource).toBe(resource)
     expect(tokens.refresh_token).toBeTruthy()
 
-    const result = await rpcResult(await mcpCall(tokens.access_token, 'tools/call', { name: 'whoami', arguments: {} }))
+    const result = await rpcResult(await mcpCall(tokens.access_token, 'tools/call', { name: 'memory_status', arguments: {} }))
     expect(result.result.structuredContent).toEqual({
       githubId: owner.id,
       login: owner.login,
       scopes: ['memory:read', 'memory:write'],
-      vaults: ['personal'],
       clientId,
       clientName: 'Test <b>client</b>',
+      vaults: [
+        {
+          name: 'personal',
+          description: '',
+          notes: { active: 0, superseded: 0, archived: 0 },
+          waiting_for_vectors: 0,
+          sync: null,
+        },
+      ],
     })
     expect(result.result.content[0].text).toContain('owner')
     expect(result.result.content[0].text).toContain('Client: "Test <b>client</b>".')
   })
 
-  it('advertises whoami as a read-only tool with an output schema', async () => {
+  it('advertises memory_status as a read-only tool with an output schema', async () => {
     const { tokens } = await fullSignIn(new Browser(call), await registerClient())
     const listed = await rpcResult(await mcpCall(tokens.access_token, 'tools/list'))
-    const whoami = listed.result.tools.find((tool: { name: string }) => tool.name === 'whoami')
-    expect(whoami.annotations.readOnlyHint).toBe(true)
-    expect(Object.keys(whoami.outputSchema.properties)).toEqual([
+    const status = listed.result.tools.find((tool: { name: string }) => tool.name === 'memory_status')
+    expect(status.annotations.readOnlyHint).toBe(true)
+    expect(Object.keys(status.outputSchema.properties)).toEqual([
       'githubId',
       'login',
       'scopes',
-      'vaults',
       'clientId',
       'clientName',
       'clientDomain',
+      'vaults',
     ])
   })
 
@@ -464,10 +472,10 @@ describe('client names in provenance', () => {
     const hostile = `\u0000 Evil\u0007\n\tApp\u202E\u200B ${'x'.repeat(500)}\r\n`
     const clientId = await registerClient(claudeCallback, hostile)
     const { tokens } = await fullSignIn(new Browser(call), clientId)
-    const whoami = await rpcResult(await mcpCall(tokens.access_token, 'tools/call', { name: 'whoami', arguments: {} }))
+    const status = await rpcResult(await mcpCall(tokens.access_token, 'tools/call', { name: 'memory_status', arguments: {} }))
     const expected = `Evil App ${'x'.repeat(71)}`
     expect(expected).toHaveLength(80)
-    expect(whoami.result.structuredContent.clientName).toBe(expected)
+    expect(status.result.structuredContent.clientName).toBe(expected)
     expect((await writeNote(tokens.access_token, 'Hostile provenance')).client_name).toBe(expected)
   })
 
@@ -503,8 +511,8 @@ describe('client names in provenance', () => {
       verifier,
       state: 'legacy',
     }, code)).json<{ access_token: string }>()
-    const whoami = await rpcResult(await mcpCall(tokens.access_token, 'tools/call', { name: 'whoami', arguments: {} }))
-    expect(whoami.result.structuredContent).toMatchObject({ clientId, clientName: clientId })
+    const status = await rpcResult(await mcpCall(tokens.access_token, 'tools/call', { name: 'memory_status', arguments: {} }))
+    expect(status.result.structuredContent).toMatchObject({ clientId, clientName: clientId })
     expect(await writeNote(tokens.access_token, 'Legacy provenance')).toEqual({ client: clientId, client_name: clientId })
   })
 })
@@ -533,7 +541,7 @@ describe('client ID metadata document flow', () => {
 
     const callback = await signInAtGithub(browser, await submitConsent(browser, page, 'approve'))
     const tokens = await (await exchangeCode(authorization, clientRedirect(callback, authorization).get('code') ?? '')).json<{ access_token: string }>()
-    const result = await rpcResult(await mcpCall(tokens.access_token, 'tools/call', { name: 'whoami', arguments: {} }))
+    const result = await rpcResult(await mcpCall(tokens.access_token, 'tools/call', { name: 'memory_status', arguments: {} }))
     expect(result.result.structuredContent).toMatchObject({
       clientId,
       clientName: 'Example CIMD client',
@@ -749,8 +757,8 @@ describe('consent', () => {
 
     const summary = await oauthHelpers().unwrapToken<{ vaults: string[] }>(tokens.access_token)
     expect(summary?.grant.props.vaults).toEqual(['personal', 'work'])
-    const whoami = await rpcResult(await mcpCall(tokens.access_token, 'tools/call', { name: 'whoami', arguments: {} }))
-    expect(whoami.result.structuredContent.vaults).toEqual(['personal', 'work'])
+    const status = await rpcResult(await mcpCall(tokens.access_token, 'tools/call', { name: 'memory_status', arguments: {} }))
+    expect(status.result.structuredContent.vaults.map((vault: { name: string }) => vault.name)).toEqual(['personal', 'work'])
   })
 
   it('gives a client that the owner allowed only work no access to personal', async () => {
@@ -827,7 +835,7 @@ describe('gitHub token handling', () => {
     const clientId = await registerClient()
     const browser = new Browser(call)
     const { tokens } = await fullSignIn(browser, clientId)
-    await mcpCall(tokens.access_token, 'tools/call', { name: 'whoami', arguments: {} })
+    await mcpCall(tokens.access_token, 'tools/call', { name: 'memory_status', arguments: {} })
 
     expect(seen.join('\n')).not.toContain(githubToken)
     expect((await allKvValues()).join('\n')).not.toContain(githubToken)

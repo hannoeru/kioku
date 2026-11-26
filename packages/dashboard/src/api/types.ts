@@ -10,6 +10,7 @@ export type {
   CreateVaultResponse,
   DriftReport,
   EditNoteResponse,
+  EditVaultResponse,
   ForgetNoteResponse,
   ListNotesResponse,
   NoteResponse,
@@ -39,6 +40,7 @@ export type ForgetNoteBody = Input<typeof Contract.forgetNoteBody>
 export type UnarchiveNoteBody = Input<typeof Contract.unarchiveNoteBody>
 export type CreateTokenBody = Input<typeof Contract.createTokenBody>
 export type CreateVaultBody = Input<typeof Contract.createVaultBody>
+export type EditVaultBody = Input<typeof Contract.editVaultBody>
 
 export type SyncStatusResponse = Contract.SyncStatusResponse
 export type SyncIssue = SyncStatusResponse['issues'][number]
@@ -56,6 +58,7 @@ export type MemoryScope = CreateTokenBody['scopes'][number]
 export type ExpiryDays = NonNullable<CreateTokenBody['expires_in_days']>
 
 export const API_BASE: typeof Contract.API_BASE = '/api/v1'
+export const VAULT_DESCRIPTION_MAX: typeof Contract.VAULT_DESCRIPTION_MAX = 200
 export const CSRF_HEADER: typeof Contract.CSRF_HEADER = 'X-Kioku-CSRF'
 
 export const noteTypes = [

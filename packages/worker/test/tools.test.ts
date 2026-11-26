@@ -21,7 +21,7 @@ async function auditRows(vault: string) {
 }
 
 describe('tool surface', () => {
-  it('lists whoami and the 7 memory tools, each with an output schema and annotations', async () => {
+  it('lists the 8 memory tools, each with an output schema and annotations', async () => {
     const { tools } = await rpc(await patConnection(['memory:read']), 'tools/list')
     const byName = new Map<string, any>(tools.map((entry: { name: string }) => [entry.name, entry]))
     expect([
@@ -33,8 +33,8 @@ describe('tool surface', () => {
       'memory_list',
       'memory_read',
       'memory_search',
+      'memory_status',
       'memory_write',
-      'whoami',
     ])
     for (const entry of byName.values()) {
       expect(entry.outputSchema.type).toBe('object')

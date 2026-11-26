@@ -2,24 +2,45 @@ import type { OAuthResourceAuth, OAuthResourceContext } from '@cloudflare/worker
 import type { AuthProps } from '../auth/props'
 import { insufficientScope } from '@cloudflare/workers-oauth-provider'
 import { createMcpHandler } from 'agents/mcp/server'
+import { env as workerEnv } from 'cloudflare:workers'
 import { parseSignInConfig } from '../auth/config'
 import { defaultScopes, hasScopes } from '../auth/scopes'
+import { serverInstructions } from './instructions'
 import { createKiokuServer } from './server'
+import { vaultOverviews } from './status'
+
+// The requests whose result carries the server instructions: initialize (2025 protocol) and server/discover (2026 protocol).
+const instructionMethods = new Set(['initialize', 'server/discover'])
+
+async function wantsInstructions(request: Request): Promise<boolean> {
+  if (request.method !== 'POST')
+    return false
+  try {
+    const { method } = await request.clone().json<{ method?: unknown }>()
+    return typeof method === 'string' && instructionMethods.has(method)
+  }
+  catch {
+    return false
+  }
+}
 
 export function mcpApiHandler(publicOrigin: string) {
-  const mcpHandler = createMcpHandler(createKiokuServer, {
+  const options = {
     route: '/mcp',
     allowedHostnames: [new URL(publicOrigin).hostname],
-  })
+  }
 
   return {
-    fetch(request: Request, env: Env, ctx: ExecutionContext) {
+    async fetch(request: Request, env: Env, ctx: ExecutionContext) {
       const { auth, props } = ctx as OAuthResourceContext<AuthProps>
       if (!parseSignInConfig(env).allowedGithubIds.has(props.githubId))
         return invalidToken(auth)
       if (!hasScopes(auth.scope, ['memory:read']))
         return insufficientScope(auth, ['memory:read'])
-      return mcpHandler(request, env, ctx)
+      const instructions = await wantsInstructions(request)
+        ? serverInstructions(await vaultOverviews(workerEnv, props.vaults))
+        : undefined
+      return createMcpHandler(context => createKiokuServer(context, instructions), options)(request, env, ctx)
     },
   }
 }

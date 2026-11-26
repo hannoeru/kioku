@@ -4,7 +4,7 @@ import type { AuthBindings } from '../../auth/routes'
 import type { TokenRecord } from '../../tokens/store'
 import type { Actor } from '../../vault/model'
 import type { VaultInfo } from '../../vault/registry'
-import type { ApiError, AuditResponse, ClientsResponse, CreateNoteResponse, CreateTokenResponse, CreateVaultResponse, DriftReport, EditNoteResponse, ForgetNoteResponse, ListNotesResponse, NoteResponse, NoteVersionResponse, RestoreNoteResponse, SearchNotesResponse, SessionResponse, SyncStatusResponse, TokensResponse, TokenSummary, UnarchiveNoteResponse, VaultsResponse, VersionsResponse } from './contract'
+import type { ApiError, AuditResponse, ClientsResponse, CreateNoteResponse, CreateTokenResponse, CreateVaultResponse, DriftReport, EditNoteResponse, EditVaultResponse, ForgetNoteResponse, ListNotesResponse, NoteResponse, NoteVersionResponse, RestoreNoteResponse, SearchNotesResponse, SessionResponse, SyncStatusResponse, TokensResponse, TokenSummary, UnarchiveNoteResponse, VaultsResponse, VersionsResponse } from './contract'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { parseSignInConfig } from '../../auth/config'
@@ -20,7 +20,7 @@ import { vaultStub } from '../../vault/stub'
 import { exportResponse } from '../export'
 import { importFiles, readImportBody } from '../import'
 import { listClients, revokeClient } from './clients'
-import { auditQuery, createNoteBody, createTokenBody, createVaultBody, CSRF_HEADER, editNoteBody, forgetNoteBody, listNotesQuery, restoreNoteBody, searchNotesQuery, unarchiveNoteBody } from './contract'
+import { auditQuery, createNoteBody, createTokenBody, createVaultBody, CSRF_HEADER, editNoteBody, editVaultBody, forgetNoteBody, listNotesQuery, restoreNoteBody, searchNotesQuery, unarchiveNoteBody } from './contract'
 import { ApiFailure, toApiFailure } from './errors'
 
 interface V1 {
@@ -141,6 +141,15 @@ export function apiV1Routes(publicOrigin: string) {
     return c.json({ vault } satisfies CreateVaultResponse, 201)
   })
 
+  app.patch('/vaults/:vault', async (c) => {
+    const { description } = await jsonBody(c, editVaultBody)
+    const name = vaultName(c)
+    const vault = await vaultRegistry(c.env).describe(name, description)
+    if (!vault)
+      throw new ApiFailure('not_found', `No vault is named ${JSON.stringify(name)}.`)
+    return c.json({ vault } satisfies EditVaultResponse)
+  })
+
   app.post('/vaults/:vault/default', async (c) => {
     const registry = vaultRegistry(c.env)
     await registry.setDefault(vaultName(c))
@@ -178,9 +187,9 @@ export function apiV1Routes(publicOrigin: string) {
       refs: [id],
       include_links: true,
     })
-    const note = notes[0]
-    if (!note)
+    if (!notes[0])
       throw new ApiFailure('not_found', `Note ${id} does not exist.`)
+    const { lines: _lines, ...note } = notes[0]
     return c.json({ note } satisfies NoteResponse)
   })
 

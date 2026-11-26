@@ -88,7 +88,7 @@ Kioku is my long-term memory, shared by all my AI tools. Use the Kioku connector
 
 ## Test it
 
-1. In a new chat, turn on Kioku and ask: "Call Kioku whoami." The answer names your GitHub account, your vaults and your scopes. Check that the scopes include `memory:write`.
+1. In a new chat, turn on Kioku and ask: "Call Kioku memory_status." The answer names your GitHub account, your scopes and your vaults with their note counts. Check that the scopes include `memory:write`.
 2. Ask: "Remember that I prefer short answers." Open your Kioku dashboard. The new note is at the top of **Notes**.
 3. Open the other app, or a new chat, and ask: "How do I like answers?" The agent finds the note in Kioku.
 
@@ -106,7 +106,7 @@ Kioku lets in only the GitHub user IDs in its allowlist. Add yours as [operation
 
 ### The agent cannot save
 
-The agent gets an error that says it needs the `memory:write` scope, or `whoami` shows only `memory:read`. The app connected without `memory:write`.
+The agent gets an error that says it needs the `memory:write` scope, or `memory_status` shows only `memory:read`. The app connected without `memory:write`.
 
 1. In the Kioku dashboard, open **Settings**, **Connected clients**, and revoke the app.
 2. In the app, remove the Kioku connector and add it again.

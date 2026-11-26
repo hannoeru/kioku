@@ -42,7 +42,7 @@ export function registerNoteResources(server: McpServer, caller: Caller | undefi
     const note = notes[0]
     if (!note)
       throw new ResourceNotFoundError(uri.href)
-    const { content_hash: _hash, links: _links, ...mirror } = note
+    const { content_hash: _hash, links: _links, lines: _lines, ...mirror } = note
     return {
       contents: [
         {
