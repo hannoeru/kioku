@@ -2,6 +2,7 @@ import type { VaultDurableObject } from '../src/vault'
 import { runInDurableObject } from 'cloudflare:test'
 import { describe, expect, it } from 'vitest'
 import { extractDerived } from '../src/markdown/derived'
+import { vectorOf } from './fixtures/semantic'
 import { actor, created, note, openVault, rejection, testVaultName } from './fixtures/vault'
 
 async function derive(vault: DurableObjectStub<VaultDurableObject>, id: string): Promise<void> {
@@ -141,7 +142,7 @@ describe('list', () => {
 })
 
 describe('search', () => {
-  it('returns snippet-first results with 1 or 2 matching lines', async () => {
+  it('returns snippet-first results with 1 or 2 matching lines and the body line of the first one', async () => {
     const vault = openVault()
     const { id } = await created(vault, note('Cloudflare 東京 データセンター', 'Intro.\nCloudflare has a data center in 東京 (NRT).\nOther line.\nAlso 東京 again.\nLast 東京.', {
       tags: ['cloudflare'],
@@ -155,8 +156,53 @@ describe('search', () => {
       status: 'active',
       updated_at: expect.any(String),
       score: expect.any(Number),
+      line: 2,
       snippet: ['Cloudflare has a data center in 東京 (NRT).', 'Also 東京 again.'],
     })
+  })
+
+  it('counts the line of the snippet in the body, blank lines included, and gives the first line when no line matches', async () => {
+    const vault = openVault()
+    await created(vault, note('Release steps', '# Release\n\nTag the commit.\n\n  Then publish the package.'))
+    const [byBody] = await vault.search(actor, {
+      searches: [
+        { type: 'lex', query: 'publish' },
+      ],
+    })
+    expect(byBody).toMatchObject({
+      line: 5,
+      snippet: ['Then publish the package.'],
+    })
+    const [byTitle] = await vault.search(actor, { query: 'Release steps' })
+    expect(byTitle).toMatchObject({
+      line: 1,
+      snippet: ['# Release'],
+    })
+  })
+
+  it('refuses a search with both query and searches, or with neither', async () => {
+    const vault = openVault()
+    expect(await rejection(vault.search(actor, {
+      query: 'a',
+      searches: [
+        { type: 'lex', query: 'a' },
+      ],
+    }))).toMatch(/exactly one of query and searches/u)
+    expect(await rejection(vault.search(actor, {}))).toMatch(/exactly one of query and searches/u)
+  })
+
+  it('refuses a vector count that does not match the vec and hyde items', async () => {
+    const vault = openVault()
+    expect(await rejection(vault.search(actor, {
+      searches: [
+        { type: 'lex', query: 'a' },
+        { type: 'vec', query: 'b' },
+        { type: 'hyde', query: 'c' },
+      ],
+      vectors: [
+        vectorOf(1),
+      ],
+    }))).toMatch(/one query vector for each/u)
   })
 
   it('still runs english and japanese search through both fts tables', async () => {

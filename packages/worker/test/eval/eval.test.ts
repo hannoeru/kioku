@@ -1,5 +1,5 @@
 import type { ModeReport, QueryRun } from './metrics'
-import type { QueryKind } from './types'
+import type { EvalQuery, QueryKind } from './types'
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vitest'
@@ -10,14 +10,25 @@ import { SIMILAR_MEANING_HITS, SIMILAR_MEANING_MIN } from '../../src/vault/store
 import { tool } from '../fixtures/mcp'
 import { dedupProbes } from './dedup'
 import { expectCacheCurrent, loadEvalVault } from './harness'
-import { modeReport, modeTable, negativeTable, sweepTable, thresholdSweep } from './metrics'
+import { holdOut, modeReport, modeTable, negativeTable, sweepTable, thresholdSweep } from './metrics'
 import { queries } from './queries'
+import { lex, vec } from './types'
 
-const searchModes = {
-  keyword: { mode: 'keyword', used: 'keyword' },
-  vector: { mode: 'semantic', used: 'semantic' },
-  hybrid: { mode: 'auto', used: 'hybrid' },
-} as const
+// keyword and vector are one lex or one vec item of the query text, hybrid is the plain query, typed is the fixed searches of the query.
+const searchInputs: Record<string, (query: EvalQuery) => Record<string, unknown>> = {
+  keyword: query => ({
+    searches: [
+      lex(query.query),
+    ],
+  }),
+  vector: query => ({
+    searches: [
+      vec(query.query),
+    ],
+  }),
+  hybrid: query => ({ query: query.query }),
+  typed: query => ({ searches: query.searches }),
+}
 
 const SEARCH_LIMIT = 10
 const KEYWORD_STRONG: QueryKind[] = ['exact', 'short_ja']
@@ -32,22 +43,29 @@ const THRESHOLDS = [
   0.9,
 ]
 
-it('hybrid search ranks the eval set at least as well as keyword-only search, and dedup by meaning flags no false duplicate', { timeout: 300_000 }, async () => {
+it('hybrid search ranks the eval set at least as well as keyword-only search, typed searches at least as well as hybrid, and dedup by meaning flags no false duplicate', { timeout: 300_000 }, async () => {
   const vault = await loadEvalVault()
 
   const reports: Record<string, ModeReport> = {}
-  for (const [name, { mode, used }] of Object.entries(searchModes)) {
+  const runsOf: Record<string, QueryRun[]> = {}
+  for (const [name, input] of Object.entries(searchInputs)) {
     const runs: QueryRun[] = []
     for (const query of queries) {
-      const found = await tool(vault.connection, 'memory_search', { query: query.query, mode, limit: SEARCH_LIMIT })
-      expect(found.structuredContent.mode_used, `${query.id} ran ${name} search`).toBe(used)
+      const found = await tool(vault.connection, 'memory_search', {
+        ...input(query),
+        limit: SEARCH_LIMIT,
+      })
+      expect(found.structuredContent.notice, `${query.id} ran ${name} search without a keyword fallback`).toBeUndefined()
       runs.push({
         query,
         ranked: found.structuredContent.results.map((hit: { path: string }) => hit.path),
       })
     }
+    runsOf[name] = runs
     reports[name] = modeReport(runs)
   }
+  const heldOutIds = new Set(holdOut(queries).heldOut.map(query => query.id))
+  const heldOut = (name: string) => modeReport(runsOf[name]!.filter(run => heldOutIds.has(run.query.id)))
 
   const pairs = []
   for (const probe of dedupProbes) {
@@ -55,7 +73,9 @@ it('hybrid search ranks the eval set at least as well as keyword-only search, an
       dedupText(probe.title, probe.body),
     ])
     const hits = await runInDurableObject(vault.stub, (_instance, state) =>
-      nearestNotes(state.storage.sql, unitVector(vector!), { where: `notes.status = 'active'`, params: [] }, SIMILAR_MEANING_HITS))
+      nearestNotes(state.storage.sql, [
+        unitVector(vector!),
+      ], { where: `notes.status = 'active'`, params: [] }, SIMILAR_MEANING_HITS)[0]!)
     pairs.push({ ...probe, score: hits.find(hit => hit.id === vault.ids.get(probe.existing))?.score ?? null })
   }
   const sweep = thresholdSweep(pairs, [
@@ -77,11 +97,21 @@ it('hybrid search ranks the eval set at least as well as keyword-only search, an
   await expectCacheCurrent()
   console.warn(`KIOKU_EVAL_REPORT ${JSON.stringify({
     modes: modeTable(reports),
+    heldOut: modeTable({
+      hybrid: heldOut('hybrid'),
+      typed: heldOut('typed'),
+    }),
     negative: negativeTable(reports),
     dedup: `${sweepTable(sweep)}\n\nSIMILAR_MEANING_MIN is ${SIMILAR_MEANING_MIN}. Pair scores (duplicate, score): ${pairs.map(pair => `${pair.id} ${pair.duplicate ? 'dup' : 'not'} ${pair.score?.toFixed(3) ?? '-'}`).join(', ')}.`,
   })}`)
 
-  const { keyword, hybrid } = reports
+  const { keyword, hybrid, typed } = reports
+  expect(typed!.overall.recallAt5, 'typed recall@5 is not below hybrid').toBeGreaterThanOrEqual(hybrid!.overall.recallAt5)
+  expect(typed!.overall.mrr, 'typed MRR is not below hybrid').toBeGreaterThanOrEqual(hybrid!.overall.mrr)
+  for (const kind of KEYWORD_STRONG) {
+    expect(typed!.byKind[kind]!.recallAt5, `typed recall@5 on ${kind} queries is not below hybrid`).toBeGreaterThanOrEqual(hybrid!.byKind[kind]!.recallAt5)
+    expect(typed!.byKind[kind]!.mrr, `typed MRR on ${kind} queries is not below hybrid`).toBeGreaterThanOrEqual(hybrid!.byKind[kind]!.mrr)
+  }
   expect(hybrid!.overall.recallAt5, 'hybrid recall@5 is not below keyword-only').toBeGreaterThanOrEqual(keyword!.overall.recallAt5)
   expect(hybrid!.overall.mrr, 'hybrid MRR is not below keyword-only').toBeGreaterThanOrEqual(keyword!.overall.mrr)
   for (const kind of KEYWORD_STRONG) {

@@ -1,18 +1,17 @@
-import type { HybridSearchInput, SearchModeUsed } from '../search/hybrid'
+import type { SearchRequest } from '../search/hybrid'
 import type { ContextInput } from '../vault/inputs'
 import type { Actor } from '../vault/model'
 import type { ContextItem, ContextResult, SearchResult } from '../vault/recall'
 import { env } from 'cloudflare:workers'
 import { reciprocalRankFusion } from '../search/fuse'
-import { hybridSearch, topicVector } from '../search/hybrid'
+import { embedSearch, searchVault, topicVector } from '../search/hybrid'
 import { budgetTokensSchema } from '../vault/inputs'
 import { vaultStub } from '../vault/stub'
 
 export type VaultHit = SearchResult & { vault: string }
 
 export interface FannedSearch {
-  mode_used: SearchModeUsed
-  notices: string[]
+  notice?: string
   results: VaultHit[]
 }
 
@@ -20,28 +19,24 @@ function hitKey(vault: string, id: string): string {
   return `${vault}\u0000${id}`
 }
 
+// The Worker embeds the semantic texts once and sends the same query vectors to each vault.
 // One vault keeps the scores of its own ranking. Several vaults have no common score scale, so their
 // ranked lists are fused by rank alone with reciprocal rank fusion. The stable sort breaks a tie in the
 // order the caller gave the vaults.
-export async function searchVaults(vaults: readonly string[], actor: Actor, input: HybridSearchInput): Promise<FannedSearch> {
+export async function searchVaults(vaults: readonly string[], actor: Actor, input: SearchRequest): Promise<FannedSearch> {
+  const embedded = await embedSearch(vaults, input)
   const found = await Promise.all(vaults.map(async vault => ({
     vault,
-    ...await hybridSearch(vault, actor, input),
+    results: await searchVault(vault, actor, input, embedded),
   })))
-  const notices = found.flatMap(({ vault, notice }) => notice === undefined
-    ? []
-    : [
-        vaults.length === 1
-          ? notice
-          : `${vault}: ${notice}`,
-      ])
-  const modes = new Set(found.map(({ mode_used }) => mode_used))
-  const mode_used = modes.size === 1
-    ? found[0]!.mode_used
-    : 'keyword'
+  const notice = embedded.notice
   const hits = found.flatMap(({ vault, results }) => results.map(hit => ({ ...hit, vault })))
-  if (vaults.length === 1)
-    return { mode_used, notices, results: hits }
+  if (vaults.length === 1) {
+    return {
+      ...(notice && { notice }),
+      results: hits,
+    }
+  }
 
   const fused = reciprocalRankFusion(found.map(({ vault, results }) => ({
     ids: results.map(hit => hitKey(vault, hit.id)),
@@ -54,7 +49,10 @@ export async function searchVaults(vaults: readonly string[], actor: Actor, inpu
     }))
     .sort((a, b) => b.score - a.score)
     .slice(0, input.limit)
-  return { mode_used, notices, results }
+  return {
+    ...(notice && { notice }),
+    results,
+  }
 }
 
 export type VaultContextItem = ContextItem & { vault: string }

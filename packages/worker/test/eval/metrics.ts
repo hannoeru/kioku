@@ -26,6 +26,21 @@ export interface ModeReport {
   negative: NegativeScore
 }
 
+// Every third query of each kind, for checks that the ranking was not tuned on.
+export function holdOut(all: EvalQuery[]): { tune: EvalQuery[], heldOut: EvalQuery[] } {
+  const seen = new Map<QueryKind, number>()
+  const tune: EvalQuery[] = []
+  const heldOut: EvalQuery[] = []
+  for (const query of all) {
+    const index = seen.get(query.kind) ?? 0
+    seen.set(query.kind, index + 1);
+    (index % 3 === 2
+      ? heldOut
+      : tune).push(query)
+  }
+  return { tune, heldOut }
+}
+
 export function recallAt(run: QueryRun, depth = RECALL_DEPTH): number {
   const top = new Set(run.ranked.slice(0, depth))
   return run.query.relevant.filter(path => top.has(path)).length / run.query.relevant.length

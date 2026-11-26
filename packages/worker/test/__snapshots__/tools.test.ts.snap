@@ -68,7 +68,12 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
       "openWorldHint": false,
       "readOnlyHint": true,
     },
-    "description": "Find notes by keywords and by meaning, and return short snippets with IDs, scores and status. Use it before you write, and when you need a fact you may have saved before. Then call memory_read for the full text of the notes you need. Superseded and archived notes are left out unless filters.status asks for them. Do not use it to browse a folder; use memory_list for that.",
+    "description": "Find notes and return snippets with IDs, scores, status and line (the body line where the snippet starts; read on with memory_read). Use it before you write, and to recall facts. Superseded and archived notes are left out unless filters.status asks for them. To browse a folder, use memory_list.
+Pass query, or searches: typed items { type, query }, strongest first.
+- lex: keywords. "exact phrase", -term or -"phrase" to exclude, term* for a prefix.
+- vec: a question, matched by meaning.
+- hyde: 1 to 3 sentences that look like the note you expect, in the language of the notes. Use it when the note can use other words or another language than the question.
+Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","query":"why did production slow down"}]",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
@@ -165,21 +170,40 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
           "minimum": 1,
           "type": "integer",
         },
-        "mode": {
-          "default": "auto",
-          "description": ""auto" fuses keyword and semantic search. "keyword" finds exact words only. "semantic" finds notes by meaning only. A note written in the last few seconds can be missing from semantic results.",
-          "enum": [
-            "auto",
-            "keyword",
-            "semantic",
-          ],
-          "type": "string",
-        },
         "query": {
-          "description": "Words, names, IDs, error strings or a question. Japanese and English both work.",
+          "description": "Words, names, IDs, error strings or a question, in any language. Kioku runs keyword and meaning search on it.",
           "maxLength": 1000,
           "minLength": 1,
           "type": "string",
+        },
+        "searches": {
+          "description": "Typed searches instead of query. The first item counts double.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "query": {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string",
+              },
+              "type": {
+                "enum": [
+                  "lex",
+                  "vec",
+                  "hyde",
+                ],
+                "type": "string",
+              },
+            },
+            "required": [
+              "type",
+              "query",
+            ],
+            "type": "object",
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "type": "array",
         },
         "vault": {
           "description": "Vault name. Default: the first vault of this connection.",
@@ -207,9 +231,6 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
           "description": "Several vault names, or "*" for every vault of this connection (whoami lists them). Use it instead of vault.",
         },
       },
-      "required": [
-        "query",
-      ],
       "type": "object",
     },
     "name": "memory_search",
@@ -217,14 +238,6 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
       "properties": {
-        "mode_used": {
-          "enum": [
-            "keyword",
-            "hybrid",
-            "semantic",
-          ],
-          "type": "string",
-        },
         "notice": {
           "type": "string",
         },
@@ -234,6 +247,9 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
             "properties": {
               "id": {
                 "type": "string",
+              },
+              "line": {
+                "type": "number",
               },
               "path": {
                 "type": "string",
@@ -292,6 +308,7 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
               "path",
               "updated_at",
               "score",
+              "line",
               "snippet",
             ],
             "type": "object",
@@ -307,7 +324,6 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
       },
       "required": [
         "vaults",
-        "mode_used",
         "results",
       ],
       "type": "object",

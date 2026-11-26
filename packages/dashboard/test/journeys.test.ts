@@ -64,10 +64,9 @@ describe('dashboard journeys', () => {
     expect(app.wrapper.text()).not.toContain('Show more notes')
   })
 
-  it('shows which search mode answered and the server notice', async () => {
+  it('shows the result count and the server notice', async () => {
     const server = new FakeServer().on('GET /api/v1/vaults/personal/search', {
-      mode_used: 'keyword',
-      notice: 'Meaning search is not available, so this used keyword search.',
+      notice: 'Semantic search failed (timeout), so this used keyword search.',
       results: [
         {
           id: noteId,
@@ -77,14 +76,15 @@ describe('dashboard journeys', () => {
           status: 'active',
           updated_at: '2026-11-21T09:00:00.000Z',
           score: 1,
+          line: 3,
           snippet: ['Durable Objects hold the vault.'],
         },
       ],
     })
-    const app = await open('/vaults/personal/search?q=保存先&mode=semantic', server)
-    expect(server.callsTo('GET /api/v1/vaults/personal/search')[0]!.query.get('mode')).toBe('semantic')
-    expect(app.wrapper.text()).toContain('found by keyword search')
-    expect(app.wrapper.text()).toContain('Meaning search is not available')
+    const app = await open('/vaults/personal/search?q=保存先', server)
+    expect(Object.fromEntries(server.callsTo('GET /api/v1/vaults/personal/search')[0]!.query)).toEqual({ q: '保存先' })
+    expect(app.wrapper.text()).toContain('1 result.')
+    expect(app.wrapper.text()).toContain('Semantic search failed (timeout)')
     expect(app.wrapper.text()).toContain('Durable Objects hold the vault.')
   })
 
@@ -92,7 +92,6 @@ describe('dashboard journeys', () => {
     const server = new FakeServer()
       .on('GET /api/v1/vaults/personal/notes', { items: [], next_cursor: null })
       .on('GET /api/v1/vaults/personal/search', {
-        mode_used: 'hybrid',
         results: [
           {
             id: noteId,
@@ -102,6 +101,7 @@ describe('dashboard journeys', () => {
             status: 'active',
             updated_at: '2026-11-21T09:00:00.000Z',
             score: 1,
+            line: 1,
             snippet: [],
           },
         ],

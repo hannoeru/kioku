@@ -7,10 +7,12 @@ import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import { RANKING } from '../../src/search/fuse'
 import { embedTexts } from '../../src/semantic/embed'
+import { semanticTexts } from '../../src/vault/inputs'
 import { actor } from '../fixtures/vault'
 import { expectCacheCurrent, loadEvalVault } from './harness'
-import { modeReport, modeTable } from './metrics'
+import { holdOut, modeReport, modeTable } from './metrics'
 import { queries } from './queries'
+import { lex, vec } from './types'
 
 type Weights = Pick<typeof RANKING, 'keyword' | 'vector' | 'rrfK' | 'vectorMinScore'>
 
@@ -20,21 +22,8 @@ const GRID = {
   rrfK: [5, 10, 20, 60],
   vectorMinScore: [0, 0.35, 0.4, 0.45, 0.5],
 }
+const FIRST_SEARCH = [1, 1.5, 2, 3, 4]
 const KEYWORD_STRONG: QueryKind[] = ['exact', 'short_ja']
-
-function holdOut(all: EvalQuery[]): { tune: EvalQuery[], heldOut: EvalQuery[] } {
-  const seen = new Map<QueryKind, number>()
-  const tune: EvalQuery[] = []
-  const heldOut: EvalQuery[] = []
-  for (const query of all) {
-    const index = seen.get(query.kind) ?? 0
-    seen.set(query.kind, index + 1);
-    (index % 3 === 2
-      ? heldOut
-      : tune).push(query)
-  }
-  return { tune, heldOut }
-}
 
 function combos(): Weights[] {
   return GRID.keyword.flatMap(keyword => GRID.vector.flatMap(vector => GRID.rrfK.flatMap(rrfK => GRID.vectorMinScore.map(vectorMinScore => ({
@@ -60,9 +49,13 @@ function label(weights: Weights): string {
 describe.runIf(import.meta.env.MODE === 'tune')('ranking weights', () => {
   it('searches the fusion weights on two thirds of the queries and checks them on the held-out third', { timeout: 600_000 }, async () => {
     const vault = await loadEvalVault()
-    const vectors = new Map<string, number[]>()
-    for (const query of queries)
-      vectors.set(query.id, (await embedTexts(env.AI, [query.query]))[0]!)
+    const vectors = new Map<string, { plain: number[], typed: number[][] }>()
+    for (const query of queries) {
+      vectors.set(query.id, {
+        plain: (await embedTexts(env.AI, [query.query]))[0]!,
+        typed: await embedTexts(env.AI, semanticTexts({ searches: query.searches })),
+      })
+    }
     await expectCacheCurrent()
 
     const current: Weights = {
@@ -71,17 +64,32 @@ describe.runIf(import.meta.env.MODE === 'tune')('ranking weights', () => {
       rrfK: RANKING.rrfK,
       vectorMinScore: RANKING.vectorMinScore,
     }
+    const firstSearch = RANKING.firstSearch
     const { tune, heldOut } = holdOut(queries)
     const results = await runInDurableObject(vault.stub, async (instance: VaultDurableObject) => {
-      const runs = (set: EvalQuery[], mode: 'keyword' | 'semantic' | 'hybrid'): QueryRun[] => set.map(query => ({
+      const inputs = {
+        keyword: (query: EvalQuery) => ({
+          searches: [
+            lex(query.query),
+          ],
+        }),
+        vector: (query: EvalQuery) => ({
+          searches: [
+            vec(query.query),
+          ],
+          vectors: [vectors.get(query.id)!.plain],
+        }),
+        hybrid: (query: EvalQuery) => ({
+          query: query.query,
+          vectors: [vectors.get(query.id)!.plain],
+        }),
+        typed: (query: EvalQuery) => ({ searches: query.searches, vectors: vectors.get(query.id)!.typed }),
+      }
+      const runs = (set: EvalQuery[], ranking: keyof typeof inputs): QueryRun[] => set.map(query => ({
         query,
         ranked: instance.search(actor, {
-          query: query.query,
+          ...inputs[ranking](query),
           limit: 10,
-          mode,
-          ...(mode !== 'keyword' && {
-            vector: vectors.get(query.id)!,
-          }),
         }).map(hit => hit.path),
       }))
       const evaluate = (weights: Weights) => {
@@ -101,16 +109,25 @@ describe.runIf(import.meta.env.MODE === 'tune')('ranking weights', () => {
             all: modeReport(runs(queries, 'keyword')),
           },
           vector: {
-            tune: modeReport(runs(tune, 'semantic')),
-            heldOut: modeReport(runs(heldOut, 'semantic')),
-            all: modeReport(runs(queries, 'semantic')),
+            tune: modeReport(runs(tune, 'vector')),
+            heldOut: modeReport(runs(heldOut, 'vector')),
+            all: modeReport(runs(queries, 'vector')),
           },
           current: evaluate(current),
+          typed: FIRST_SEARCH.map((firstSearch) => {
+            RANKING.firstSearch = firstSearch
+            return {
+              firstSearch,
+              tune: modeReport(runs(tune, 'typed')),
+              heldOut: modeReport(runs(heldOut, 'typed')),
+              all: modeReport(runs(queries, 'typed')),
+            }
+          }),
           grid: combos().map(evaluate),
         }
       }
       finally {
-        Object.assign(RANKING, current)
+        Object.assign(RANKING, current, { firstSearch })
       }
     })
 
@@ -132,6 +149,12 @@ describe.runIf(import.meta.env.MODE === 'tune')('ranking weights', () => {
         const entry = allowed.find(candidate => candidate.weights.vectorMinScore === min)!
         return row(`best with min ${min}: ${label(entry.weights)}`, entry)
       }),
+      '',
+      '',
+      'Typed searches with the current weights, by the weight of the first item:',
+      '| firstSearch | Tune R@5 | Tune MRR | Held-out R@5 | Held-out MRR | Negative false hits in top 5 |',
+      '| --- | --- | --- | --- | --- | --- |',
+      ...results.typed.map(entry => row(String(entry.firstSearch), entry)),
       '',
       `Best on the tune set: ${label(best.weights)}. Full set by kind:`,
       modeTable({

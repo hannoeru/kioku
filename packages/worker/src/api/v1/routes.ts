@@ -154,7 +154,7 @@ export function apiV1Routes(publicOrigin: string) {
   })
 
   app.get('/vaults/:vault/search', async (c) => {
-    const { q, mode, limit, type, status, path_prefix, tags, since } = parsed(searchNotesQuery, c.req.query())
+    const { q, limit, type, status, path_prefix, tags, since } = parsed(searchNotesQuery, c.req.query())
     const filters = {
       ...(type && { type }),
       ...(status && { status }),
@@ -162,7 +162,7 @@ export function apiV1Routes(publicOrigin: string) {
       ...(tags && { tags }),
       ...(since && { since }),
     }
-    const found = await hybridSearch(vaultName(c), actorFor(c.get('session')), { query: q, mode, limit, filters })
+    const found = await hybridSearch(vaultName(c), actorFor(c.get('session')), { query: q, limit, filters })
     return c.json(found satisfies SearchNotesResponse)
   })
 

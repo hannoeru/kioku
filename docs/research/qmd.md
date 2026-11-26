@@ -413,7 +413,7 @@ Each `lex` item gives the three keyword lists of today. Each `vec` or `hyde` ite
 
 **Eval gate.** Add a fixed `searches` list to each query in `packages/worker/test/eval/queries.ts`, embed the new texts with `pnpm eval`, and add a `typed` column. Ship only if typed search is at or above hybrid on held-out R@5 and MRR, and on the `exact` and `short_ja` kinds. This uses the existing gate rules (`docs/eval.md`, "Tune the ranking").
 
-**Delete or simplify.** The `mode` argument and the `searchModes` enum (`packages/worker/src/vault/inputs.ts:33`, `packages/worker/src/mcp/tools.ts:194`). The `?mode=` parameter of the REST search route (`packages/worker/src/api/v1/routes.ts:157-158`). Keep `mode_used` and the notice, because a vector failure still falls back to keyword search.
+**Delete or simplify.** The `mode` argument and its enum (`packages/worker/src/vault/inputs.ts:33`, `packages/worker/src/mcp/tools.ts:194`). The `?mode=` parameter of the REST search route (`packages/worker/src/api/v1/routes.ts:157-158`). Keep the notice, because a vector failure still falls back to keyword search.
 
 
 ### 3. Line ranges, a `line` field and glob reads

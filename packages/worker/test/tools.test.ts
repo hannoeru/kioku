@@ -181,22 +181,44 @@ describe('memory_write', () => {
 })
 
 describe('memory_search', () => {
-  it('returns snippets, with the mode that ran', async () => {
+  it('returns snippets with the line where each starts', async () => {
     const connection = await writer()
-    const note = await write(connection, 'Vector limits', 'Free plan holds 4,882 vectors.\nOther line.')
-    const result = await tool(connection, 'memory_search', { query: 'vectors', mode: 'keyword' })
+    const note = await write(connection, 'Vector limits', 'Other line.\nFree plan holds 4,882 vectors.')
+    const result = await tool(connection, 'memory_search', {
+      searches: [
+        { type: 'lex', query: 'vectors' },
+      ],
+    })
     expect(result.structuredContent).toMatchObject({
-      mode_used: 'keyword',
       results: [
         {
           id: note.id,
           url: note.url,
+          line: 2,
           snippet: ['Free plan holds 4,882 vectors.'],
         },
       ],
     })
     expect(result.structuredContent.notice).toBeUndefined()
-    expect(text(result)).toContain('> Free plan holds 4,882 vectors.')
+    expect(text(result)).toContain(`id ${note.id} score `)
+    expect(text(result)).toContain(' line 2\n   > Free plan holds 4,882 vectors.')
+  })
+
+  it('refuses query together with searches, and a call with neither, as tool errors', async () => {
+    const connection = await writer()
+    for (const args of [
+      {
+        query: 'a',
+        searches: [
+          { type: 'lex', query: 'a' },
+        ],
+      },
+      {},
+    ]) {
+      const result = await tool(connection, 'memory_search', args)
+      expect(result.isError).toBe(true)
+      expect(text(result)).toContain('Pass query or searches')
+    }
   })
 
   it('applies filters', async () => {

@@ -12,8 +12,13 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   return Promise.race([work, timeout]).finally(() => clearTimeout(timer))
 }
 
+// One Workers AI call for all texts.
+export function embedQueries(ai: Ai, texts: string[]): Promise<number[][]> {
+  return withTimeout(embedTexts(ai, texts), SEMANTIC_TIMEOUT_MS)
+}
+
 export async function embedQuery(ai: Ai, text: string): Promise<number[]> {
-  const [vector] = await withTimeout(embedTexts(ai, [text]), SEMANTIC_TIMEOUT_MS)
+  const [vector] = await embedQueries(ai, [text])
   return vector!
 }
 

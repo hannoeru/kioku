@@ -137,15 +137,14 @@ describe('the API client', () => {
   })
 
   it('joins search tags with commas and leaves out empty filters', async () => {
-    const server = new FakeServer().on('GET /api/v1/vaults/personal/search', { mode_used: 'keyword', results: [] })
+    const server = new FakeServer().on('GET /api/v1/vaults/personal/search', { results: [] })
     const { api } = apiFor(server)
     await api.searchNotes('personal', {
       q: 'store',
-      mode: 'auto',
       tags: ['a', 'b'],
       path_prefix: undefined,
     })
     const [search] = server.callsTo('GET /api/v1/vaults/personal/search')
-    expect(Object.fromEntries(search!.query)).toEqual({ q: 'store', mode: 'auto', tags: 'a,b' })
+    expect(Object.fromEntries(search!.query)).toEqual({ q: 'store', tags: 'a,b' })
   })
 })

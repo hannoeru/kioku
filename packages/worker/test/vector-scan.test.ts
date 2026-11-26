@@ -2,7 +2,7 @@
 import type { VaultDurableObject } from '../src/vault'
 import { runInDurableObject } from 'cloudflare:test'
 import { describe, expect, it } from 'vitest'
-import { searchNotes } from '../src/search/search'
+import { searchNotes, searchPlan } from '../src/search/search'
 import { EMBEDDING_DIMENSIONS } from '../src/semantic/embed'
 import { unitVector, vectorBlob } from '../src/semantic/vectors'
 import { actor, created, note, openVault } from './fixtures/vault'
@@ -50,8 +50,10 @@ function rowsRead(sql: SqlStorage, query?: Float32Array): number {
       return cursor
     },
   } as SqlStorage
-  searchNotes(counting, 'zzz', {
+  searchNotes(counting, searchPlan({
+    query: 'zzz',
     ...(query && { vector: query }),
+  }), {
     filter: { where: `notes.status = 'active'`, params: [] },
   })
   return cursors.reduce((sum, cursor) => sum + cursor.rowsRead, 0)
@@ -80,15 +82,23 @@ describe.runIf(import.meta.env.MODE === 'bench')('vector scan cost', () => {
       for (let run = 0; run < RUNS; run++) {
         let started = Date.now()
         const hits = await stub.search(actor, {
-          query: 'zzz',
-          mode: 'semantic',
-          vector: query,
+          searches: [
+            { type: 'vec', query: 'zzz' },
+          ],
+          vectors: [
+            query,
+          ],
           limit: 10,
         })
         semantic.push(Date.now() - started)
         expect(hits.every(hit => ids.includes(hit.id))).toBe(true)
         started = Date.now()
-        await stub.search(actor, { query: 'zzz', mode: 'keyword', limit: 10 })
+        await stub.search(actor, {
+          searches: [
+            { type: 'lex', query: 'zzz' },
+          ],
+          limit: 10,
+        })
         keyword.push(Date.now() - started)
       }
       console.warn(`KIOKU_SCAN chunks=${chunks} rows_read=${read} keyword_rows_read=${keywordRead} semantic_ms_median=${median(semantic)} keyword_ms_median=${median(keyword)} semantic_ms=${semantic.join(',')}`)

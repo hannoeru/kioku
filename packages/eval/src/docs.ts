@@ -8,6 +8,7 @@ export function replaceResults(doc: string, report: Record<string, string>): str
     throw new Error(`the doc has no ${RESULTS_START} ... ${RESULTS_END} block`)
   const sections = [
     ['Recall@5 and MRR by query kind', report.modes],
+    ['Held-out queries: hybrid and typed', report.heldOut],
     ['Negative queries (no relevant note)', report.negative],
     ['Duplicate detection (similar_meaning)', report.dedup],
   ].filter((section): section is [string, string] => section[1] !== undefined)

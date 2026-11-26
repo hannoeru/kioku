@@ -1,6 +1,6 @@
 # Retrieval eval
 
-The retrieval eval measures how well `memory_search` finds the notes that answer a question. It compares keyword-only, vector-only and hybrid search on one fixed set of notes and questions. The M2 gate is the rule that hybrid search must not rank worse than keyword-only search. A ranking change must keep this gate green.
+The retrieval eval measures how well `memory_search` finds the notes that answer a question. It compares keyword-only, vector-only, hybrid and typed search on one fixed set of notes and questions. The M2 gate is the rule that hybrid search must not rank worse than keyword-only search. A ranking change must keep this gate green.
 
 ## What runs
 
@@ -8,21 +8,23 @@ The retrieval eval measures how well `memory_search` finds the notes that answer
 
 1. Write the corpus into a new vault through the vault Durable Object `write` method, with `on_duplicate: "create"`. This is the commit path with supersession. The Worker-side lookup for similar meaning does not run here, because every corpus note must be written.
 2. Run the real Queue consumer (`worker.queue`) on the index jobs that the writes sent. It cuts the notes into chunks, embeds them and writes the vectors.
-3. Send each query to the real `memory_search` tool over `/mcp` with a personal access token, once for each mode: `keyword`, `semantic` (vector-only) and `auto` (hybrid). Check that `mode_used` is the mode that was asked for, so a fallback to keyword search cannot pass unseen. Take the paths of the first 10 results.
+3. Send each query to the real `memory_search` tool over `/mcp` with a personal access token, four times: `keyword` (one `lex` item with the query text), `vector` (one `vec` item), `hybrid` (the plain `query`) and `typed` (the fixed `searches` of the query, see [Typed searches](#typed-searches)). Check that no result has a `notice`, so a fallback to keyword search cannot pass unseen. Take the paths of the first 10 results.
 4. For each dedup pair, embed `dedupText(title, body)` and run `nearestNotes` in the vault over the active notes, the same scan that `memory_write` makes, and record the score of the existing note. Then send the pair to `memory_write` with `on_duplicate: "return"` and check that it flags the existing note as `similar_meaning` exactly when that score is at least `SIMILAR_MEANING_MIN`.
 5. Compute the metrics and print the tables.
 6. Fail when one of these gates fails:
    - Hybrid recall@5 or hybrid MRR is lower than keyword-only, over all positive queries.
    - Hybrid recall@5 or hybrid MRR is lower than keyword-only on the `exact` or the `short_ja` queries, where keyword search is strong.
+   - Typed recall@5 or typed MRR is lower than hybrid, over all positive queries or on the `exact` or the `short_ja` queries.
    - A labeled non-duplicate reaches `SIMILAR_MEANING_MIN`.
 
-The run takes about 5 seconds.
+The run takes about 10 seconds.
 
 ## Metrics
 
 - **Recall@5**: the share of the relevant notes of a query that are in the first 5 results. A query with two relevant notes and one of them in the top 5 scores 0.5.
 - **MRR** (mean reciprocal rank): 1 divided by the rank of the first relevant result, or 0 when no relevant note is in the first 10 results.
 - Both are averages over the queries that have relevant notes. Negative queries have no relevant note, so every result of a negative query is a false hit, and the precision of its top 5 is 0 whenever it returns anything. The eval reports them apart: how many give no result, and the mean number of false hits in the top 5.
+- **Held-out queries**: every third query of each kind (29 positive queries), the same split as in `pnpm eval:tune`. The results show hybrid and typed search on them, because the weights were tuned on the other queries.
 - **Duplicate detection**: for each labeled pair of a new note and an existing note, the eval checks whether the existing note gets a `similar_meaning` duplicate score at or above each threshold. Precision is the share of flagged pairs that are true duplicates. Recall is the share of true duplicates that are flagged.
 
 ## The data
@@ -32,7 +34,7 @@ All data is in `packages/worker/test/eval/`:
 | File | Content |
 | --- | --- |
 | `corpus/*.ts` | 120 notes of personal agent memory: decisions with reasons, preferences, facts, people, projects, events and tasks. About half are in Japanese. The set has near-duplicates (the same fact written twice, sometimes in two languages), three supersession chains, and four long notes that make more than one chunk. |
-| `queries.ts` | 102 queries. Each names the paths of the active notes that answer it. |
+| `queries.ts` | 102 queries. Each names the paths of the active notes that answer it, and has a fixed list of typed searches. |
 | `dedup.ts` | 30 labeled pairs for the duplicate check: 15 restatements of a corpus note and 15 notes on the same subject that state a different fact. |
 | `embeddings.json` | The bge-m3 embedding of every text that the eval sends to Workers AI. |
 
@@ -71,7 +73,7 @@ pnpm eval
 
 `packages/eval` runs the eval test and reads the texts that the cache did not have. It embeds them with `cf ai run @cf/baai/bge-m3` on the account of your `cf` sign-in (`cf auth login`), 50 texts for each call. Then it runs the eval again. When nothing is missing, it removes the vectors that the run did not use, writes `embeddings.json`, and writes the result tables below. Commit `embeddings.json` and this file together.
 
-Workers AI bills the embedding calls in neurons: bge-m3 costs 1,075 neurons for each million input tokens. A full refill of about 260 texts is less than 40,000 tokens, so less than 45 neurons, far below the free 10,000 neurons a day. A run with a current cache makes no AI call.
+Workers AI bills the embedding calls in neurons: bge-m3 costs 1,075 neurons for each million input tokens. A full refill of about 380 texts is less than 60,000 tokens, so less than 65 neurons, far below the free 10,000 neurons a day. A run with a current cache makes no AI call.
 
 `pnpm test` and `pnpm check` run the same eval from the committed cache.
 
@@ -83,7 +85,30 @@ Workers AI bills the embedding calls in neurons: bge-m3 costs 1,075 neurons for 
 pnpm eval:tune
 ```
 
-It loads the same vault, gets the vector hits of each query once, and then calls the real vault `search` method for each weight set in its grid, with the values changed in `RANKING`. The grid covers `keyword`, `vector`, `rrfK` and `vectorMinScore`. To limit overfitting to a set that one agent wrote, it holds out every third query of each kind (33 queries), ranks the weight sets on the other 69, and prints the held-out result next to the tune result. A weight set is allowed only if it keeps hybrid at or above keyword-only on the `exact` and `short_ja` tune queries. Change `RANKING` only when the held-out result also improves, then run `pnpm eval`.
+It loads the same vault, embeds each query and each typed search once, and then calls the real vault `search` method for each weight set in its grid, with the values changed in `RANKING`. The grid covers `keyword`, `vector`, `rrfK` and `vectorMinScore`. To limit overfitting to a set that one agent wrote, it holds out every third query of each kind (33 queries), ranks the weight sets on the other 69, and prints the held-out result next to the tune result. A weight set is allowed only if it keeps hybrid at or above keyword-only on the `exact` and `short_ja` tune queries. Change `RANKING` only when the held-out result also improves, then run `pnpm eval`. It also sweeps `firstSearch` for typed searches.
+
+## Typed searches
+
+Each query in `queries.ts` has a fixed `searches` list: the typed searches that an agent could write for it. The lists were written from the query text alone, without the wording of the notes, by one rule:
+
+- `exact` and `short_ja`: a `lex` item and a `vec` item with the query text.
+- `paraphrase`, `cross_lingual` and `negative`: a `vec` item with the query text, a `hyde` passage in the language of the query, a `hyde` passage in the other language, and a `lex` item with the key nouns in both languages.
+
+The eval runs them as the `typed` column. It fails when typed search is below hybrid search on recall@5 or MRR, over all positive queries or on the `exact` or `short_ja` queries.
+
+**Weight of the first item.** `pnpm eval:tune` sweeps `firstSearch`, the factor for the lists of the first item, with the other weights at their current values:
+
+| `firstSearch` | Tune R@5 | Tune MRR | Held-out R@5 | Held-out MRR |
+| --- | --- | --- | --- | --- |
+| 1 | 0.943 | 0.975 | 0.897 | 0.931 |
+| 1.5 | 0.943 | 0.975 | 0.897 | 0.914 |
+| 2 | 0.951 | 0.967 | 0.897 | 0.914 |
+| 3 | 0.951 | 0.959 | 0.897 | 0.914 |
+| 4 | 0.951 | 0.951 | 0.897 | 0.914 |
+
+Factors 1, 1.5 and 2 have the same tune objective (R@5 + MRR = 1.918). Kioku uses 2. It has the highest tune recall, and on all 90 positive queries it keeps typed search at or above hybrid search on recall@5 and MRR in each kind. With factor 1, paraphrase recall@5 drops to 0.904, below hybrid (0.923). Factor 1 has a higher held-out MRR (0.931 against 0.914), which is one or two queries that move by one rank.
+
+**Limits.** The same agent wrote the notes, the queries and the typed searches. It removed names and terms that it knew only from the relevant paths or from other queries, but real agents write other searches. The eval cannot measure how well agents follow the tool description.
 
 ## Add real questions
 
@@ -91,7 +116,7 @@ The owner's own notes and questions are better evidence than the synthetic set:
 
 1. Export the vault with `pnpm kioku export`. Each file in `notes/<vault>/` has its path and its text.
 2. Add the notes to a new file in `packages/worker/test/eval/corpus/` and add it to `corpus/index.ts`. Remove secrets and private data first, because the files go into Git.
-3. Add one entry to `queries.ts` for each question: its kind, the question as you would ask an agent, and the paths of the notes that answer it.
+3. Add one entry to `queries.ts` for each question: its kind, the question as you would ask an agent, the paths of the notes that answer it, and the typed searches by the rule in [Typed searches](#typed-searches).
 4. Run `pnpm eval`, check the new tables, and commit.
 
 ## Calibration (M2)
@@ -179,13 +204,23 @@ Negative queries kept the same 4.7 mean false hits in the top 5.
 
 ### Recall@5 and MRR by query kind
 
-| Query kind | Queries | keyword R@5 | keyword MRR | vector R@5 | vector MRR | hybrid R@5 | hybrid MRR |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| exact | 25 | 1.000 | 0.960 | 0.860 | 0.860 | 1.000 | 1.000 |
-| paraphrase | 26 | 0.462 | 0.384 | 0.923 | 0.875 | 0.923 | 0.854 |
-| cross_lingual | 27 | 0.259 | 0.227 | 0.889 | 0.944 | 0.907 | 0.868 |
-| short_ja | 12 | 0.292 | 0.333 | 0.833 | 0.875 | 0.875 | 0.958 |
-| all positive | 90 | 0.528 | 0.490 | 0.883 | 0.892 | 0.933 | 0.913 |
+| Query kind | Queries | keyword R@5 | keyword MRR | vector R@5 | vector MRR | hybrid R@5 | hybrid MRR | typed R@5 | typed MRR |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| exact | 25 | 1.000 | 0.960 | 0.860 | 0.860 | 1.000 | 1.000 | 1.000 | 1.000 |
+| paraphrase | 26 | 0.462 | 0.384 | 0.923 | 0.875 | 0.923 | 0.854 | 0.923 | 0.904 |
+| cross_lingual | 27 | 0.259 | 0.227 | 0.889 | 0.944 | 0.907 | 0.868 | 0.907 | 0.944 |
+| short_ja | 12 | 0.292 | 0.333 | 0.833 | 0.875 | 0.875 | 0.958 | 0.875 | 0.958 |
+| all positive | 90 | 0.528 | 0.490 | 0.883 | 0.892 | 0.933 | 0.913 | 0.933 | 0.950 |
+
+### Held-out queries: hybrid and typed
+
+| Query kind | Queries | hybrid R@5 | hybrid MRR | typed R@5 | typed MRR |
+| --- | --- | --- | --- | --- | --- |
+| exact | 8 | 1.000 | 1.000 | 1.000 | 1.000 |
+| paraphrase | 8 | 0.875 | 0.775 | 0.875 | 0.813 |
+| cross_lingual | 9 | 0.833 | 0.901 | 0.833 | 0.889 |
+| short_ja | 4 | 0.875 | 1.000 | 0.875 | 1.000 |
+| all positive | 29 | 0.897 | 0.907 | 0.897 | 0.914 |
 
 ### Negative queries (no relevant note)
 
@@ -194,6 +229,7 @@ Negative queries kept the same 4.7 mean false hits in the top 5.
 | keyword | 12 | 7 | 1.5 |
 | vector | 12 | 0 | 4.3 |
 | hybrid | 12 | 0 | 4.7 |
+| typed | 12 | 0 | 5.0 |
 
 ### Duplicate detection (similar_meaning)
 

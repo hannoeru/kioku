@@ -1,6 +1,8 @@
+import type { SubSearch } from '../search/search'
 import { z } from 'zod'
 import { DERIVED_LIMITS } from '../markdown/derived'
 import { extraSchema } from '../markdown/note'
+import { subSearchTypes } from '../search/search'
 import { EMBEDDING_DIMENSIONS } from '../semantic/embed'
 import { unitVector } from '../semantic/vectors'
 import { editOpSchema } from './edit-ops'
@@ -32,8 +34,11 @@ export const searchQuerySchema = z.string().min(1).max(1000)
 export const searchTagsSchema = z.array(z.string().min(1).max(64)).max(16)
 export const sinceSchema = z.iso.datetime({ offset: true })
 export const searchLimitSchema = z.int().min(1).max(50)
-export const searchModes = ['auto', 'keyword', 'semantic'] as const
-export const searchModesUsed = ['keyword', 'hybrid', 'semantic'] as const
+export const subSearchSchema = z.strictObject({
+  type: z.enum(subSearchTypes),
+  query: z.string().min(1).max(2000),
+})
+export const searchesSchema = z.array(subSearchSchema).min(1).max(10)
 export const contextTopicSchema = z.string().trim().min(1).max(300)
 export const contextDepthSchema = z.union([
   z.literal(1),
@@ -88,8 +93,16 @@ export const listInputSchema = z.strictObject({
   limit: listLimitSchema.default(20),
 })
 
+// The texts that a search embeds: the plain query, or each vec and hyde item in order.
+export function semanticTexts(input: { query?: string, searches?: readonly SubSearch[] }): string[] {
+  return input.query === undefined
+    ? (input.searches ?? []).filter(item => item.type !== 'lex').map(item => item.query)
+    : [input.query]
+}
+
 export const searchInputSchema = z.strictObject({
-  query: searchQuerySchema,
+  query: searchQuerySchema.optional(),
+  searches: searchesSchema.optional(),
   filters: z.strictObject({
     type: asList(noteTypeSchema).optional(),
     tags: searchTagsSchema.optional(),
@@ -100,9 +113,8 @@ export const searchInputSchema = z.strictObject({
     status: ['active'],
   }),
   limit: searchLimitSchema.default(10),
-  mode: z.enum(searchModesUsed).default('keyword'),
-  vector: queryVectorSchema.optional(),
-}).refine(input => (input.mode === 'keyword') === (input.vector === undefined), 'keyword mode takes no query vector, and the other modes need one')
+  vectors: z.array(queryVectorSchema).max(10).default([]),
+}).refine(input => (input.query === undefined) !== (input.searches === undefined), 'pass exactly one of query and searches').refine(input => input.vectors.length === 0 || input.vectors.length === semanticTexts(input).length, 'pass one query vector for each semantic text, or none')
 
 export const contextInputSchema = z.strictObject({
   topic: contextTopicSchema.optional(),
