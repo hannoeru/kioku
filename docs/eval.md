@@ -73,7 +73,7 @@ Run from the repository root:
 pnpm eval
 ```
 
-`packages/eval` runs the eval test and reads the texts that the cache did not have. It embeds them with `cf ai run @cf/baai/bge-m3` on the account of your `cf` sign-in (`cf auth login`), 50 texts for each call. Then it runs the eval again. When nothing is missing, it removes the vectors that the run did not use, writes `embeddings.json`, writes `baseline.json` from the run, and writes the result tables below. Commit the three files together. A drop below the old baseline fails the run, but `pnpm eval` still writes the new baseline, so an intended drop shows in the diff of `baseline.json`.
+`packages/eval` runs the eval test and reads the texts that the cache did not have. It embeds them with `cf ai run` and the model that `embeddings.json` names in `model` (`@cf/baai/bge-m3`), on the account of your `cf` sign-in (`cf auth login`), 50 texts for each call. Then it runs the eval again. When nothing is missing, it removes the vectors that the run did not use, writes `embeddings.json`, writes `baseline.json` from the run, and writes the result tables below. Commit the three files together. A drop below the old baseline fails the run, but `pnpm eval` still writes the new baseline, so an intended drop shows in the diff of `baseline.json`.
 
 Workers AI bills the embedding calls in neurons: bge-m3 costs 1,075 neurons for each million input tokens. A full refill of about 380 texts is less than 60,000 tokens, so less than 65 neurons, far below the free 10,000 neurons a day. A run with a current cache makes no AI call.
 
@@ -199,6 +199,46 @@ Negative queries kept the same 4.7 mean false hits in the top 5.
 2. Set `RERANK_MODEL` to the new model in `rerank.ts`, `packages/eval/src/cache.ts` and the fake, and check its input and output on its model page.
 3. Run `pnpm eval`. After the embeddings are current, it scores the missing pairs with `cf ai run`, one call for each query. A full refill is about 1,200 pairs in about 100 calls, at most about 170 neurons for `bge-reranker-base`.
 4. Run `pnpm eval:tune` and read the held-out rows. Ship the rerank only if held-out recall@5 and MRR both improve and no keyword-strong kind drops. Otherwise update this section with the new numbers.
+
+## Embedding model experiment
+
+`@cf/qwen/qwen3-embedding-0.6b` is the default embedding model of AI Search. It has 1,024 dimensions like bge-m3, an 8,192-token context and the same price for each token. Its input has `queries` with an `instruction` and `documents` without one, and it takes at most 32 texts in one call. The eval ran it in place of bge-m3 in November 2026. Kioku keeps bge-m3.
+
+**Method.** Commit `6113578` (branch `exp-qwen3`, kept outside `main`) holds the code. The Worker sent the chunks, the dedup text and the import dedup text as `documents`, and the plain query, each `vec` and `hyde` item and the topic as `queries` with the instruction. The fake AI keyed a query by its instruction and its text. `pnpm eval` filled a new cache (379 texts), and `pnpm eval:tune` searched the weights again with three more floors (0.2, 0.25 and 0.3), because qwen3 gives lower scores than bge-m3. Three query variants ran: the default instruction of the model ("Given a web search query, retrieve relevant passages that answer the query"), no instruction (queries sent as documents), and an instruction for Kioku ("Given a question, a name or a few keywords in English or Japanese, retrieve the personal memory notes that answer it"). All runs used less than about 110 neurons.
+
+**Tune results.** Each row is the weight set that the tune queries picked. The held-out columns are the 29 positive held-out queries.
+
+| Model and query input | Weights picked | Held-out hybrid R@5 | Held-out hybrid MRR | Negative false hits in the top 5 (hybrid) |
+| --- | --- | --- | --- | --- |
+| bge-m3 (shipped) | kw 1, vec 4, k 5, min 0.4 | 0.897 | 0.907 | 4.7 |
+| qwen3, default instruction | kw 0.5, vec 2, k 5, min 0.35 | 0.810 | 0.850 | 2.5 |
+| qwen3, no instruction | kw 0.5, vec 0.8, k 5, min 0.4 | 0.845 | 0.850 | 4.3 |
+| qwen3, Kioku instruction | kw 0.5, vec 2, k 5, min 0.4 | 0.810 | 0.815 | 2.1 |
+
+No qwen3 weight set reaches the bge-m3 held-out MRR. The best held-out row of the grid (default instruction, kw 0.5, vec 1, k 5, min 0.2) gives 0.914 and 0.872, with 4.9 negative false hits.
+
+**Held-out queries by kind.** bge-m3 with the shipped weights, against qwen3 with the default instruction and its tuned weights:
+
+| Query kind | Queries | bge-m3 hybrid R@5 / MRR | qwen3 hybrid R@5 / MRR | bge-m3 typed R@5 / MRR | qwen3 typed R@5 / MRR |
+| --- | --- | --- | --- | --- | --- |
+| exact | 8 | 1.000 / 1.000 | 1.000 / 1.000 | 1.000 / 1.000 | 1.000 / 1.000 |
+| paraphrase | 8 | 0.875 / 0.775 | 0.625 / 0.643 | 0.875 / 0.813 | 1.000 / 0.817 |
+| cross_lingual | 9 | 0.833 / 0.901 | 0.944 / 0.944 | 0.833 / 0.889 | 1.000 / 0.917 |
+| short_ja | 4 | 0.875 / 1.000 | 0.500 / 0.750 | 0.875 / 1.000 | 0.500 / 0.750 |
+| all positive | 29 | 0.897 / 0.907 | 0.810 / 0.850 | 0.897 / 0.914 | 0.931 / 0.889 |
+
+qwen3 is better on cross-lingual queries and on typed recall. It is worse on the two-character Japanese queries (all 12 queries: hybrid R@5 0.625 against 0.875) and on plain paraphrase queries (all 26: hybrid R@5 0.808 against 0.923).
+
+**Negatives and dedup.** qwen3 gives fewer false hits to negative queries (hybrid 2.5 against 4.7 in the top 5), because its floor removes more of them. Dedup is worse: the lowest duplicate scores 0.620 and the highest non-duplicate 0.666, so no threshold separates them. At 0.70 the recall is 0.800 against 0.933 for bge-m3, and at 0.65 the precision is 0.933 with a recall of 0.933.
+
+**Conclusion.** The gate was that held-out recall@5 and MRR do not drop on any kind, and that negatives and dedup do not get worse. qwen3 drops held-out hybrid recall@5 and MRR on paraphrase and short_ja queries, drops held-out typed MRR overall, and makes dedup worse. Kioku keeps bge-m3.
+
+**Repeat the experiment** for a new embedding model:
+
+1. Start a branch from `main` and port the role code from `6113578` (`git show 6113578`): the `EmbedRole` argument of `embedTexts` in `packages/worker/src/semantic/embed.ts` and its callers, the input shapes in `packages/worker/test/fakes/semantic.mjs`, and the instruction key in `packages/eval`.
+2. Set `EMBEDDING_MODEL` to the new model, and replace `embeddings.json` with `{ "model": "<model>", "dimensions": 1024, "vectors": {} }`. Check the input shape and the batch limit on its model page.
+3. Run `pnpm eval` to fill the cache, then `pnpm eval:tune`, and add floor values to its grid if the model scores lower or higher than bge-m3.
+4. Ship the model only if the held-out recall@5 and MRR do not drop on any kind, and negatives and dedup do not get worse. Then retune `RANKING` and `SIMILAR_MEANING_MIN`, and reindex each vault after the deploy (`POST /api/reindex`), because the chunk hash includes the model name. Otherwise update this section with the new numbers.
 
 ## Results
 
