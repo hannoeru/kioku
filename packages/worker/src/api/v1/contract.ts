@@ -1,5 +1,6 @@
 import type { NoteStatus, NoteType } from '../../markdown/note'
 import type { EditResult, ForgetResult, ReadNote, UnarchiveResult, WriteResult } from '../../vault'
+import type { Collection } from '../../vault/collections'
 import type { NoteSummary, SearchResult } from '../../vault/recall'
 import type { VaultInfo } from '../../vault/registry'
 import { z } from 'zod'
@@ -207,6 +208,15 @@ export interface ClientSummary {
 }
 export interface ClientsResponse {
   clients: ClientSummary[]
+}
+
+// GET /vaults/:vault/status: the memory_status data of one vault, and updated_at for each collection (the last create, sync or description change).
+export interface VaultStatusResponse {
+  name: string
+  description: string
+  notes: Record<NoteStatus, number>
+  waiting_for_vectors: number
+  collections: Collection[]
 }
 
 // GET /vaults/:vault/drift (latest reconcile report)

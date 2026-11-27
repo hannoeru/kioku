@@ -23,6 +23,7 @@ export type {
   UnarchiveNoteResponse,
   VaultInfo,
   VaultsResponse,
+  VaultStatusResponse,
   VersionsResponse,
   VersionSummary,
 } from '@kioku/contract'

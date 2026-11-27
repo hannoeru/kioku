@@ -634,4 +634,48 @@ describe('dashboard journeys', () => {
     await vi.waitFor(() => expect(pageText()).not.toContain('kioku_pat_secret-value'))
     await vi.waitFor(() => expect(app.wrapper.find('button[aria-label="Revoke laptop"]').exists()).toBe(true))
   })
+  it('shows the note counts, the notes waiting for vectors and the collections on Health', async () => {
+    const server = new FakeServer()
+      .on('GET /api/v1/vaults/personal/status', {
+        name: 'personal',
+        description: '',
+        notes: { active: 12, superseded: 2, archived: 1 },
+        waiting_for_vectors: 3,
+        collections: [
+          {
+            name: 'handbook',
+            description: 'Team handbook',
+            files: 41,
+            updated_at: '2026-11-26T08:00:00.000Z',
+          },
+        ],
+      })
+      .on('GET /api/v1/vaults/personal/drift', { error: 'not_found', message: 'No report yet.' }, 404)
+    await open('/vaults/personal/health', server)
+
+    await vi.waitFor(() => expect(pageText()).toContain('12 active, 2 superseded and 1 archived notes.'))
+    expect(pageText()).toContain('3 notes wait for vectors.')
+    const collections = document.body.querySelector('[aria-label="Collections"]')!
+    expect(collections.textContent).toContain('handbook')
+    expect(collections.textContent).toContain('Team handbook')
+    expect(collections.textContent).toContain('41 files, changed')
+    expect(pageText()).toContain('No reconcile report exists yet.')
+  })
+
+  it('says that no note waits for vectors and that the vault has no collections', async () => {
+    const server = new FakeServer()
+      .on('GET /api/v1/vaults/personal/status', {
+        name: 'personal',
+        description: '',
+        notes: { active: 1, superseded: 0, archived: 0 },
+        waiting_for_vectors: 0,
+        collections: [],
+      })
+      .on('GET /api/v1/vaults/personal/drift', { error: 'not_found', message: 'No report yet.' }, 404)
+    await open('/vaults/personal/health', server)
+
+    await vi.waitFor(() => expect(pageText()).toContain('1 active, 0 superseded and 0 archived notes.'))
+    expect(pageText()).not.toContain('wait for vectors')
+    expect(document.body.querySelector('[aria-label="Collections"]')!.textContent).toContain('None. Add a folder of Markdown files with kioku collection add.')
+  })
 })
