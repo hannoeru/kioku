@@ -9,7 +9,7 @@ A client finds Kioku's OAuth server from a 401 on `/mcp`, registers, sees a per-
 - `discovery` advertises CIMD, DCR and S256 PKCE.
 - `register` accepts Dynamic Client Registration.
 - `consent` shows an escaped, unframeable consent page with the client's trust level.
-- `pat` accepts a `kioku_pat_` token, and `memory_status` shows its scopes, `pat:<id>` and its vaults.
+- `pat` accepts a `kioku_pat_` token, and `memory_status` shows its scopes, `pat:<id>` and the note counts.
 - `scope-refusal` refuses a write over a read-only token with a tool error that names the scope.
 
 ## How to get to it (user POV)
@@ -24,7 +24,7 @@ Preconditions:
 
 - Baseline from the README. The token from `$V token $RUN` exists.
 
-- **Health.** Run `$V http $RUN GET /api/health`. The body is `{"ok":true,"trigram":true,"vaults":1}`, with no vault names. The dashboard gets the state of each vault from `GET /api/v1/health` with a session.
+- **Health.** Run `$V http $RUN GET /api/health`. The body is `{"ok":true,"trigram":true}`. The dashboard gets the state of the vault from `GET /api/v1/health` with a session.
 - **Challenge.** Run `$V http $RUN POST /mcp`. The status is `401`, and `WWW-Authenticate` holds `resource_metadata="<origin>/.well-known/oauth-protected-resource/mcp", scope="memory:read memory:write"`.
 - **Discovery.** Run `$V http $RUN GET /.well-known/oauth-authorization-server`. The JSON has `client_id_metadata_document_supported: true`, `registration_endpoint: <origin>/oauth/register` and `code_challenge_methods_supported: ["S256"]`.
 - **Register.** Run `$V http $RUN POST /oauth/register -H 'content-type: application/json' -d '{"client_name":"Verify <b>Client</b>","redirect_uris":["http://127.0.0.1:9999/cb"],"token_endpoint_auth_method":"none"}'`. The status is `201`, with a `client_id`.
@@ -36,8 +36,8 @@ Preconditions:
   - `Not verified.`
   - the warning about `127.0.0.1`
   - a checked `memory:read` box
-  - `Vault: personal`
-- **PAT.** Run `$V mcp $RUN memory_status`. The `structuredContent` is `{"githubId":1,"login":"verify","scopes":[...3 scopes],"clientId":"pat:<uuid>","clientName":"verify","vaults":[{"name":"personal","description":"","notes":{...},"waiting_for_vectors":<n>,"collections":[]}]}`. `verify` is the name the helper gives each PAT. The text names the client as `Client: "verify".`
+  - no vault choice
+- **PAT.** Run `$V mcp $RUN memory_status`. The `structuredContent` is `{"githubId":1,"login":"verify","scopes":[...3 scopes],"clientId":"pat:<uuid>","clientName":"verify","notes":{...},"waiting_for_vectors":<n>,"collections":[]}`. `verify` is the name the helper gives each PAT. The text names the client as `Client: "verify".`
 - **Scope refusal.** Run `RO=$($V token $RUN memory:read)`, then `KIOKU_VERIFY_TOKEN=$RO $V mcp $RUN memory_write '{"title":"x","body":"y","type":"note"}'`. The result has `isError: true` and text that starts with `Refused: memory_write needs the memory:write scope`.
 
 ## Gotchas

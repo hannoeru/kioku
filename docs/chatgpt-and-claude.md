@@ -61,7 +61,6 @@ Using Codex or the ChatGPT desktop app as well? `pnpm kioku plugin chatgpt` buil
 When an app connects, Kioku shows its own approval page. It lists what the app asked for:
 
 - **Scopes.** `memory:read` lets the app search and read. `memory:write` lets it save, edit and archive. `memory:admin` also lets it delete notes for good. Keep `memory:read` and `memory:write` ticked. Untick `memory:admin` unless you want the app to delete.
-- **Vaults.** Tick the vaults the app can use. The first ticked vault is where it saves by default.
 
 Kioku tells apps to ask for `memory:read` and `memory:write`, and shows only the scopes that the app asked for. If the page shows `memory:read` and nothing else, the app will only be able to read. Approve anyway, then see [The agent cannot save](#the-agent-cannot-save).
 
@@ -88,7 +87,7 @@ Kioku is my long-term memory, shared by all my AI tools. Use the Kioku connector
 
 ## Test it
 
-1. In a new chat, turn on Kioku and ask: "Call Kioku memory_status." The answer names your GitHub account, your scopes and your vaults with their note counts. Check that the scopes include `memory:write`.
+1. In a new chat, turn on Kioku and ask: "Call Kioku memory_status." The answer names your GitHub account and your scopes, and counts your notes. Check that the scopes include `memory:write`.
 2. Ask: "Remember that I prefer short answers." Open your Kioku dashboard. The new note is at the top of **Notes**.
 3. Open the other app, or a new chat, and ask: "How do I like answers?" The agent finds the note in Kioku.
 

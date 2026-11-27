@@ -17,7 +17,7 @@ const verifyGithubId = 1
 const usage = `usage:
   kioku-verify up                         start an isolated instance, print its run id
   kioku-verify doctor <run>               check that the instance is ours, current and healthy
-  kioku-verify token <run> [scopes] [vaults]  mint a PAT (default: memory:read,memory:write,memory:admin on personal)
+  kioku-verify token <run> [scopes]       mint a PAT (default: memory:read,memory:write,memory:admin)
   kioku-verify mcp <run> <tool> [json]    call an MCP tool with the run's PAT
   kioku-verify rpc <run> <method> [json]  send any MCP JSON-RPC method with the run's PAT
   kioku-verify context <run> [query]      GET /api/context?<query> with the run's PAT
@@ -91,7 +91,7 @@ async function health(origin) {
 
 async function servesDashboard(origin) {
   try {
-    const response = await fetch(`${origin}/vaults/personal/notes`, {
+    const response = await fetch(`${origin}/notes`, {
       headers: { 'accept': 'text/html', 'sec-fetch-mode': 'navigate' },
     })
     return response.ok && (await response.text()).includes('id="app"')
@@ -223,8 +223,8 @@ async function up() {
 
 function isReady(body) {
   try {
-    const { ok, trigram, vaults } = JSON.parse(body)
-    return ok === true && trigram === true && vaults > 0
+    const { ok, trigram } = JSON.parse(body)
+    return ok === true && trigram === true
   }
   catch {
     return false
@@ -248,7 +248,7 @@ async function doctor(run) {
   if (status !== 200)
     problems.push(`/api/health returned ${status}: ${body}`)
   if (!await servesDashboard(meta.origin))
-    problems.push('a page navigation to /vaults/personal/notes did not return the dashboard index.html')
+    problems.push('a page navigation to /notes did not return the dashboard index.html')
   console.log(JSON.stringify({
     run,
     origin: meta.origin,
@@ -269,7 +269,7 @@ async function kvNamespaceId(origin, title) {
   return namespace.id
 }
 
-async function token(run, scopes = 'memory:read,memory:write,memory:admin', vaults = 'personal') {
+async function token(run, scopes = 'memory:read,memory:write,memory:admin') {
   const { dir, state, meta } = runPaths(run)
   const plaintext = `kioku_pat_${randomBytes(32).toString('base64url')}`
   const now = Math.floor(Date.now() / 1000)
@@ -277,7 +277,6 @@ async function token(run, scopes = 'memory:read,memory:write,memory:admin', vaul
     id: randomUUID(),
     name: 'verify',
     scopes: scopes.split(','),
-    vaults: vaults.split(','),
     githubId: verifyGithubId,
     login: 'verify',
     createdAt: now,
@@ -469,7 +468,7 @@ function mirror(run, notePath) {
       'r2',
       'objects',
       'get',
-      `notes/personal/${notePath}.md`,
+      `notes/${notePath}.md`,
       '--bucket-name',
       'kioku-mirror',
       '--local',
@@ -484,7 +483,7 @@ function mirror(run, notePath) {
   }
   catch {}
   if (!out) {
-    saveEvidence(run, `mirror-missing-${notePath}`, `no R2 object at notes/personal/${notePath}.md\n`)
+    saveEvidence(run, `mirror-missing-${notePath}`, `no R2 object at notes/${notePath}.md\n`)
     fail(`no mirror object for ${notePath}`)
   }
   const file = saveEvidence(run, `mirror-${notePath}`, out)
@@ -521,7 +520,7 @@ switch (command) {
     break
   case 'doctor': await doctor(run)
     break
-  case 'token': await token(run, rest[0], rest[1])
+  case 'token': await token(run, rest[0])
     break
   case 'mcp': await rpc(run, 'tools/call', JSON.stringify({
     name: rest[0],

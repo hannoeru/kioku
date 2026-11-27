@@ -71,7 +71,7 @@ The time is the wall time of the call to the vault Durable Object, so it include
 
 Compare with the limits:
 
-- **CPU time.** A Durable Object request can use 30 seconds of CPU on Workers Paid, so the scan is far from the limit. Workers Free allows 10 ms of CPU for each request. By these numbers, a vault of more than about 1,500 chunks goes past it with each search by meaning. Use Workers Paid.
+- **CPU time.** A Durable Object request can use 30 seconds of CPU on Workers Paid, so the scan is far from the limit. Workers Free allows 10 ms of CPU for each request. By these numbers, a vault with more than about 1,500 chunks goes past it with each search by meaning. Use Workers Paid.
 - **Rows read.** Each search by meaning reads about one row for each chunk and one for each note. At 5,000 chunks and 200 searches a day, that is 1.4 million rows a day. Workers Paid includes 25 billion rows read each month. Workers Free allows 5 million rows each day.
 - **Storage.** 4 KB for each chunk: 20 MB for 5,000 chunks. A Durable Object can store 10 GB on Workers Paid.
 
@@ -79,14 +79,14 @@ The scan reads the vectors from SQL for each search. It keeps no copy in memory.
 
 ## Reindex
 
-`POST /api/reindex` puts one upsert job for each note of the vault on the Queue, 100 jobs for each send. It needs a personal access token with the `memory:admin` scope. `?vault=<name>` selects a vault of the token. The default is the first vault of the token.
+`POST /api/reindex` puts one upsert job for each note of the vault on the Queue, 100 jobs for each send. It needs a personal access token with the `memory:admin` scope.
 
 ```sh
 curl -X POST -H "Authorization: Bearer $KIOKU_TOKEN" https://<your-host>/api/reindex
 ```
 
 ```json
-{ "vault": "personal", "enqueued": 42 }
+{ "enqueued": 42 }
 ```
 
 Use it after a change to the embedding model, or when `waiting_for_vectors` in `memory_status` stays above 0, so that the chunks of existing notes get vectors. Notes whose vectors are current cost one Durable Object call each and no AI call.

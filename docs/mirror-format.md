@@ -1,6 +1,6 @@
 # Mirror format
 
-The mirror is the Markdown copy of each note in R2. The Queue consumer (`packages/worker/src/indexer/`) writes it after each committed change. The vault Durable Object is the source of truth. You can rebuild a vault from its mirror alone, with the limits in [What the mirror does not keep](#what-the-mirror-does-not-keep).
+The mirror is the Markdown copy of each note in R2. The Queue consumer (`packages/worker/src/indexer/`) writes it after each committed change. The vault Durable Object is the source of truth. You can rebuild the vault from its mirror alone, with the limits in [What the mirror does not keep](#what-the-mirror-does-not-keep).
 
 ## Note file
 
@@ -90,14 +90,14 @@ Differences from basic-memory:
 ## R2 layout
 
 ```text
-notes/<vault>/<path>.md     one object per note, the note file above
+notes/<path>.md     one object per note, the note file above
 ```
 
 Each object has this custom metadata: `id` (the note ID) and `version` (the note version as a decimal string). The content type is `text/markdown; charset=utf-8`. Nothing else is under `notes/`. The nightly snapshots are under their own top-level prefix, `snapshots/`, so that one lifecycle rule can expire them without touching the mirror. See [operations.md](operations.md).
 
 ### Why the key is the path
 
-The key is the note path, not the note ID. Thus a person or a tool can open `notes/personal/decision/kioku-primary-store.md` directly, and a download of the prefix is a folder of Markdown that Obsidian or basic-memory can open as it is.
+The key is the note path, not the note ID. Thus a person or a tool can open `notes/decision/kioku-primary-store.md` directly, and a download of the prefix is a folder of Markdown that Obsidian or basic-memory can open as it is.
 
 The cost is that a rename moves the object. The consumer writes the new key and then deletes the old key, but only when the old object's `id` metadata is still this note. An ID key would be stable across renames, but nobody could read it without an index. The frontmatter and the `id` metadata keep each object self-describing, so a rename costs one delete and nothing else depends on the key.
 
@@ -107,16 +107,16 @@ There is no JSON manifest. Every concurrent consumer invocation would have to up
 
 - **Upsert job.** The consumer loads the current note from the vault, so it writes the newest state and not the state that the job described. It reads the object's metadata with `head`. When the object already holds this note at the same or a newer version, it writes nothing. Otherwise it puts the file with a condition. The condition is `etagMatches` with the etag it saw, or `If-None-Match: *` when no object existed. If another writer changed the object between the check and the put, the put fails, and the consumer checks again (at most 5 times). Thus an older job never overwrites a newer mirror, and the same version written twice leaves the object unchanged.
 - **Rename.** When the job has `previousPath` and the path changed, the old key is deleted if its `id` metadata is this note.
-- **Delete job.** The job has `paths`: each path that a version of the note had, read in the delete transaction. For each path, the consumer deletes the object if its `id` metadata is the note. It does not list `notes/<vault>/`. A copy at a path of no version is an orphan, and the nightly reconcile deletes it.
+- **Delete job.** The job has `paths`: each path that a version of the note had, read in the delete transaction. For each path, the consumer deletes the object if its `id` metadata is the note. It does not list `notes/`. A copy at a path of no version is an orphan, and the nightly reconcile deletes it.
 - After the mirror write, the consumer sends the observations and links to the vault with `applyDerived`, together with the note version. It does this also when the mirror was already current, so a retry after an `applyDerived` failure completes the job. If `applyDerived` answers `not_found`, the note was hard-deleted while the job ran, after the delete job removed the mirror. So the consumer deletes the mirror that it wrote, if its `id` metadata is still this note.
 - The messages of one note in a Queue batch run as one job: a delete if one of them is a delete, else one upsert that also deletes the old key of each rename. They are acked or retried together. A failed message is retried after 10, 20, 40, 80 and 160 seconds (capped at 300). A message whose body is not an index job is logged and acked, because a retry cannot fix it. An error `invalid input: …` from the vault is logged and acked for the same reason.
 
-## Rebuild a vault from R2
+## Rebuild the vault from R2
 
-1. List `notes/<vault>/` and follow the cursor while `truncated` is true.
+1. List `notes/` and follow the cursor while `truncated` is true.
 2. Get each object and call `parseNoteFile` on its text. A file that fails to parse is reported and skipped. Do not guess its values.
 3. If two objects have the same `id`, keep the one with the higher `version`. A lost rename job can leave two such objects.
-4. Write each note into the new vault DO with its own `id`, `version`, `status`, `supersedes`, `superseded_by`, timestamps and `extra_frontmatter`. Do not use the normal write path for this step, because the normal path assigns new IDs and versions.
+4. Write each note into an empty vault DO with its own `id`, `version`, `status`, `supersedes`, `superseded_by`, timestamps and `extra_frontmatter`. Do not use the normal write path for this step, because the normal path assigns new IDs and versions.
 5. Run `extractDerived` on each body and resolve the links, as the consumer does with `applyDerived`. Observations, links and search rows are derived data, so the rebuild makes them again.
 
 ## What the mirror does not keep

@@ -86,7 +86,7 @@ A failed run sends the GitHub notice for failed workflow runs.
 
 `exports` in `packages/worker/cloudflare.config.ts` declares each Durable Object class, and each deploy reconciles it with the namespaces that exist ([Durable Object class exports](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/)). To delete a class, remove it from the code and its binding, and change its entry to `exports.durableObject({ state: 'deleted' })`. The next deploy deletes the namespace and all of its data, with no prompt. A namespace with no entry fails the deploy with `orphaned_provisioned_namespace`. When the deploy output lists the entry under "Safe to remove from `exports`", remove it.
 
-The entry `GitSync` is such a tombstone.
+The entries `GitSync` and `VaultRegistry` are such tombstones.
 
 ## Routes
 

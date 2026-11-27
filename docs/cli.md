@@ -17,7 +17,7 @@ pnpm kioku import ~/notes
 Every command that talks to a running Kioku (`search`, `get`, `status`, `collection`, `export` and `import`) uses one rule:
 
 - **Origin:** `--origin <origin>`, else the `KIOKU_ORIGIN` environment variable. The origin is an `https` origin with no path, such as `https://kioku.example.com`. `http` is allowed only for `localhost`.
-- **Token:** the `KIOKU_TOKEN` environment variable, a personal access token (`kioku_pat_…`, [tokens.md](tokens.md)). The CLI never takes a token as an argument, and it replaces the token with `***` in its output. `search`, `get`, `status` and `export` need `memory:read`. `collection sync` and `remove`, and `import`, need `memory:write`. `collection add` needs `memory:admin`, because it creates the collection or changes its description; a later `collection sync` with the same description needs only `memory:write`. The token must be bound to each vault that you use.
+- **Token:** the `KIOKU_TOKEN` environment variable, a personal access token (`kioku_pat_…`, [tokens.md](tokens.md)). The CLI never takes a token as an argument, and it replaces the token with `***` in its output. `search`, `get`, `status` and `export` need `memory:read`. `collection sync` and `remove`, and `import`, need `memory:write`. `collection add` needs `memory:admin`, because it creates the collection or changes its description; a later `collection sync` with the same description needs only `memory:write`.
 
 ```sh
 export KIOKU_ORIGIN=https://kioku.example.com
@@ -29,7 +29,7 @@ A command prints its result on stdout. On an error it prints the message on stde
 ## kioku search
 
 ```sh
-pnpm kioku search <query> [--vault <v> | --vaults <v1,v2|*>] [--path-prefix <p>] [--type <t>]... [--tag <t>]... [-n <limit>] [--json | --files]
+pnpm kioku search <query> [--path-prefix <p>] [--type <t>]... [--tag <t>]... [-n <limit>] [--json | --files]
 pnpm kioku search --lex <keywords> [--vec <question>] [--hyde <passage>]... [same filters]
 ```
 
@@ -37,25 +37,24 @@ pnpm kioku search --lex <keywords> [--vec <question>] [--hyde <passage>]... [sam
 
 - `<query>` is a plain query: Kioku runs keyword search and search by meaning on it.
 - `--lex`, `--vec` and `--hyde` are typed searches. You can repeat each one. The CLI sends them as `searches` in the order of the command line, so the first one counts double. With typed searches, do not give a plain query. `--lex` accepts `"exact phrase"`, `-term`, `-"phrase"` and `prefix*`. Use `--lex=-term` when the value starts with `-`.
-- `--vault` searches one vault. `--vaults` searches several, comma-separated, or `*` for every vault of the token. Without them, Kioku uses the first vault of the token.
 - `--path-prefix`, `--type` and `--tag` become `filters.path_prefix`, `filters.type` and `filters.tags`. You can repeat `--type` (any type matches) and `--tag` (every tag must match). `--path-prefix <collection>/` searches one collection.
 - `-n` or `--limit` sets the number of results, from 1 to 50. The default is 10.
 
-The output is the text of the tool: one line for each hit with its `memory://` URL, ID, score and line, then the snippet. `--json` prints the tool's `structuredContent`. `--files` prints only one `memory://` URL for each hit, with the body line of the snippet, such as `memory://personal/decision/primary-store:3`. You can give that line to `kioku get`.
+The output is the text of the tool: one line for each hit with its `memory://` URL, ID, score and line, then the snippet. `--json` prints the tool's `structuredContent`. `--files` prints only one `memory://` URL for each hit, with the body line of the snippet, such as `memory://decision/primary-store:3`. You can give that line to `kioku get`.
 
 ## kioku get
 
 ```sh
-pnpm kioku get <id|path|memory://url>[:<from_line>[:<max_lines>]] [--version <n>] [--vault <v>] [--json]
-pnpm kioku get <id|path|memory://url>... [--version <n>] [--vault <v>] [--json]
-pnpm kioku get --glob <pattern> [--max-bytes <n>] [--vault <v>] [--json]
+pnpm kioku get <id|path|memory://url>[:<from_line>[:<max_lines>]] [--version <n>] [--json]
+pnpm kioku get <id|path|memory://url>... [--version <n>] [--json]
+pnpm kioku get --glob <pattern> [--max-bytes <n>] [--json]
 ```
 
-`kioku get` calls the MCP tool `memory_read` one time. Each note is a note ID, a path such as `decision/primary-store`, or a `memory://<vault>/<path>` URL. Give several notes to read them in one call, for example the lines of `kioku search --files` without their line suffix. A suffix `:<from_line>` reads from that body line, and `:<max_lines>` reads at most that many lines, so `kioku get memory://personal/decision/primary-store:3:20` reads lines 3 to 22. A line range is possible only with one note. When all notes are `memory://` URLs of one vault, the call reads from that vault; `--vault` sets the vault for IDs and paths. `--version` reads that version of each note.
+`kioku get` calls the MCP tool `memory_read` one time. Each note is a note ID, a path such as `decision/primary-store`, or a `memory://<path>` URL. Give several notes to read them in one call, for example the lines of `kioku search --files` without their line suffix. A suffix `:<from_line>` reads from that body line, and `:<max_lines>` reads at most that many lines, so `kioku get memory://decision/primary-store:3:20` reads lines 3 to 22. A line range is possible only with one note. `--version` reads that version of each note.
 
 `--glob` reads every active note whose path matches the pattern, such as `projects/kioku/**`, in path order. `--max-bytes` sets the byte budget for all bodies together (1,000 to 1,000,000). The result lists the paths that did not fit.
 
-The output is the text of the tool, with each note between the markers of retrieved note text. `--json` prints the tool's `structuredContent`. If no note exists, the CLI exits with code 1. If only some notes exist, the CLI prints them, writes the line `Not found in <vault>: <refs>` to stderr and exits with code 0. A glob that matches nothing is not an error.
+The output is the text of the tool, with each note between the markers of retrieved note text. `--json` prints the tool's `structuredContent`. If no note exists, the CLI exits with code 1. If only some notes exist, the CLI prints them, writes the line `Not found: <refs>` to stderr and exits with code 0. A glob that matches nothing is not an error.
 
 ## kioku status
 
@@ -63,14 +62,14 @@ The output is the text of the tool, with each note between the markers of retrie
 pnpm kioku status [--json]
 ```
 
-`kioku status` calls the MCP tool `memory_status`. It prints the user, the scopes of the token and, for each vault of the token, the description, the note counts, the notes that wait for vectors and the collections. `--json` prints the tool's `structuredContent`.
+`kioku status` calls the MCP tool `memory_status`. It prints the user, the scopes of the token, the note counts, the notes that wait for vectors and the collections. `--json` prints the tool's `structuredContent`.
 
 ## kioku collection
 
-A collection is a folder of Markdown files that you own outside Kioku. Kioku keeps a read-only copy of it in one vault, so every agent can search and read it. Each file becomes a note with the path `<collection>/<file path without .md>`. To change a note of a collection, change the file and run `kioku collection sync`. [collections.md](collections.md) describes the server side.
+A collection is a folder of Markdown files that you own outside Kioku. Kioku keeps a read-only copy of it, so every agent can search and read it. Each file becomes a note with the path `<collection>/<file path without .md>`. To change a note of a collection, change the file and run `kioku collection sync`. [collections.md](collections.md) describes the server side.
 
 ```sh
-pnpm kioku collection add <dir> --name <name> [--vault <v>] [--description <text>] [--glob <pattern>]
+pnpm kioku collection add <dir> --name <name> [--description <text>] [--glob <pattern>]
 pnpm kioku collection list [--json]
 pnpm kioku collection sync [<name>...]
 pnpm kioku collection remove <name>
@@ -85,7 +84,6 @@ The CLI keeps the collections of this computer in one JSON file: `$XDG_CONFIG_HO
   "collections": [
     {
       "name": "notes",
-      "vault": "personal",
       "origin": "https://kioku.example.com",
       "dir": "/Users/me/notes",
       "glob": "**/*.md",
@@ -99,14 +97,13 @@ The CLI checks the file each time it reads it. If the file is not valid, the com
 
 ### collection add
 
-`collection add` checks the name and the description, finds the vault, creates or updates the collection on the server, writes the configuration file and then syncs the collection.
+`collection add` checks the name and the description, creates or updates the collection on the server, writes the configuration file and then syncs the collection.
 
-- `--name`: 1 to 64 lowercase letters, digits and `-`, and the first character is a letter or a digit. One collection is one top-level folder of the vault. The server refuses the name when active notes of agents use that folder.
-- `--vault`: the vault of the collection. Without it, the CLI uses the first vault of the token (from `memory_status`).
+- `--name`: 1 to 64 lowercase letters, digits and `-`, and the first character is a letter or a digit. One collection is one top-level folder of the note paths. The server refuses the name when active notes of agents use that folder.
 - `--description`: one line of at most 200 characters that tells agents what the collection holds. `memory_status` and the server instructions show it.
 - `--glob`: the files to sync, relative to the folder. The default is `**/*.md`. Only `.md` files are synced.
 
-Run `collection add` again with the same name to change the folder, the description or the glob. The next sync archives the notes of files that are no longer in the collection. A collection with the same name in another vault or at another origin is refused: remove it first.
+Run `collection add` again with the same name to change the folder, the description or the glob. The next sync archives the notes of files that are no longer in the collection. A collection with the same name at another origin is refused: remove it first.
 
 ### collection sync
 
@@ -122,11 +119,11 @@ A file is refused when the server refuses it (for example, the body is larger th
 
 ### collection list
 
-`collection list` prints each collection in the configuration file with its vault, origin, folder and glob, and the file count and last sync time from `GET /api/collections`. A collection that is not on the server shows "not on the server". `--json` prints `{ collections: [...] }` with the fields of the configuration file and `files` and `updated_at` from the server (`null` when the server does not know the collection).
+`collection list` prints each collection in the configuration file with its origin, folder and glob, and the file count and last sync time from `GET /api/collections`. A collection that is not on the server shows "not on the server". `--json` prints `{ collections: [...] }` with the fields of the configuration file and `files` and `updated_at` from the server (`null` when the server does not know the collection).
 
 ### collection remove
 
-`collection remove <name>` sends `DELETE /api/collections/<name>`: the server archives every note of the collection and deletes the collection. Then the CLI removes the collection from the configuration file. If the server answers 404 (the collection was deleted from another computer, or the vault is new), the CLI still removes it from the configuration file. Your files do not change.
+`collection remove <name>` sends `DELETE /api/collections/<name>`: the server archives every note of the collection and deletes the collection. Then the CLI removes the collection from the configuration file. If the server answers 404 (the collection was deleted from another computer), the CLI still removes it from the configuration file. Your files do not change.
 
 ## kioku init
 
@@ -157,24 +154,24 @@ No secret goes in a command argument. Secrets go to `cf` through a `0600` file t
 ## kioku export
 
 ```sh
-KIOKU_TOKEN=kioku_pat_... pnpm kioku export [--origin https://kioku.example.com] [--vault personal] [--out backup.zip]
+KIOKU_TOKEN=kioku_pat_... pnpm kioku export [--origin https://kioku.example.com] [--out backup.zip]
 ```
 
-`kioku export` downloads `GET /api/export` with the personal access token in `KIOKU_TOKEN`. The token needs the `memory:read` scope. Without `--vault`, the server uses the first vault of the token. The CLI writes the zip with the file name that the server sends (`kioku-<vault>-<YYYY-MM-DD>.zip`) in the directory where you ran the command, or to `--out`. It does not overwrite a file. A `401` means that the server refused the token. Create a new one at `<origin>/settings/tokens`.
+`kioku export` downloads `GET /api/export` with the personal access token in `KIOKU_TOKEN`. The token needs the `memory:read` scope. The CLI writes the zip with the file name that the server sends (`kioku-<YYYY-MM-DD>.zip`) in the directory where you ran the command, or to `--out`. It does not overwrite a file. A `401` means that the server refused the token. Create a new one at `<origin>/settings/tokens`.
 
-The zip holds `notes/<vault>/<path>.md` for each note in the mirror format ([mirror-format.md](mirror-format.md)) and `manifest.json`.
+The zip holds `notes/<path>.md` for each note in the mirror format ([mirror-format.md](mirror-format.md)) and `manifest.json`.
 
 ### Search an export offline with qmd
 
-[qmd](https://github.com/tobi/qmd) is a local search tool for folders of Markdown files. It can search a vault on a computer with no connection to Kioku. The copy does not change when the vault changes, so export again to get new notes.
+[qmd](https://github.com/tobi/qmd) is a local search tool for folders of Markdown files. It can search an export on a computer with no connection to Kioku. The copy does not change when the notes change, so export again to get new notes.
 
 ```sh
-KIOKU_TOKEN=kioku_pat_... pnpm kioku export --vault personal --out personal.zip
-rm -rf ~/kioku-offline/personal
-unzip -q personal.zip -d ~/kioku-offline/personal
-npx @tobilu/qmd collection add ~/kioku-offline/personal/notes/personal --name kioku-personal
+KIOKU_TOKEN=kioku_pat_... pnpm kioku export --out kioku.zip
+rm -rf ~/kioku-offline/kioku
+unzip -q kioku.zip -d ~/kioku-offline/kioku
+npx @tobilu/qmd collection add ~/kioku-offline/kioku/notes --name kioku
 npx @tobilu/qmd search "durable object"
-npx @tobilu/qmd get qmd://kioku-personal/decision/primary-store.md
+npx @tobilu/qmd get qmd://kioku/decision/primary-store.md
 ```
 
 After the next export, remove the folder, unzip the new zip to the same folder and run `npx @tobilu/qmd update`. qmd then adds the new notes and removes the notes that are not in the export.
@@ -188,10 +185,10 @@ qmd 2.9.0 on Node 26 was tried with these steps: `collection add`, `search`, `ge
 ## kioku import
 
 ```sh
-KIOKU_TOKEN=kioku_pat_... pnpm kioku import <folder|zip> [--origin https://kioku.example.com] [--vault personal] [--on-duplicate return|create] [--dry-run]
+KIOKU_TOKEN=kioku_pat_... pnpm kioku import <folder|zip> [--origin https://kioku.example.com] [--on-duplicate return|create] [--dry-run]
 ```
 
-`kioku import` sends Markdown notes to `POST /api/import` with the personal access token in `KIOKU_TOKEN`. The token needs the `memory:write` scope. Without `--vault`, the server uses the first vault of the token.
+`kioku import` sends Markdown notes to `POST /api/import` with the personal access token in `KIOKU_TOKEN`. The token needs the `memory:write` scope.
 
 The source is a folder or a zip file. In a folder, the CLI reads each `.md` file in all subfolders. It does not read folders whose name starts with `.` (such as `.git`, `.obsidian` and `.trash`) and `node_modules`. It does not follow symbolic links: each link is skipped and reported. In a zip, it reads each `.md` entry outside those folders and `__MACOSX`, so a zip from `kioku export` imports directly. A file larger than 128 KiB or a file that is not UTF-8 is skipped and reported. The CLI stops the decompression of a zip entry at 128 KiB, so a small zip with a very large entry does not fill the memory. The CLI sends at most 50 files and 8 MiB of JSON in each request.
 
@@ -199,7 +196,7 @@ The server finds the format of each file from its frontmatter:
 
 | Format | How the server finds it | What it keeps |
 | --- | --- | --- |
-| Kioku note file | The frontmatter has `id` and `version`. | All fields as they are: id, version, status, supersedes, superseded_by, pinned, source, created_at, updated_at and the extra frontmatter. The note gets one version row with its version number and an audit entry `import vN`. |
+| Kioku note file | The frontmatter has `id` and `version`. | All fields as they are: id, path, version, status, supersedes, superseded_by, pinned, source, created_at, updated_at and the extra frontmatter. The note gets one version row with its version number and an audit entry `import vN`. |
 | basic-memory note | The frontmatter has `permalink`. | `title`, `type` and `tags` (a list or a comma-separated string). The permalink becomes the path when it is a valid Kioku path. Other keys go to the extra frontmatter, `permalink` included. |
 | Obsidian or plain note | Any other file. | The title is the file name. The path is the folder and the file name as slugs, so `Kitchen/Pour Over.md` becomes `kitchen/pour-over`. `tags` lose their `#`. `aliases` and other keys go to the extra frontmatter. |
 
@@ -212,6 +209,8 @@ Every format goes through the secret scan and the tombstone check. A file with a
 At the end, the CLI prints the counts of created, unchanged and skipped notes, and the reason for each skipped file. If a request fails, the batches before it stay imported. Run the command again to continue.
 
 `--dry-run` reads the files and prints each file with the format that it finds. It sends nothing, so it needs no token and no `--origin`. A file that the server cannot read, such as a file with broken YAML, appears only in the real import, as `invalid`.
+
+A Kioku note file gets the path in its frontmatter, not the path of the file in the folder or zip. So an export from before Kioku had one vault, with its files at `notes/personal/<path>.md`, imports at the same note paths as a new export.
 
 An export imported into an empty vault gives the same export again. Each note file, its time in the zip and the manifest are the same, except `exported_at`.
 

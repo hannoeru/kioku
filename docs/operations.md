@@ -1,12 +1,12 @@
 # Operations
 
-Each night a cron trigger runs two jobs for each vault: a snapshot and a reconcile. The code is in `packages/worker/src/ops/`.
+Each night a cron trigger runs two jobs: a snapshot and a reconcile. The code is in `packages/worker/src/ops/`.
 
 ## Schedule
 
 The cron trigger in `packages/worker/cloudflare.config.ts` is `0 18 * * *`. Workers cron uses UTC, so the jobs start at 03:00 in Asia/Tokyo.
 
-The `scheduled` handler in `packages/worker/src/index.ts` reads the vault registry and calls `runNightly` for each registered vault. For each vault it writes the snapshot first, then runs the reconcile. When one step fails, the other step still runs. The handler logs each failure (`nightly snapshot failed` or `nightly reconcile failed`, with the vault) and then throws, so Workers Logs shows the invocation as failed.
+The `scheduled` handler in `packages/worker/src/index.ts` calls `runNightly`. It writes the snapshot first, then runs the reconcile. When one step fails, the other step still runs. The handler logs each failure (`nightly snapshot failed` or `nightly reconcile failed`) and then throws, so Workers Logs shows the invocation as failed.
 
 A daily cron on Workers Paid gets up to 15 minutes of CPU time. Workers Free gives a cron 10 ms of CPU time, which is not enough for these jobs.
 
@@ -15,10 +15,10 @@ A daily cron on Workers Paid gets up to 15 minutes of CPU time. Workers Free giv
 The snapshot is one zip file in the `MIRROR` bucket:
 
 ```text
-snapshots/<vault>/<YYYY-MM-DD>.zip
+snapshots/<YYYY-MM-DD>.zip
 ```
 
-The date is the UTC date of the scheduled time. A second run on the same date writes the same key and replaces the file, so there is one snapshot for each vault and day.
+The date is the UTC date of the scheduled time. A second run on the same date writes the same key and replaces the file, so there is one snapshot for each day.
 
 | Zip entry | Content |
 | --- | --- |
@@ -30,7 +30,7 @@ The date is the UTC date of the scheduled time. A second run on the same date wr
 | `observations.jsonl` | One line for each row of `observations` |
 | `collections.jsonl` | One line for each row of `collections`: the name, the description and the time of the last change of each collection |
 | `collection_files.jsonl` | One line for each row of `collection_files`: the file path, the SHA-256 and the note ID of each collection file |
-| `manifest.json` | `format` (1), `vault`, `created_at`, `migrations` (the number of applied Drizzle migrations) and `counts` (the number of notes and of rows in each JSONL file) |
+| `manifest.json` | `format` (1), `created_at`, `migrations` (the number of applied Drizzle migrations) and `counts` (the number of notes and of rows in each JSONL file) |
 
 Each JSONL line is one table row as a JSON object. The keys are the SQLite column names, and the values are the stored values without change. Thus `frontmatter_json`, `actor` and `tags_json` stay JSON text inside the JSON line. The order is the SQLite `rowid` order. The snapshot does not include `chunks`, because the indexer makes them again from the bodies. It does not include the FTS tables, because they follow `notes`. A test in `packages/worker/test/ops.test.ts` compares the snapshot tables with the tables of the vault, so a new table must go into the snapshot or into the list of tables that the vault makes again.
 
@@ -73,16 +73,16 @@ The forget tool tells the user that snapshots keep deleted content until 30 days
 
 The vault Durable Object is the source of truth. The R2 mirror is a derived copy, and the chunk vectors are derived rows in the vault. The Queue keeps them in step, but a job can be lost, for example when `sendBatch` fails after a commit. The reconcile job finds this drift and repairs it.
 
-1. List `notes/<vault>/` in R2 with the custom metadata. It lists first, because the consumer writes a mirror only after its note commits. Thus each listed key of a live note is also in the vault pages that come next.
+1. List `notes/` in R2 with the custom metadata. It lists first, because the consumer writes a mirror only after its note commits. Thus each listed key of a live note is also in the vault pages that come next.
 2. Read the vault in pages of 200 notes. For each note the vault tells whether its vectors are current.
-3. For each note, compare the mirror. If no object is at `notes/<vault>/<path>.md`, or its `id` metadata is a different note, or its `version` is lower, the note has a **stale mirror**.
+3. For each note, compare the mirror. If no object is at `notes/<path>.md`, or its `id` metadata is a different note, or its `version` is lower, the note has a **stale mirror**.
 4. A note that gets vectors (not `task` and not `archived`) has **missing vectors** when it has no chunk rows, or a row has no vector, or a row was not checked at the current note version. A note that gets no vectors has missing vectors when it still has chunk rows, for example after a lost archive job.
-5. Each listed mirror key that is not the key of a note is an **orphan mirror**.
+5. Each listed key that is not the key of a note is an **orphan mirror**, also a key that a note never had.
 
 Then it repairs:
 
 - Missing vectors and stale mirrors: it puts an upsert job on the Queue. The consumer embeds the chunks that have no vector, removes the rows of a note that gets no vectors, and writes the mirror (see [vectors.md](vectors.md)).
-- Orphan mirrors: it reads each object again with `head` and deletes it only when its etag is still the etag of the listing. Thus a note that takes the path after the listing keeps its mirror. It deletes only under `notes/<vault>/`, never under `snapshots/`.
+- Orphan mirrors: it reads each object again with `head` and deletes it only when its etag is still the etag of the listing. Thus a note that takes the path after the listing keeps its mirror. It deletes only under `notes/`, never under `snapshots/`.
 
 One note gets at most one job. The repairs are idempotent. If a job is lost again, the next night finds the same drift and repairs it again.
 
@@ -90,7 +90,7 @@ A hard delete removes the chunk rows of the note in its own transaction, so no v
 
 ### Drift report
 
-The job stores the last report in the vault Durable Object. The dashboard shows it on the Health page (`/vaults/<vault>/health`). It reads it from `GET /api/v1/vaults/<vault>/drift` (the `DriftReport` type in `packages/worker/src/api/v1/contract.ts`). Before the first run, `checked_at` is `null` and the lists are empty.
+The job stores the last report in the vault Durable Object. The dashboard shows it on the Health page (`/health`). It reads it from `GET /api/v1/drift` (the `DriftReport` type in `packages/worker/src/api/v1/contract.ts`). Before the first run, `checked_at` is `null` and the lists are empty.
 
 | Field | Content |
 | --- | --- |
@@ -105,7 +105,7 @@ The lists show what the job found before the repair. The repair of missing vecto
 
 ## Health
 
-`GET /api/v1/health` (dashboard session; the Health page shows it) includes `last_snapshot_at` for each vault in `vaults`: the `created_at` of the last snapshot of that vault, or `null`. The snapshot job writes it into the vault Durable Object, so the health check does not call R2.
+`GET /api/v1/health` (dashboard session; the Health page shows it) includes `last_snapshot_at`: the `created_at` of the last snapshot, or `null`. The snapshot job writes it into the vault Durable Object, so the health check does not call R2.
 
 ## Run the jobs locally
 
@@ -127,7 +127,7 @@ GitHub sign-in can stop. For example, someone deletes the GitHub App, GitHub is 
 - `GET /recover` shows a form with one password field. `POST /recover` compares the token in constant time. The request must have the same `Origin` as the server.
 - A correct token sets the normal `__Host-kioku_session` cookie for the first ID in `ALLOWED_GITHUB_IDS`, with the login `break-glass`, and redirects to `/`. The session lasts 12 hours, the same as after GitHub sign-in.
 - The burst limit (10 requests for each address and minute) applies to `POST /recover`. The daily sign-in cap does not, so strangers who use up the cap with `/login` cannot block recovery.
-- Each attempt writes a log line `break-glass sign-in` with `result` (`success`, `wrong_token` or `foreign_origin`) and the client address. The token is never logged. A success also writes an audit row with the op `break_glass_sign_in` in the `personal` vault.
+- Each attempt writes a log line `break-glass sign-in` with `result` (`success`, `wrong_token` or `foreign_origin`) and the client address. The token is never logged. A success also writes an audit row with the op `break_glass_sign_in`.
 
 The production config does not declare `BREAK_GLASS_TOKEN` (`packages/worker/cloudflare.config.ts`). A declared secret must exist before `cf deploy`, so a declaration would make the secret required. A secret that you set with `cf workers secrets update` stays on the Worker after later deploys. Local `cf dev` declares it, so that `.dev.vars` can load it. When it is not in `.dev.vars`, `cf dev` prints a warning about a missing secret, and `/recover` stays off.
 
@@ -156,8 +156,8 @@ pnpm exec cf workers secrets delete BREAK_GLASS_TOKEN --worker kioku
 
 1. Open `<public origin>/recover`.
 2. Enter the token and select **Sign in**.
-3. In the dashboard, do the repair: revoke clients, manage tokens or export the vault.
-4. Look at the audit log of the `personal` vault. Each `break_glass_sign_in` row that you did not make means that someone else has the token. Rotate it at once.
+3. In the dashboard, do the repair: revoke clients, manage tokens or export the notes.
+4. Look at the audit log (Activity). Each `break_glass_sign_in` row that you did not make means that someone else has the token. Rotate it at once.
 
 ### Change the allowlist
 

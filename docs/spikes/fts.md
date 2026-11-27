@@ -113,5 +113,5 @@ Other limits of the FTS path:
 - The deployed Durable Object runtime. Local workerd is the same runtime code, but the production SQLite version and compile options can be different from this build. After the first deploy, run the tokenizer probe against a deployed vault. Until then, the trigram result is local only.
 - The SQLite version number. The SQL API blocks `sqlite_version()`.
 - Storage size of the trigram index, which is usually several times the text size.
-- CPU time and latency with large vaults or 64 KB bodies.
+- CPU time and latency with a large vault or 64 KB bodies.
 - Ranking quality on real notes. The retrieval eval set (recall@5, MRR) must tune k, the BM25 weights and the list limits.

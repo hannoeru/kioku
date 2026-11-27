@@ -38,13 +38,13 @@ Still open: the owner must connect claude.ai, ChatGPT and Grok to a deployed Wor
 3. The client opens `/authorize`. `parseAuthRequest()` resolves the client and matches the redirect URI exactly. A bad redirect URI shows a local `400` page and never redirects.
 4. Kioku keeps only the requested scopes it knows (`memory:read`, `memory:write`, `memory:admin`). If none remain, it asks for `memory:read`.
 5. If a valid `__Host-kioku_session` cookie exists and `isConsentRemembered()` is true for this client, redirect URI, resource, user and scopes, Kioku issues the grant at once.
-2. Otherwise Kioku shows the consent page (`describeConsent()`, `beginConsent()`). The page shows the client name, the CIMD client domain or "Not verified" for DCR, the client ID, the redirect host, a warning for a loopback host, the signed-in login, the scopes as checkboxes and the vault `personal`. Hono's `html` template escapes every value.
+2. Otherwise Kioku shows the consent page (`describeConsent()`, `beginConsent()`). The page shows the client name, the CIMD client domain or "Not verified" for DCR, the client ID, the redirect host, a warning for a loopback host, the signed-in login, and the scopes as checkboxes. Hono's `html` template escapes every value.
 3. Deny calls `denyConsent()` and redirects to the client with `error=access_denied`, `state` and `iss`.
 4. Allow calls `approveConsent()` with the ticked scopes. With a session, it also remembers the approval and issues the grant. Without a session, it calls `beginUpstream()` with a PKCE verifier in `data` and redirects to GitHub with `state`, `code_challenge` and `code_challenge_method=S256`.
 9. The callback calls `finishUpstream()`, which checks the `state` binding cookie and uses the state once. Kioku exchanges the code at GitHub with the verifier, calls `GET https://api.github.com/user` with a `User-Agent`, and checks the numeric `id` against `ALLOWED_GITHUB_IDS`. The GitHub token is then dropped.
 10. A user not on the allowlist goes back to the client with `error=access_denied`. Kioku sets no session and stores no grant.
-11. An allowed user gets a session cookie, and `completeAuthorization()` issues the grant with props `{ githubId, login, scopes, vaults: ['personal'] }`.
-12. The client exchanges the code with its PKCE verifier and calls `/mcp`. `memory_status` returns `structuredContent` with `githubId`, `login`, `scopes`, `clientId` and the `vaults` of the grant. `scopes` and `clientId` come from the verified token.
+11. An allowed user gets a session cookie, and `completeAuthorization()` issues the grant with props `{ githubId, login, scopes }`.
+12. The client exchanges the code with its PKCE verifier and calls `/mcp`. `memory_status` returns `structuredContent` with `githubId`, `login`, `scopes` and `clientId`. `scopes` and `clientId` come from the verified token.
 
 ## What the tests prove
 
@@ -130,7 +130,7 @@ Grok's registration method is the open M0 question. Record items 1 and 4 for Gro
 6. **`pnpm-workspace.yaml` has `allowBuilds: { core-js-pure: false }`.** This file is outside the brief's file list. `agents` depends on `mimetext`, which depends on `@babel/runtime-corejs3` and `core-js-pure`. `core-js-pure` has a postinstall script, and pnpm 12 fails every install, including `pnpm install --frozen-lockfile` in CI, until the script is allowed or denied. The entry denies it. The script only prints a message.
 7. **Outbound fetch mocks use `vi.spyOn`, not `@msw/cloudflare`.** Cloudflare's docs name `@msw/cloudflare` (with `msw`) as the way to mock outbound requests. Those are new dev dependencies and need the owner's approval. The spy works because the tests call the Worker's default export in the test isolate.
 8. **Tests pass the secrets in the `env` argument.** `vitest.config.ts` is outside the brief's file list, so the tests call `worker.fetch(request, { ...env, GITHUB_CLIENT_ID: ... }, ctx)`. `exports.default.fetch()` has no secrets, so `/authorize` answers `500` there. That is the fail-closed path.
-9. **The consent page cannot add scopes or choose vaults.** It shows only the requested scopes, and the user can untick them. The vault is always `personal` in M0.
+9. **The consent page cannot add scopes.** It shows only the requested scopes, and the user can untick them.
 10. **The GitHub token is dropped, not revoked.** Kioku never stores it. A GitHub App user token expires after 8 hours when token expiry is on, which is the GitHub default. Kioku could also call `DELETE /applications/{client_id}/token` after the user lookup.
 11. **A session ends when its ID leaves the allowlist.** Each use of the session cookie checks the allowlist again.
 12. **The break-glass admin token is not built.** It is outside M0.

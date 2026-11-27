@@ -1,6 +1,6 @@
 # Markdown mirror
 
-After each committed change, the Queue consumer writes the note to R2 as `notes/<vault>/<path>.md` with YAML frontmatter, updates it on edit, and removes it on delete. The owner can export or rebuild the vault from these files.
+After each committed change, the Queue consumer writes the note to R2 as `notes/<path>.md` with YAML frontmatter, updates it on edit, and removes it on delete. The owner can export or rebuild the vault from these files.
 
 ## Sub-features
 

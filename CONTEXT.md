@@ -1,7 +1,6 @@
 # Kioku domain language
 
-- **Vault**: a separate memory namespace, such as `personal` or `work`. One SQLite-backed Durable Object holds one vault.
-- **Vault registry**: the list of vaults, with the default vault and a **vault description** for each: one line of at most 200 characters that tells agents what goes in the vault. The owner edits it in Settings > Vaults.
+- **Vault**: the one memory store: one SQLite Durable Object. It holds every note, version, collection and chunk vector.
 - **Note**: one unit of memory with a title, a Markdown body, a type, tags, a path and an optional topic key. Note IDs are ULIDs.
 - **Note type**: `fact`, `decision`, `preference`, `instruction`, `event`, `person`, `project`, `note` or `task`.
 - **Version**: every committed change to a note makes a new version. `note_versions` keeps all of them.
@@ -9,7 +8,7 @@
 - **Supersession**: a new note replaces an old one. The old note gets status `superseded` and stays readable. It happens only when the write asks for it (`supersedes` or `supersede_topic`).
 - **Observation**: a body line `- [category] text #tag`.
 - **Link** (relation): a body line `- relation [[Target]]`. A link with no matching note is an unresolved wikilink.
-- **Graph**: the dashboard page and the `GET /api/v1/vaults/<vault>/graph` data that show notes as nodes and links as edges. It shows at most 5,000 notes, the most linked first.
+- **Graph**: the dashboard page and the `GET /api/v1/graph` data that show notes as nodes and links as edges. It shows at most 5,000 notes, the most linked first.
 - **Local graph**: the graph of one note and the notes within 1 to 3 links of it.
 - **Chunk**: a part of a note body that gets one embedding (M2). The vault keeps the chunk vector in the `chunks` row.
 - **Line range**: a part of a note body that `memory_read` returns, from `from_line` (1-based) for at most `max_lines` lines. The result gives the returned range and the line count of the whole body.
@@ -23,10 +22,10 @@
 - **Tombstone**: the content hash of one version of a deleted note. A hard delete writes one for each version. It stops a re-import of that content.
 - **Forget**: archive (status `archived`) or hard delete of a note.
 - **Un-archive**: makes an archived note active again as a new version. A superseded note and a deleted note cannot come back.
-- **Memory status**: the `memory_status` tool. It gives the identity and scopes of a connection, and for each of its vaults the description, the note counts by status, the notes waiting for vectors and the collections.
-- **Server instructions**: the text that an MCP client gets at `initialize` or `server/discover`: the memory protocol, then one line for each vault of the connection with its description and its active note count, and one line for each collection with its description.
+- **Memory status**: the `memory_status` tool. It gives the identity and scopes of a connection, the note counts by status, the notes waiting for vectors and the collections.
+- **Server instructions**: the text that an MCP client gets at `initialize` or `server/discover`: the memory protocol, then the active note count, and one line for each collection with its description.
 - **Mirror**: the Markdown copy of each note in R2. The Queue writes it after each commit.
-- **Personal access token (PAT)**: a bearer token with the `kioku_pat_` prefix, stored hashed, bound to vaults and scopes.
+- **Personal access token (PAT)**: a bearer token with the `kioku_pat_` prefix, stored hashed, with scopes.
 - **Allowlist**: the numeric GitHub user IDs in `ALLOWED_GITHUB_IDS` that can sign in.
-- **Collection**: a named folder of Markdown files that the owner keeps outside Kioku, in one vault. Its name is its top-level folder, and its notes have the path `<collection>/<relative path without .md>`. `kioku collection sync` sends the changes of the files. Agents and the API cannot change a collection note.
+- **Collection**: a named folder of Markdown files that the owner keeps outside Kioku. Its name is its top-level folder, and its notes have the path `<collection>/<relative path without .md>`. `kioku collection sync` sends the changes of the files. Agents and the API cannot change a collection note.
 - **Collection file**: one file of a collection, kept in the vault as a row of `collection_files` (collection, path, SHA-256 of the UTF-8 text, note ID). A plan compares the sha256 of each local file with this row to find the files to upload and the files to remove.

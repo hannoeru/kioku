@@ -1,6 +1,6 @@
 # Research: qmd on Cloudflare, and what Kioku must build
 
-> Status: a dated record of the research on 2026-11-26. It does not change when Kioku changes. For the current behavior, read [tools.md](../tools.md), [collections.md](../collections.md), [vectors.md](../vectors.md) and [cli.md](../cli.md).
+> Status: a dated record of the research on 2026-11-26. It does not change when Kioku changes. Its vaults, vault registry and `vault` arguments are gone: Kioku now has one vault. For the current behavior, read [tools.md](../tools.md), [collections.md](../collections.md), [vectors.md](../vectors.md) and [cli.md](../cli.md).
 
 Researched on 2026-11-26. qmd commit `8be0c42395c02ff73bce6d6c2e67d7905b0a771c` (2026-11-20). qmd-cf commit `38a3ac927486bfab529f9815731078d3da40892c` (2026-03-12). Kioku commit `960e90c14a4451fecb1957b89e11ec73e8ed9d64` (2026-11-23).
 

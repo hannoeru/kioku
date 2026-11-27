@@ -6,7 +6,7 @@ The retrieval eval measures how well `memory_search` finds the notes that answer
 
 `packages/worker/test/eval/eval.test.ts` runs in Vitest in workerd, like the other Worker tests, and needs no network:
 
-1. Write the corpus into a new vault through the vault Durable Object `write` method, with `on_duplicate: "create"`. This is the commit path with supersession. The Worker-side lookup for similar meaning does not run here, because every corpus note must be written.
+1. Write the corpus into an empty vault through the vault Durable Object `write` method, with `on_duplicate: "create"`. This is the commit path with supersession. The Worker-side lookup for similar meaning does not run here, because every corpus note must be written.
 2. Run the real Queue consumer (`worker.queue`) on the index jobs that the writes sent. It cuts the notes into chunks, embeds them and writes the vectors.
 3. Send each query to the real `memory_search` tool over `/mcp` with a personal access token, four times: `keyword` (one `lex` item with the query text), `vector` (one `vec` item), `hybrid` (the plain `query`) and `typed` (the fixed `searches` of the query, see [Typed searches](#typed-searches)). Check that no result has a `notice`, so a fallback to keyword search cannot pass unseen. Take the paths of the first 10 results.
 4. For each dedup pair, embed `dedupText(title, body)` and run `nearestNotes` in the vault over the active notes, the same scan that `memory_write` makes, and record the score of the existing note. Then send the pair to `memory_write` with `on_duplicate: "return"` and check that it flags the existing note as `similar_meaning` exactly when that score is at least `SIMILAR_MEANING_MIN`, and as `nearby_meaning` exactly when the score is from `SIMILAR_MEANING_HINT_MIN` to less than `SIMILAR_MEANING_MIN`.
@@ -116,7 +116,7 @@ Factors 1, 1.5 and 2 have the same tune objective (R@5 + MRR = 1.918). Kioku use
 
 The owner's own notes and questions are better evidence than the synthetic set:
 
-1. Export the vault with `pnpm kioku export`. Each file in `notes/<vault>/` has its path and its text.
+1. Export the vault with `pnpm kioku export`. Each file in `notes/` has its path and its text.
 2. Add the notes to a new file in `packages/worker/test/eval/corpus/` and add it to `corpus/index.ts`. Remove secrets and private data first, because the files go into Git.
 3. Add one entry to `queries.ts` for each question: its kind, the question as you would ask an agent, the paths of the notes that answer it, and the typed searches by the rule in [Typed searches](#typed-searches).
 4. Run `pnpm eval`, check the new tables, and commit.
@@ -240,7 +240,7 @@ qwen3 is better on cross-lingual queries and on typed recall. It is worse on the
 1. Start a branch from `main` and port the role code from `6113578` (`git show 6113578`): the `EmbedRole` argument of `embedTexts` in `packages/worker/src/semantic/embed.ts` and its callers, the input shapes in `packages/worker/test/fakes/semantic.mjs`, and the instruction key in `packages/eval`.
 2. Set `EMBEDDING_MODEL` to the new model, and replace `embeddings.json` with `{ "model": "<model>", "dimensions": 1024, "vectors": {} }`. Check the input shape and the batch limit on its model page.
 3. Run `pnpm eval` to fill the cache, then `pnpm eval:tune`, and add floor values to its grid if the model scores lower or higher than bge-m3.
-4. Ship the model only if the held-out recall@5 and MRR do not drop on any kind, and negatives and dedup do not get worse. Then retune `RANKING` and `SIMILAR_MEANING_MIN`, and reindex each vault after the deploy (`POST /api/reindex`), because the chunk hash includes the model name. Otherwise update this section with the new numbers.
+4. Ship the model only if the held-out recall@5 and MRR do not drop on any kind, and negatives and dedup do not get worse. Then retune `RANKING` and `SIMILAR_MEANING_MIN`, and reindex the vault after the deploy (`POST /api/reindex`), because the chunk hash includes the model name. Otherwise update this section with the new numbers.
 
 ## Results
 

@@ -25,7 +25,7 @@ Run `$V` with no arguments for the full command list.
 - The plugin's `config` hook sets `PUBLIC_ORIGIN` to `http://localhost:<port>`.
 - The server listens on `127.0.0.1:<port>` with `strictPort`. The Vite cache is in the run's `vite-cache/`, and type generation is off, so the run writes nothing in `packages/worker/`.
 
-It prints the run id only when `/api/health` returns `ok: true`, `trigram: true` and at least one vault. That means the vaults are migrated and usable. Then it records the process groups of the port listener in `run.json`, because Vite runs in a process group of its own. If `cf dev` exits or 120 s pass, it fails, names `dev.log` and gives the `down` command to run.
+It prints the run id only when `/api/health` returns `ok: true` and `trigram: true`. That means the vault is migrated and usable. Then it records the process groups of the port listener in `run.json`, because Vite runs in a process group of its own. If `cf dev` exits or 120 s pass, it fails, names `dev.log` and gives the `down` command to run.
 
 ## Doctor
 
@@ -35,14 +35,14 @@ Run `$V doctor $RUN` first, and again whenever a result looks wrong. It exits no
 - Every listener on the port descends from this run's process.
 - HEAD still matches the revision at launch.
 - `/api/health` answers 200.
-- A page navigation to `/vaults/personal/notes` gets the dashboard `index.html` (the assets SPA fallback).
+- A page navigation to `/notes` gets the dashboard `index.html` (the assets SPA fallback).
 - `cf dev` started the Vite dev server of this checkout (`dev.log` shows `Delegating to '<worker>/node_modules/vite/bin/vite.js' dev`). The Vite dev server runs the source modules. `pnpm build` output in `.cloudflare/output/` is never used.
 
 Never drive a port or instance that `doctor` does not accept. Never drive the owner's `pnpm dev` on port 8788.
 
 ## Drive
 
-- **Token:** `$V token $RUN [scopes]` writes a hashed PAT record into the run's local KV with `cf kv keys put --local --persist-to <state>` and prints the token. It reads the local `OAUTH_KV` namespace id from the run's Local Explorer API. The first token minted is the default for `mcp` and `rpc`. For a different token, set `KIOKU_VERIFY_TOKEN=<token>`. The default scopes are `memory:read,memory:write,memory:admin`. The optional third argument lists the vaults of the token, comma-separated (default `personal`). The token store does not check them against the vault registry; create the vaults first with `$V api $RUN POST /vaults '{"name":"work"}'`.
+- **Token:** `$V token $RUN [scopes]` writes a hashed PAT record into the run's local KV with `cf kv keys put --local --persist-to <state>` and prints the token. It reads the local `OAUTH_KV` namespace id from the run's Local Explorer API. The first token minted is the default for `mcp` and `rpc`. For a different token, set `KIOKU_VERIFY_TOKEN=<token>`. The default scopes are `memory:read,memory:write,memory:admin`.
 - **Tools:** `$V mcp $RUN <tool> '<json arguments>'` sends `tools/call`. Read the JSON-RPC `result.structuredContent`, and `result.isError` for refusals.
 - **Other MCP methods:** `$V rpc $RUN <method> '<json params>'` (for example `tools/list` or `resources/read`).
 - **Context endpoint:** `$V context $RUN '[query]'` sends `GET /api/context?<query>` with the run's PAT, or with `KIOKU_VERIFY_TOKEN`. The evidence file does not hold the token.
@@ -57,7 +57,7 @@ Never drive a port or instance that `doctor` does not accept. Never drive the ow
   In a harness whose browser tool takes no shell, read the file and pass the value to the tool in one script. Save screenshots as `evidence/bNN-<journey>.png`.
 - **REST API:** `$V api $RUN <METHOD> <path> ['<json body>']` calls `/api/v1<path>` with the run's session cookie. For a method other than GET it first reads the CSRF token from `GET /api/v1/session` and sends it in `X-Kioku-CSRF` with a same-origin `Origin`. The evidence file does not hold the cookie or the CSRF token.
 - **Raw HTTP:** `$V http $RUN <METHOD> <path> [curl args...]` returns headers and body. Use it for unauthenticated paths.
-- **Mirror:** `$V mirror $RUN <note path>` prints the R2 object `notes/personal/<path>.md` with `cf r2 objects get --local --persist-to <state>`, or exits 1 when it does not exist.
+- **Mirror:** `$V mirror $RUN <note path>` prints the R2 object `notes/<path>.md` with `cf r2 objects get --local --persist-to <state>`, or exits 1 when it does not exist.
 
 Use the feature map in [features/README.md](features/README.md) for each journey.
 
