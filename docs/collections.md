@@ -56,7 +56,7 @@ Each route needs a personal access token (`Authorization: Bearer kioku_pat_…`)
 - **files.** `status` is `created`, `updated`, `unchanged` or `refused`. `refused` has a `reason`. A file of an archived collection note makes the note active again as a new version.
 - **remove.** Archives the note of each path and deletes its file state. A path without file state counts as 0.
 - **DELETE.** Archives every note of the collection and deletes the collection and its file state. The archived notes stay readable. They are not read-only after the delete.
-- **Errors.** `{ error, message }` with `invalid_request` (400, or 413 for a body over 8 MiB), `forbidden` (403: a scope or a vault that the token does not have, or a create or description change without `memory:admin`), `not_found` (404: the collection does not exist) or `conflict` (409: active notes use the folder). A request without a valid token gets the 401 plain-text answer of every PAT route.
+- **Errors.** `{ error, message }` with `invalid_request` (400, or 413 for a body over 8 MiB), `forbidden` (403: a scope or a vault that the token does not have, or a create or description change without `memory:admin`), `not_found` (404: the collection does not exist) or `conflict` (409: active notes use the folder). A request without a valid token gets `unauthorized` (401, with `WWW-Authenticate`), as on every PAT route.
 - **Idempotence.** Each route gives the same end state when it runs again. A sync that stops half way can run again from the start.
 
 ## Agents

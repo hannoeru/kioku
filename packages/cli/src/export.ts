@@ -4,7 +4,7 @@ import { rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { connect } from './connection.ts'
+import { connect, failureMessage } from './connection.ts'
 
 export interface ExportOptions {
   origin: string | undefined
@@ -36,7 +36,7 @@ export async function exportVault(session: Session, options: ExportOptions): Pro
       : ''}. Create one at ${origin}/settings/tokens.`)
   }
   if (!response.ok || !response.body)
-    throw new Error(`GET ${url} returned HTTP ${response.status}: ${(await response.text()).slice(0, 200)}`)
+    throw new Error(`GET ${url} returned HTTP ${response.status}: ${await failureMessage(response)}`)
   const type = response.headers.get('content-type') ?? ''
   if (!type.startsWith('application/zip'))
     throw new Error(`GET ${url} returned ${type || 'no content type'}, not application/zip.`)

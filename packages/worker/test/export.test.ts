@@ -148,7 +148,7 @@ describe('export endpoint', () => {
     const response = await getExport(token, { vault: 'someone-else' })
 
     expect(response.status).toBe(403)
-    expect(await response.text()).toContain('Vault "someone-else" is not available to this token')
+    expect((await response.json<{ message: string }>()).message).toContain('Vault "someone-else" is not available to this token')
   })
 
   it('answers 401 with no token, an unknown token or an OAuth access token, like /api/context', async () => {

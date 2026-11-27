@@ -1,7 +1,7 @@
 import type { AuthBindings } from '../auth/routes'
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { authenticatePat, noStore, plainText, refuseVaultRead } from './pat'
+import { authenticatePat, noStore, patError, refuseVault } from './pat'
 
 interface McpEndpoint {
   fetch: (request: Request, env: Env, ctx: ExecutionContext) => Promise<Response>
@@ -23,6 +23,11 @@ const querySchema = z.object({
 export function contextRoutes(publicOrigin: string, mcp: McpEndpoint) {
   const app = new Hono<{ Bindings: AuthBindings }>()
 
+  app.onError((error) => {
+    console.error('GET /api/context failed', error)
+    return patError('internal', 'Kioku could not load the context. Try again later.', 500)
+  })
+
   app.get('/api/context', async (c) => {
     const access = await authenticatePat(c.env, c.req.header('Authorization'))
     if (access instanceof Response)
@@ -31,10 +36,10 @@ export function contextRoutes(publicOrigin: string, mcp: McpEndpoint) {
 
     const query = querySchema.safeParse(c.req.query())
     if (!query.success)
-      return plainText(`Bad query: ${z.prettifyError(query.error)}`, 400)
+      return patError('invalid_request', `Bad query: ${z.prettifyError(query.error)}`, 400)
     const { topic, budget_tokens, format } = query.data
     const vault = query.data.vault ?? record.vaults[0]!
-    const refused = refuseVaultRead(record, vault)
+    const refused = refuseVault(record, 'memory:read', vault)
     if (refused)
       return refused
 
@@ -64,7 +69,7 @@ export function contextRoutes(publicOrigin: string, mcp: McpEndpoint) {
     const result = await toolResult(response)
     const text = result.content.map(part => part.text ?? '').join('\n')
     if (result.isError)
-      return plainText(text, 400)
+      return patError('invalid_request', text, 400)
     if (format === 'json')
       return c.json(result.structuredContent, 200, noStore)
     return c.body(text, 200, { ...noStore, 'Content-Type': 'text/markdown; charset=utf-8' })

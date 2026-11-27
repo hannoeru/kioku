@@ -4,7 +4,7 @@ import type { ZipEntry } from './zip'
 import { Hono } from 'hono'
 import { mirrorKey } from '../indexer/mirror'
 import { vaultStub } from '../vault/stub'
-import { authenticatePat, noStore, refuseVaultRead } from './pat'
+import { authenticatePat, noStore, refuseVault } from './pat'
 import { zipStream } from './zip'
 
 export const EXPORT_FORMAT = 1
@@ -26,7 +26,7 @@ export function exportRoutes() {
     if (access instanceof Response)
       return access
     const vault = c.req.query('vault') ?? access.record.vaults[0]!
-    const refused = refuseVaultRead(access.record, vault)
+    const refused = refuseVault(access.record, 'memory:read', vault)
     if (refused)
       return refused
     return exportResponse(c.env, vault)

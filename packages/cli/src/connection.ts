@@ -29,17 +29,24 @@ export class HttpFailure extends Error {
   }
 }
 
+// The PAT routes answer { error, message }; /mcp answers OAuth errors as { error, error_description }.
+// A proxy in front of Kioku can still answer with a page that is not JSON.
+export async function failureMessage(response: Response): Promise<string> {
+  const text = await response.text()
+  try {
+    const body = JSON.parse(text) as { message?: unknown, error_description?: unknown }
+    const message = body.message ?? body.error_description
+    if (typeof message === 'string')
+      return message
+  }
+  catch {}
+  return text.slice(0, 300)
+}
+
 async function refused(connection: Connection, response: Response, what: string): Promise<Error> {
   if (response.status === 401)
     return new Error(`${connection.origin} refused KIOKU_TOKEN (401). Create a personal access token at ${connection.origin}/settings/tokens.`)
-  const text = await response.text()
-  let message = text.slice(0, 300)
-  try {
-    const body = JSON.parse(text) as { message?: unknown, error_description?: unknown }
-    message = String(body.message ?? body.error_description ?? message)
-  }
-  catch {}
-  return new HttpFailure(`${what} returned HTTP ${response.status}: ${message}`, response.status)
+  return new HttpFailure(`${what} returned HTTP ${response.status}: ${await failureMessage(response)}`, response.status)
 }
 
 export async function api<T>(session: Session, connection: Connection, method: string, path: string, query: Record<string, string>, body?: unknown): Promise<T> {

@@ -109,7 +109,10 @@ describe('context endpoint for hooks and scripts', () => {
     const response = await getContext(token, { budget_tokens: '5' })
 
     expect(response.status).toBe(400)
-    expect(await response.text()).toContain('budget_tokens')
+    expect(await response.json()).toEqual({
+      error: 'invalid_request',
+      message: expect.stringContaining('budget_tokens'),
+    })
   })
 
   it('uses the vault in the query when the token has it', async () => {
@@ -131,7 +134,7 @@ describe('context endpoint for hooks and scripts', () => {
     const response = await getContext(token, { vault: 'someone-else' })
 
     expect(response.status).toBe(403)
-    expect(await response.text()).toContain('Vault "someone-else" is not available to this token')
+    expect((await response.json<{ message: string }>()).message).toContain('Vault "someone-else" is not available to this token')
   })
 
   it('answers 401 with no token, a malformed token or an unknown token', async () => {
