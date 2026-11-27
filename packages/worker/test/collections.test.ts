@@ -1,7 +1,11 @@
 import type { VaultDurableObject } from '../src/vault'
 import type { Connection } from './fixtures/mcp'
-import { runInDurableObject } from 'cloudflare:test'
+import { createMessageBatch, runInDurableObject } from 'cloudflare:test'
+import { env } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vitest'
+import { handleIndexBatch, indexerDeps } from '../src/indexer/consumer'
+import { COLLECTION_BODY_MAX_BYTES } from '../src/vault/collections'
+import { NOTE_BODY_MAX_BYTES } from '../src/vault/model'
 import { call, origin, patConnection, patName, rpc, text, tool } from './fixtures/mcp'
 import { api, dashboard } from './fixtures/session'
 import { actor, captureJobs, created, note, openVault, rejection, testVaultName } from './fixtures/vault'
@@ -269,6 +273,76 @@ describe('collection routes', () => {
     })).missing).toEqual(['docs/b'])
   })
 
+  it('refuses each file of an upload that a collection delete overtakes, and leaves no file state and no active note', async () => {
+    const vault = openVault()
+    await vault.putCollection({ name: 'docs', admin: true })
+    const [alpha] = (await vault.uploadCollectionFiles(actor, {
+      name: 'docs',
+      files: [
+        { path: 'a.md', content: 'Alpha.\n' },
+      ],
+    }))!
+
+    const { files, deleted } = await runInDurableObject(vault, async (instance: VaultDurableObject) => {
+      const upload = instance.uploadCollectionFiles(actor, {
+        name: 'docs',
+        files: [
+          { path: 'a.md', content: 'Alpha, changed.\n' },
+          { path: 'b.md', content: 'Beta.\n' },
+        ],
+      })
+      const deleted = await instance.deleteCollection(actor, 'docs')
+      return { files: await upload, deleted }
+    })
+
+    expect(deleted).toEqual({ archived: 1 })
+    expect(files).toEqual([
+      { path: 'a.md', status: 'refused', reason: 'the collection was deleted during this sync' },
+      { path: 'b.md', status: 'refused', reason: 'the collection was deleted during this sync' },
+    ])
+    const read = await vault.read(actor, {
+      refs: [alpha!.id!, 'docs/b'],
+    })
+    expect(read.notes.map(entry => [entry.status, entry.body])).toEqual([
+      ['archived', 'Alpha.\n'],
+    ])
+    expect(read.missing).toEqual(['docs/b'])
+    expect(await runInDurableObject(vault, (_instance, state) => state.storage.sql.exec<{ n: number }>('SELECT count(*) AS n FROM collection_files').one().n)).toBe(0)
+  })
+
+  it('takes a collection file larger than the note limit, indexes it, finds it by search and reads it by line range', async () => {
+    const vault = openVault()
+    await vault.putCollection({ name: 'docs', admin: true })
+    const lines = Array.from({ length: 2500 }, (_, i) => i === 2400
+      ? 'The release needs the zebrafinch signing key.'
+      : `- [step] Line ${i} of the long research document, with some words to fill it.`)
+    const content = `# Research\n\n${lines.join('\n')}\n`
+    expect(content.length).toBeGreaterThan(Math.max(100 * 1024, NOTE_BODY_MAX_BYTES))
+    const uploaded = await captureJobs(vault, instance => instance.uploadCollectionFiles(actor, {
+      name: 'docs',
+      files: [
+        { path: 'research.md', content },
+      ],
+    }))
+    const [file] = uploaded.result!
+    expect(file).toMatchObject({ status: 'created', version: 1 })
+    await handleIndexBatch(createMessageBatch('kioku-index', uploaded.jobs.map((body, i) => ({
+      id: `m${i}`,
+      timestamp: new Date(),
+      attempts: 1,
+      body,
+    }))), indexerDeps(env))
+
+    expect((await vault.status()).waiting_for_vectors).toBe(0)
+    expect((await vault.search(actor, { query: 'zebrafinch' })).results.map(hit => hit.id)).toEqual([file!.id])
+    const [read] = (await vault.read(actor, {
+      refs: [file!.id!],
+      from_line: 2402,
+      max_lines: 3,
+    })).notes
+    expect(read!.body.split('\n')[1]).toBe('The release needs the zebrafinch signing key.')
+  })
+
   it('brings an archived collection note back as a new version when its file comes back', async () => {
     const connection = await patConnection([...ownerScopes])
     await ok(send(connection, 'PUT', '/api/collections/notes-x', {}))
@@ -291,7 +365,7 @@ describe('collection routes', () => {
     await ok(send(connection, 'PUT', '/api/collections/docs', {}))
     const results = await upload(connection, 'docs', {
       'secret.md': `Deploy key: ghp_${crypto.randomUUID().replaceAll('-', '')}aB3d\n`,
-      'big.md': 'x'.repeat(64 * 1024 + 1),
+      'big.md': 'x'.repeat(COLLECTION_BODY_MAX_BYTES + 1),
       'image.png': 'not markdown',
       'fine.md': 'Fine.\n',
     })
@@ -302,7 +376,7 @@ describe('collection routes', () => {
       ['fine.md', 'created'],
     ])
     expect(results[0]!.reason).toMatch(/GitHub/iu)
-    expect(results[1]!.reason).toContain('the limit is 65536')
+    expect(results[1]!.reason).toContain(`the limit for a collection file is ${COLLECTION_BODY_MAX_BYTES}`)
     expect(await openVault(connection.vaults[0]!).read(actor, {
       refs: ['docs/secret'],
     })).toMatchObject({

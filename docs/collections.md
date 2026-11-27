@@ -14,7 +14,7 @@ The code is in `packages/worker/src/api/collections.ts` (the routes), `packages/
   - Tags: the frontmatter `tags`.
   - Body: the file without its frontmatter. Kioku keeps no other frontmatter key.
   - Source: `{ collection: <name>, file: <relative path> }`.
-- **Limits.** The body is at most 64 KB, the limit of every note. The secret scan applies to each file ([secret-scanning.md](secret-scanning.md)). Kioku refuses a file that fails one of these checks, and reports the reason for that file. The other files of the batch continue.
+- **Limits.** The body is at most 512 KB (524,288 bytes), so that long READMEs, changelogs and research documents fit. Other notes keep the limit of 64 KB. Agents read part of a long note with a line range (`from_line` and `max_lines` of `memory_read`). The secret scan applies to each file ([secret-scanning.md](secret-scanning.md)). Kioku refuses a file that fails one of these checks, and reports the reason for that file. The other files of the batch continue.
 - **History.** A collection note works through the same commit path as every note. Each change is a new version. The audit log records the token (`pat:<id>`) as the actor, the op `collection` and `collection:<name>` in the summary. The Queue writes the R2 mirror and the chunk vectors after each commit.
 - **File state.** The vault keeps one row for each file in `collection_files(collection, path, sha256, note_id)`. `sha256` is the lowercase hex SHA-256 of the UTF-8 text of the file, without a byte order mark. Kioku uses it to find the files that changed.
 
