@@ -454,7 +454,7 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
           "type": "string",
         },
         "ids": {
-          "description": "Note IDs, paths such as decision/primary-store, or memory://vault/path URLs. Pass ids or glob.",
+          "description": "Note IDs, paths such as decision/primary-store, or memory://vault/path URLs. Each URL is read from its own vault. Pass ids or glob.",
           "items": {
             "maxLength": 400,
             "minLength": 1,
@@ -770,6 +770,9 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
               "url": {
                 "type": "string",
               },
+              "vault": {
+                "type": "string",
+              },
               "version": {
                 "maximum": 9007199254740991,
                 "minimum": -9007199254740991,
@@ -777,6 +780,7 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
               },
             },
             "required": [
+              "vault",
               "id",
               "url",
               "title",
@@ -816,12 +820,16 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
           "minimum": -9007199254740991,
           "type": "integer",
         },
-        "vault": {
-          "type": "string",
+        "vaults": {
+          "description": "The vaults read: each vault named by a memory:// URL in ids, and vault (default: the first vault of this connection) for IDs and paths.",
+          "items": {
+            "type": "string",
+          },
+          "type": "array",
         },
       },
       "required": [
-        "vault",
+        "vaults",
         "notes",
         "missing",
         "skipped",
@@ -1947,6 +1955,9 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
             "url": {
               "type": "string",
             },
+            "vault": {
+              "type": "string",
+            },
             "version": {
               "maximum": 9007199254740991,
               "minimum": -9007199254740991,
@@ -1954,6 +1965,7 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
             },
           },
           "required": [
+            "vault",
             "id",
             "url",
             "title",

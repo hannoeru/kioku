@@ -201,6 +201,59 @@ describe('cross-vault search and context', () => {
     expect(limited.structuredContent.results).toHaveLength(2)
   })
 
+  it('reads search hits from two vaults in one memory_read call, each URL from its own vault', async () => {
+    const [first, second] = [
+      testVaultName(),
+      testVaultName(),
+    ]
+    const connection = await patConnection(['memory:write'], [first, second])
+    const inFirst = await write(connection, first, 'Harbor note one', 'Harbor in the first vault.')
+    const inSecond = await write(connection, second, 'Harbor note two', 'Harbor in the second vault.')
+
+    const result = await tool(connection, 'memory_read', {
+      ids: [
+        `memory://${second}/${inSecond.path}`,
+        inFirst.id,
+        `memory://${second}/fact/nothing-here`,
+      ],
+    })
+
+    expect(result.isError, text(result)).toBeUndefined()
+    expect(result.structuredContent.vaults).toEqual([second, first])
+    expect(result.structuredContent.notes.map((note: { vault: string, id: string }) => [note.vault, note.id])).toEqual([
+      [second, inSecond.id],
+      [first, inFirst.id],
+    ])
+    expect(result.structuredContent.missing).toEqual([`memory://${second}/fact/nothing-here`])
+    expect(text(result)).toContain(`Not found in ${second}: memory://${second}/fact/nothing-here`)
+  })
+
+  it('refuses a memory:// URL of another vault when vault is set, and names the fix', async () => {
+    const [first, second] = [
+      testVaultName(),
+      testVaultName(),
+    ]
+    const connection = await patConnection(['memory:write'], [first, second])
+    const inSecond = await write(connection, second, 'Other vault note', 'Only in the second vault.')
+
+    const result = await tool(connection, 'memory_read', {
+      vault: first,
+      ids: [`memory://${second}/${inSecond.path}`],
+    })
+
+    expect(result.isError).toBe(true)
+    expect(text(result)).toContain(`names vault "${second}", but vault is "${first}". Leave out vault to read each URL from its own vault, or pass vault "${second}".`)
+  })
+
+  it('refuses a memory:// URL of a vault that the connection does not have', async () => {
+    const connection = await patConnection(['memory:read'])
+    const result = await tool(connection, 'memory_read', {
+      ids: ['memory://elsewhere/fact/x'],
+    })
+    expect(result.isError).toBe(true)
+    expect(text(result)).toContain('vault "elsewhere" is not available to this connection')
+  })
+
   it('keeps the single-vault scores when only one vault is searched', async () => {
     const connection = await patConnection(['memory:write'])
     const vault = connection.vaults[0]!

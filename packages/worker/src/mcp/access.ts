@@ -63,6 +63,18 @@ export function vaultsFor(caller: Caller, vault: string | undefined, vaults: rea
   ].map(name => vaultFor(caller, name))
 }
 
+const MEMORY_URL = 'memory://'
+
 export function memoryUrl(vault: string, path: string): string {
-  return `memory://${vault}/${path}`
+  return `${MEMORY_URL}${vault}/${path}`
+}
+
+export function urlVault(ref: string): string | undefined {
+  if (!ref.startsWith(MEMORY_URL))
+    return undefined
+  const rest = ref.slice(MEMORY_URL.length)
+  const slash = rest.indexOf('/')
+  return slash < 0
+    ? rest
+    : rest.slice(0, slash)
 }
