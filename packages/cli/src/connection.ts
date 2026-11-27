@@ -22,8 +22,10 @@ export function connect(session: Session, origin: string | undefined, token: str
 }
 
 export class HttpFailure extends Error {
-  constructor(message: string, readonly status: number) {
+  readonly status: number
+  constructor(message: string, status: number) {
     super(message)
+    this.status = status
   }
 }
 
