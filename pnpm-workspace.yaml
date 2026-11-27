@@ -1,4 +1,9 @@
 minimumReleaseAgeExcludePrune: true
+minimumReleaseAgeExclude:
+  - hono@4.13.23
+  - vite@8.4.0
+  - vue-router@5.5.3
+
 trustPolicy: no-downgrade
 shellEmulator: true
 

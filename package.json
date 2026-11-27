@@ -2,7 +2,7 @@
   "name": "kioku",
   "type": "module",
   "private": true,
-  "packageManager": "pnpm@12.18.0",
+  "packageManager": "pnpm@12.23.0",
   "license": "MIT",
   "repository": {
     "type": "git",
