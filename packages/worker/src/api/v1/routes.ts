@@ -4,7 +4,7 @@ import type { AuthBindings } from '../../auth/routes'
 import type { TokenRecord } from '../../tokens/store'
 import type { Actor } from '../../vault/model'
 import type { VaultInfo } from '../../vault/registry'
-import type { ApiError, AuditResponse, ClientsResponse, CreateNoteResponse, CreateTokenResponse, CreateVaultResponse, DriftReport, EditNoteResponse, EditVaultResponse, ForgetNoteResponse, HealthResponse, ListNotesResponse, NoteResponse, NoteVersionResponse, RestoreNoteResponse, SearchNotesResponse, SessionResponse, TokensResponse, TokenSummary, UnarchiveNoteResponse, VaultsResponse, VaultStatusResponse, VersionsResponse } from './contract'
+import type { ApiError, AuditResponse, ClientsResponse, CreateNoteResponse, CreateTokenResponse, CreateVaultResponse, DriftReport, EditNoteResponse, EditVaultResponse, ForgetNoteResponse, GraphResponse, HealthResponse, ListNotesResponse, NoteResponse, NoteVersionResponse, RestoreNoteResponse, SearchNotesResponse, SessionResponse, TokensResponse, TokenSummary, UnarchiveNoteResponse, VaultsResponse, VaultStatusResponse, VersionsResponse } from './contract'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { parseSignInConfig } from '../../auth/config'
@@ -19,7 +19,7 @@ import { exportResponse } from '../export'
 import { vaultsHealth } from '../health'
 import { importFiles, readImportBody } from '../import'
 import { listClients, revokeClient } from './clients'
-import { auditQuery, createNoteBody, createTokenBody, createVaultBody, CSRF_HEADER, editNoteBody, editVaultBody, forgetNoteBody, listNotesQuery, restoreNoteBody, searchNotesQuery, unarchiveNoteBody } from './contract'
+import { auditQuery, createNoteBody, createTokenBody, createVaultBody, CSRF_HEADER, editNoteBody, editVaultBody, forgetNoteBody, graphQuery, listNotesQuery, restoreNoteBody, searchNotesQuery, unarchiveNoteBody } from './contract'
 import { ApiFailure, toApiFailure } from './errors'
 
 interface V1 {
@@ -164,6 +164,17 @@ export function apiV1Routes(publicOrigin: string) {
     }
     const found = await hybridSearch(vaultName(c), actorFor(c.get('session')), { query: q, limit, filters })
     return c.json(found satisfies SearchNotesResponse)
+  })
+
+  app.get('/vaults/:vault/graph', async (c) => {
+    const { status, type, path_prefix, include_unresolved } = parsed(graphQuery, c.req.query())
+    const graph = await vaultStub(c.env, vaultName(c)).graph({
+      ...(status && { status }),
+      ...(type && { type }),
+      ...(path_prefix && { path_prefix }),
+      include_unresolved,
+    })
+    return c.json(graph satisfies GraphResponse)
   })
 
   app.post('/vaults/:vault/notes', async (c) => {

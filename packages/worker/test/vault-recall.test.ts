@@ -1,18 +1,8 @@
 import type { VaultDurableObject } from '../src/vault'
 import { runInDurableObject } from 'cloudflare:test'
 import { describe, expect, it } from 'vitest'
-import { extractDerived } from '../src/markdown/derived'
 import { vectorOf } from './fixtures/semantic'
-import { actor, created, note, openVault, rejection, testVaultName } from './fixtures/vault'
-
-async function derive(vault: DurableObjectStub<VaultDurableObject>, id: string): Promise<void> {
-  const current = (await vault.exportNote(id))!
-  await vault.applyDerived({
-    noteId: id,
-    version: current.version,
-    ...extractDerived(current.body),
-  })
-}
+import { actor, created, derive, note, openVault, rejection, testVaultName } from './fixtures/vault'
 
 async function setUpdatedAt(vault: DurableObjectStub<VaultDurableObject>, id: string, at: string): Promise<void> {
   await runInDurableObject(vault, (_instance, state) => {

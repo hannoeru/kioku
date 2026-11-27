@@ -4,6 +4,7 @@ import type { Actor, IndexJob } from '../../src/vault/model'
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { onTestFinished, vi } from 'vitest'
+import { extractDerived } from '../../src/markdown/derived'
 import { vaultStub } from '../../src/vault/stub'
 
 export const actor: Actor = {
@@ -37,6 +38,16 @@ export async function created(vault: DurableObjectStub<VaultDurableObject>, inpu
   if (result.status !== 'created')
     throw new Error(`expected a created note, got ${result.status}`)
   return result
+}
+
+// Applies the observations and links of the current body, as the Queue consumer does after a commit.
+export async function derive(vault: DurableObjectStub<VaultDurableObject>, id: string): Promise<void> {
+  const current = (await vault.exportNote(id))!
+  await vault.applyDerived({
+    noteId: id,
+    version: current.version,
+    ...extractDerived(current.body),
+  })
 }
 
 export interface SentJob {

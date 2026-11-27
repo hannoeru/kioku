@@ -61,6 +61,7 @@ const readRoutes = [
   '/session',
   `/vaults/${vault}/notes`,
   `/vaults/${vault}/search?q=anything`,
+  `/vaults/${vault}/graph`,
   `/vaults/${vault}/notes/${id}`,
   `/vaults/${vault}/notes/${id}/versions`,
   `/vaults/${vault}/notes/${id}/versions/1`,

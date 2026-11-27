@@ -104,6 +104,13 @@ export const listInputSchema = z.strictObject({
   limit: listLimitSchema.default(20),
 })
 
+export const graphInputSchema = z.strictObject({
+  status: asList(noteStatusSchema).default(['active']),
+  type: noteTypeSchema.optional(),
+  path_prefix: pathPrefixSchema.optional(),
+  include_unresolved: z.boolean().default(false),
+})
+
 // The texts that a search embeds: the plain query, or each vec and hyde item in order.
 export function semanticTexts(input: { query?: string, searches?: readonly SubSearch[] }): string[] {
   return input.query === undefined
@@ -190,8 +197,10 @@ export type RestoreInput = z.input<typeof restoreInputSchema>
 export type UnarchiveInput = z.input<typeof unarchiveInputSchema>
 export type UnarchiveManyInput = z.input<typeof unarchiveManyInputSchema>
 export type AuditInput = z.input<typeof auditInputSchema>
+export type GraphInput = z.input<typeof graphInputSchema>
 
 export type ListParams = z.output<typeof listInputSchema>
 export type SearchParams = z.output<typeof searchInputSchema>
 export type ContextParams = z.output<typeof contextInputSchema>
 export type AuditParams = z.output<typeof auditInputSchema>
+export type GraphParams = z.output<typeof graphInputSchema>

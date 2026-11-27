@@ -1,6 +1,7 @@
 import type { NoteStatus, NoteType } from '../../markdown/note'
 import type { EditResult, ForgetResult, ReadNote, UnarchiveResult, WriteResult } from '../../vault'
 import type { Collection } from '../../vault/collections'
+import type { Graph } from '../../vault/graph'
 import type { NoteSummary, SearchResult } from '../../vault/recall'
 import type { VaultInfo } from '../../vault/registry'
 import { z } from 'zod'
@@ -76,6 +77,18 @@ export interface SearchNotesResponse {
   notice?: string
   results: SearchResult[]
 }
+
+// GET /vaults/:vault/graph. The notes that match the filters (active by default) as nodes, and the links between them as edges,
+// without duplicates and self links. status is one status or a comma-separated list. Above GRAPH_NODES_MAX notes the most linked
+// stay and truncated is true. unresolved lists each link target without a note and the returned notes that link to it.
+export { GRAPH_NODES_MAX } from '../../vault/graph'
+export const graphQuery = z.strictObject({
+  status: z.string().transform(value => value.split(',').filter(Boolean)).pipe(z.array(noteStatusSchema).min(1)).optional(),
+  type: noteTypeSchema.optional(),
+  path_prefix: pathPrefixSchema.optional(),
+  include_unresolved: z.stringbool().default(false),
+})
+export type GraphResponse = Graph
 
 // GET /vaults/:vault/notes/:id. The whole note with its links; line ranges are an MCP read option only.
 export interface NoteResponse {
