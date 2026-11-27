@@ -382,16 +382,19 @@ describe('handleIndexBatch upsert', () => {
 })
 
 describe('handleIndexBatch delete', () => {
-  it('removes every mirror object of the note and keeps other notes', async () => {
+  it('removes the mirror at each path of the job that the note owns, keeps other notes, and lists no mirror objects', async () => {
     const vault = freshVault()
     const gone = note({ path: 'decision/gone' })
-    const stray = note({ path: 'decision/stray-from-lost-rename' })
+    const renamed = note({ path: 'decision/old-name' })
     const kept = note({ id: '01JDZ8K4M2QX7V3T9N6B5RKEEP', path: 'decision/kept' })
-    for (const n of [gone, stray, kept]) {
+    const taken = note({ id: '01JDZ8K4M2QX7V3T9N6B5RTAKE', path: 'decision/older-path-now-taken' })
+    for (const n of [gone, renamed, kept, taken]) {
       await env.MIRROR.put(mirrorKey(vault, n.path), renderNote(n), {
         customMetadata: { id: n.id, version: '1' },
       })
     }
+    const { deps } = fakeVault([kept, taken])
+    const list = vi.spyOn(deps.bucket, 'list')
 
     const result = await run([
       {
@@ -399,36 +402,23 @@ describe('handleIndexBatch delete', () => {
         noteId: gone.id,
         version: 2,
         op: 'delete',
+        paths: [
+          gone.path,
+          renamed.path,
+          taken.path,
+          'decision/never-mirrored',
+        ],
       },
-    ], fakeVault([kept]).deps)
+    ], deps)
+    const listCalls = list.mock.calls.length
+    list.mockRestore()
 
     expect(result.explicitAcks).toEqual(['m0'])
+    expect(listCalls, 'no listing of the vault mirror').toBe(0)
     expect(await listKeys(vault)).toEqual([
       mirrorKey(vault, kept.path),
+      mirrorKey(vault, taken.path),
     ])
-  })
-
-  it('finds the note across more than one list page', async () => {
-    const vault = freshVault()
-    const target = note({ path: 'zzz/last' })
-    await Promise.all(Array.from({ length: 1005 }, (_, i) =>
-      env.MIRROR.put(mirrorKey(vault, `a/${String(i).padStart(4, '0')}`), 'x', {
-        customMetadata: { id: `other-${i}`, version: '1' },
-      })))
-    await env.MIRROR.put(mirrorKey(vault, target.path), renderNote(target), {
-      customMetadata: { id: target.id, version: '1' },
-    })
-
-    await run([
-      {
-        vault,
-        noteId: target.id,
-        version: 2,
-        op: 'delete',
-      },
-    ], fakeVault([]).deps)
-
-    expect(await env.MIRROR.head(mirrorKey(vault, target.path))).toBeNull()
   })
 })
 

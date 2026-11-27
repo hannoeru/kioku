@@ -989,7 +989,7 @@ export class VaultDurableObject extends DurableObject<Env> {
       const note = this.store.byId(id)
       return note
         ? [
-            this.store.job(note, 'upsert'),
+            this.store.job(note),
           ]
         : []
     })
@@ -1077,7 +1077,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     for (;;) {
       const notes = this.store.after(after, REINDEX_BATCH)
       if (notes.length > 0) {
-        await this.enqueue(notes.map(note => this.store.job(note, 'upsert')))
+        await this.enqueue(notes.map(note => this.store.job(note)))
         enqueued += notes.length
       }
       if (notes.length < REINDEX_BATCH)

@@ -225,6 +225,7 @@ describe('index jobs', () => {
           noteId: nextId,
           version: 3,
           op: 'delete',
+          paths: ['fact/jobs-2', 'jobs/renamed'],
         },
         committedVersion: null,
       },

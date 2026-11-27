@@ -70,11 +70,3 @@ export async function listMirrors(bucket: R2Bucket, vault: string): Promise<Map<
   } while (cursor)
   return found
 }
-
-export async function deleteNoteMirrors(bucket: R2Bucket, vault: string, noteId: string): Promise<void> {
-  const keys = [
-    ...await listMirrors(bucket, vault),
-  ].filter(([, mirror]) => mirror.id === noteId).map(([key]) => key)
-  if (keys.length > 0)
-    await bucket.delete(keys)
-}

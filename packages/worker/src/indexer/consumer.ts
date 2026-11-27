@@ -4,16 +4,28 @@ import type { VectorDeps } from './vectors'
 import { z } from 'zod'
 import { extractDerived } from '../markdown/derived'
 import { vaultStub } from '../vault/stub'
-import { deleteNoteMirrors, deleteOwnMirrorAt, writeMirror } from './mirror'
+import { deleteOwnMirrorAt, writeMirror } from './mirror'
 import { syncVectors } from './vectors'
 
-const indexJobSchema = z.object({
+const jobTarget = {
   vault: z.string().min(1),
   noteId: z.string().min(1),
   version: z.int().positive(),
-  op: z.enum(['upsert', 'delete']),
-  previousPath: z.string().min(1).optional(),
-})
+}
+
+// A delete job carries every path that a version of the note had, because the note and its versions are gone when the job runs.
+const indexJobSchema = z.discriminatedUnion('op', [
+  z.object({
+    ...jobTarget,
+    op: z.literal('upsert'),
+    previousPath: z.string().min(1).optional(),
+  }),
+  z.object({
+    ...jobTarget,
+    op: z.literal('delete'),
+    paths: z.array(z.string().min(1)),
+  }),
+])
 
 export type IndexJob = z.infer<typeof indexJobSchema>
 
@@ -82,7 +94,8 @@ function isRefusedInput(error: unknown): boolean {
 
 async function runJob(job: IndexJob, deps: IndexerDeps): Promise<void> {
   if (job.op === 'delete') {
-    await deleteNoteMirrors(deps.bucket, job.vault, job.noteId)
+    for (const path of job.paths)
+      await deleteOwnMirrorAt(deps.bucket, job.vault, path, job.noteId)
     return
   }
   const indexed = await deps.loadNote(job.vault, job.noteId)

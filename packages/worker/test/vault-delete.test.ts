@@ -23,6 +23,7 @@ describe('hard delete and supersession', () => {
         noteId: next.id,
         version: 2,
         op: 'delete',
+        paths: [next.path],
       },
       {
         vault: name,

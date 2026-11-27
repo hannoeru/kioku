@@ -268,12 +268,12 @@ export class VaultStore {
     }).run()
   }
 
-  job(note: Note, op: IndexJob['op'], previousPath?: string): IndexJob {
+  job(note: Note, previousPath?: string): IndexJob {
     return {
       vault: this.vault,
       noteId: note.id,
       version: note.version,
-      op,
+      op: 'upsert',
       ...(previousPath !== undefined && { previousPath }),
     }
   }
@@ -308,7 +308,7 @@ export class VaultStore {
     const committed: Committed[] = [
       {
         note,
-        job: this.job(note, 'upsert'),
+        job: this.job(note),
       },
     ]
     for (const old of supersede)
@@ -341,7 +341,7 @@ export class VaultStore {
     this.audit(actor, 'import', imported.id, `import v${imported.version}`, new Date().toISOString())
     return {
       note: imported,
-      job: this.job(imported, 'upsert'),
+      job: this.job(imported),
     }
   }
 
@@ -376,7 +376,7 @@ export class VaultStore {
     this.record(updated, actor, op, `${op} v${updated.version}: ${summary}`)
     return {
       note: updated,
-      job: this.job(updated, 'upsert', updated.path !== note.path
+      job: this.job(updated, updated.path !== note.path
         ? note.path
         : undefined),
     }
@@ -386,6 +386,7 @@ export class VaultStore {
   // active again (or stays archived) as a new version; a note that superseded the deleted note loses the dangling link.
   hardDelete(note: Note, actor: Actor, reason: string, versionHashes: string[]): { job: IndexJob, undone: Committed[] } {
     const now = new Date().toISOString()
+    const paths = this.db.selectDistinct({ path: sql<string>`json_extract(${noteVersions.frontmatterJson}, '$.path')` }).from(noteVersions).where(eq(noteVersions.noteId, note.id)).all().map(row => row.path).sort()
     this.db.delete(notes).where(eq(notes.id, note.id)).run()
     this.db.delete(noteVersions).where(eq(noteVersions.noteId, note.id)).run()
     this.db.delete(observations).where(eq(observations.noteId, note.id)).run()
@@ -416,6 +417,7 @@ export class VaultStore {
         noteId: note.id,
         version: note.version + 1,
         op: 'delete',
+        paths,
       },
       undone,
     }
