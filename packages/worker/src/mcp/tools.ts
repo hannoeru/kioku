@@ -1,5 +1,5 @@
 import type { CallToolResult, McpServer, ToolAnnotations } from '@modelcontextprotocol/server'
-import type { ReadNote } from '../vault'
+import type { ForgetResult, ReadNote } from '../vault'
 import type { Actor } from '../vault/model'
 import type { Caller } from './access'
 import { env } from 'cloudflare:workers'
@@ -172,6 +172,19 @@ async function unarchiveNotes(actor: Actor, ids: string[], reason: string): Prom
     mode: 'unarchive',
     results,
   })
+}
+
+function residualMessage(residual: ForgetResult['residual_copies']): string {
+  const copies = [
+    `Durable Object point-in-time recovery until ${residual.do_point_in_time_recovery_until}`,
+    residual.r2_snapshots_until === null
+      ? 'R2 snapshots until the owner deletes them (the retention is forever)'
+      : `R2 snapshots until ${residual.r2_snapshots_until}`,
+    ...(residual.github_backup_repository === null
+      ? []
+      : [`the Git history of the GitHub backup ${residual.github_backup_repository} until the owner rewrites it`]),
+  ]
+  return `Copies that Kioku cannot purge now: ${copies.join(', ')}.`
 }
 
 function result<T extends Record<string, unknown>>(text: string, structuredContent: T, isError = false): CallToolResult {
@@ -621,7 +634,8 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
       })),
       residual_copies: z.object({
         do_point_in_time_recovery_until: z.string(),
-        r2_snapshots_until: z.string(),
+        r2_snapshots_until: z.string().nullable(),
+        github_backup_repository: z.string().nullable(),
       }).optional(),
     }),
     annotations: {
@@ -657,7 +671,7 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
       ? [`\n${entry.id}: refused. ${entry.message}`]
       : [])
     const message = `${residual
-      ? `${counts}. Copies that Kioku cannot purge now: Durable Object point-in-time recovery until ${residual.do_point_in_time_recovery_until}, and R2 snapshots until ${residual.r2_snapshots_until}.`
+      ? `${counts}. ${residualMessage(residual)}`
       : `${counts}.`}${refusals.join('')}`
     return result(message, {
       status: 'done',

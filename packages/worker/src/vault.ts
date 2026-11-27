@@ -12,6 +12,7 @@ import type { AuditInput, ContextInput, EditInput, ForgetInput, GraphInput, List
 import type { Actor, IndexJob, Note } from './vault/model'
 import type { ReadNote, ReadResult } from './vault/read'
 import type { ContextResult, NoteSummary, VaultSearch } from './vault/recall'
+import type { BackupSettings, BackupSettingsPatch, GithubBackupRun, GithubBackupStart, GithubBackupStatus } from './vault/settings'
 import type { Duplicate, NoteChange, RejectedOp } from './vault/store'
 import { DurableObject } from 'cloudflare:workers'
 import { drizzle } from 'drizzle-orm/durable-sqlite'
@@ -34,6 +35,7 @@ import { actorSchema, NOTE_BODY_MAX_BYTES } from './vault/model'
 import { GLOB_NOTES_MAX, globMatcher, SKIPPED_PATHS_MAX, sliceBody } from './vault/read'
 import { buildContext, listNotes, noteLinks, searchVault } from './vault/recall'
 import * as schema from './vault/schema'
+import { backupSettingsPatchSchema, BackupState } from './vault/settings'
 import { blocksWrite, VaultStore } from './vault/store'
 import { byteLength, contentHash } from './vault/text'
 
@@ -78,7 +80,10 @@ export interface ForgetResult {
   results: ForgetOutcome[]
   residual_copies: {
     do_point_in_time_recovery_until: string
-    r2_snapshots_until: string
+    // null when the owner keeps snapshots forever.
+    r2_snapshots_until: string | null
+    // The repository of the GitHub backup, whose Git history keeps each committed version.
+    github_backup_repository: string | null
   }
 }
 
@@ -117,7 +122,8 @@ const SEND_BATCH_MAX = 100
 const RECONCILE_BATCH = 200
 const LAST_SNAPSHOT_KEY = 'ops:last_snapshot_at'
 const DRIFT_KEY = 'ops:drift'
-const RESIDUAL_COPY_DAYS = 30
+const PITR_DAYS = 30
+const DAY_MS = 86_400_000
 const encoder = new TextEncoder()
 const MEMORY_URL = 'memory://'
 
@@ -179,11 +185,13 @@ export class VaultDurableObject extends DurableObject<Env> {
   private readonly store: VaultStore
   private readonly writer: VaultWriter
   private readonly collectionSync: CollectionSync
+  private readonly backups: BackupState
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
     const db = drizzle(ctx.storage, { schema })
     this.store = new VaultStore(db, ctx.storage.sql)
+    this.backups = new BackupState(ctx.storage)
     this.writer = {
       store: this.store,
       storage: ctx.storage,
@@ -684,12 +692,17 @@ export class VaultDurableObject extends DurableObject<Env> {
       return { id, result: 'archived' }
     }))
     await this.send(jobs)
-    const until = new Date(Date.now() + RESIDUAL_COPY_DAYS * 86_400_000).toISOString()
+    const { snapshot_retention_days: retention, github } = this.backups.settings()
+    const now = Date.now()
     return {
       results,
       residual_copies: {
-        do_point_in_time_recovery_until: until,
-        r2_snapshots_until: until,
+        do_point_in_time_recovery_until: new Date(now + PITR_DAYS * DAY_MS).toISOString(),
+        // The nightly job deletes a snapshot on the first night after it is older than the retention.
+        r2_snapshots_until: retention === null
+          ? null
+          : new Date(now + (retention + 1) * DAY_MS).toISOString(),
+        github_backup_repository: github?.repository ?? null,
       },
     }
   }
@@ -777,6 +790,26 @@ export class VaultDurableObject extends DurableObject<Env> {
 
   recordSnapshot(at: string): void {
     this.ctx.storage.kv.put(LAST_SNAPSHOT_KEY, parse(z.iso.datetime(), at))
+  }
+
+  backupSettings(): BackupSettings {
+    return this.backups.settings()
+  }
+
+  updateBackupSettings(patch: BackupSettingsPatch): BackupSettings {
+    return this.backups.update(parse(backupSettingsPatchSchema, patch))
+  }
+
+  githubBackupStatus(): GithubBackupStatus {
+    return this.backups.githubStatus()
+  }
+
+  startGithubBackup(): GithubBackupStart {
+    return this.backups.startGithub()
+  }
+
+  finishGithubBackup(lease: string, run: GithubBackupRun): boolean {
+    return this.backups.finishGithub(lease, run)
   }
 
   reconcilePage(after: string | null): ReconcilePage {

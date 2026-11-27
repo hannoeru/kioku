@@ -1,8 +1,17 @@
+import { runGithubBackup } from '../backup/run'
 import { reconcileVault } from './reconcile'
-import { writeSnapshot } from './snapshot'
+import { pruneSnapshots, writeNightlySnapshot } from './snapshot'
+
+async function githubBackup(env: Env): Promise<void> {
+  const outcome = await runGithubBackup(env)
+  if (outcome.status === 'finished' && outcome.run.result === 'failed')
+    throw new Error(`GitHub backup failed: ${outcome.run.error}`)
+}
 
 const steps = {
-  snapshot: writeSnapshot,
+  snapshot: writeNightlySnapshot,
+  retention: pruneSnapshots,
+  github_backup: githubBackup,
   reconcile: reconcileVault,
 }
 

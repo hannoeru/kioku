@@ -1,5 +1,6 @@
 import type { AuthBindings } from '../auth/routes'
 import type { NoteStatus } from '../markdown/note'
+import type { ExportFile } from '../vault'
 import type { ZipEntry } from './zip'
 import { Hono } from 'hono'
 import { mirrorKey } from '../indexer/mirror'
@@ -42,31 +43,41 @@ export function exportResponse(env: Env): Response {
   })
 }
 
-async function* vaultEntries(env: Env, exportedAt: Date): AsyncGenerator<ZipEntry> {
+// Every note in the export layout: `notes/<path>.md` in the mirror format, in note ID order.
+export async function* exportFiles(env: Env): AsyncGenerator<ExportFile & { name: string }> {
   const stub = vaultStub(env)
-  const manifest: ExportManifest = {
-    format: EXPORT_FORMAT,
-    exported_at: exportedAt.toISOString(),
-    notes: [],
-  }
   let after: string | null = null
   do {
     const page = await stub.exportPage(after)
     for (const file of page.files) {
       yield {
+        ...file,
         name: mirrorKey(file.path),
-        data: file.data,
-        modified: new Date(file.updated_at),
       }
-      manifest.notes.push({
-        id: file.id,
-        path: file.path,
-        version: file.version,
-        status: file.status,
-      })
     }
     after = page.next
   } while (after !== null)
+}
+
+async function* vaultEntries(env: Env, exportedAt: Date): AsyncGenerator<ZipEntry> {
+  const manifest: ExportManifest = {
+    format: EXPORT_FORMAT,
+    exported_at: exportedAt.toISOString(),
+    notes: [],
+  }
+  for await (const file of exportFiles(env)) {
+    yield {
+      name: file.name,
+      data: file.data,
+      modified: new Date(file.updated_at),
+    }
+    manifest.notes.push({
+      id: file.id,
+      path: file.path,
+      version: file.version,
+      status: file.status,
+    })
+  }
   yield {
     name: 'manifest.json',
     data: encoder.encode(`${JSON.stringify(manifest, null, 2)}\n`),

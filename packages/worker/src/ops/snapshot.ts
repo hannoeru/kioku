@@ -19,8 +19,95 @@ export interface SnapshotManifest {
 
 const encoder = new TextEncoder()
 
+// The nightly snapshot has the UTC date of the scheduled time, so a second run on the same night replaces it.
+// A snapshot taken now also has the UTC time to the second, so it never replaces the nightly one.
+const SNAPSHOT_NAME = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2})(\d{2})(\d{2})Z)?\.zip$/
+const LIST_LIMIT = 1000
+const DAY_MS = 86_400_000
+
+export type SnapshotKind = 'nightly' | 'manual'
+
+export interface SnapshotSummary {
+  name: string
+  key: string
+  kind: SnapshotKind
+  created_at: string
+  size: number
+}
+
 export function snapshotKey(day: Date): string {
   return `${SNAPSHOT_PREFIX}${day.toISOString().slice(0, 10)}.zip`
+}
+
+export function manualSnapshotKey(at: Date): string {
+  const iso = at.toISOString()
+  return `${SNAPSHOT_PREFIX}${iso.slice(0, 10)}T${iso.slice(11, 19).replaceAll(':', '')}Z.zip`
+}
+
+// The kind of a snapshot file name, or null when the name is not one that Kioku writes.
+export function snapshotKind(name: string): SnapshotKind | null {
+  const match = SNAPSHOT_NAME.exec(name)
+  if (!match)
+    return null
+  const [, date, hours = '00', minutes = '00', seconds = '00'] = match
+  const iso = `${date}T${hours}:${minutes}:${seconds}.000Z`
+  const parsed = new Date(iso)
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString() !== iso)
+    return null
+  return match[2] === undefined
+    ? 'nightly'
+    : 'manual'
+}
+
+function summary(object: R2Object): SnapshotSummary | null {
+  const name = object.key.slice(SNAPSHOT_PREFIX.length)
+  const kind = snapshotKind(name)
+  return kind && {
+    name,
+    key: object.key,
+    kind,
+    created_at: object.customMetadata?.created_at ?? object.uploaded.toISOString(),
+    size: object.size,
+  }
+}
+
+async function snapshotObjects(bucket: R2Bucket): Promise<R2Object[]> {
+  const objects: R2Object[] = []
+  let cursor: string | undefined
+  do {
+    const listed = await bucket.list({
+      prefix: SNAPSHOT_PREFIX,
+      limit: LIST_LIMIT,
+      cursor,
+      include: ['customMetadata'],
+    })
+    objects.push(...listed.objects)
+    cursor = listed.truncated
+      ? listed.cursor
+      : undefined
+  } while (cursor !== undefined)
+  return objects
+}
+
+// Newest first.
+export async function listSnapshots(bucket: R2Bucket): Promise<SnapshotSummary[]> {
+  return (await snapshotObjects(bucket))
+    .flatMap(object => summary(object) ?? [])
+    .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.name.localeCompare(a.name))
+}
+
+// Deletes the snapshots that were uploaded more than the retention ago. Other objects under snapshots/ stay.
+export async function pruneSnapshots(env: Env, now: Date): Promise<string[]> {
+  const { snapshot_retention_days: retention } = await vaultStub(env).backupSettings()
+  if (retention === null)
+    return []
+  const cutoff = now.getTime() - retention * DAY_MS
+  const expired = (await snapshotObjects(env.MIRROR))
+    .filter(object => snapshotKind(object.key.slice(SNAPSHOT_PREFIX.length)) !== null && object.uploaded.getTime() < cutoff)
+    .map(object => object.key)
+  for (let at = 0; at < expired.length; at += LIST_LIMIT)
+    await env.MIRROR.delete(expired.slice(at, at + LIST_LIMIT))
+  return expired
 }
 
 function concat(parts: Uint8Array[]): Uint8Array {
@@ -108,7 +195,7 @@ export async function uploadStream(bucket: R2Bucket, key: string, stream: Readab
   }
 }
 
-export async function writeSnapshot(env: Env, day: Date): Promise<void> {
+export async function writeSnapshot(env: Env, key: string): Promise<SnapshotSummary> {
   const stub = vaultStub(env)
   const { migrations } = await stub.health()
   const createdAt = new Date().toISOString()
@@ -118,7 +205,7 @@ export async function writeSnapshot(env: Env, day: Date): Promise<void> {
     migrations,
     counts: Object.fromEntries(['notes', ...snapshotTables].map(table => [table, 0])) as SnapshotManifest['counts'],
   }
-  await uploadStream(env.MIRROR, snapshotKey(day), zipStream(snapshotEntries(stub, manifest)), {
+  const size = await uploadStream(env.MIRROR, key, zipStream(snapshotEntries(stub, manifest)), {
     httpMetadata: { contentType: 'application/zip' },
     customMetadata: {
       format: String(SNAPSHOT_FORMAT),
@@ -126,4 +213,20 @@ export async function writeSnapshot(env: Env, day: Date): Promise<void> {
     },
   })
   await stub.recordSnapshot(createdAt)
+  const name = key.slice(SNAPSHOT_PREFIX.length)
+  return {
+    name,
+    key,
+    kind: snapshotKind(name)!,
+    created_at: createdAt,
+    size,
+  }
+}
+
+export async function writeNightlySnapshot(env: Env, scheduledTime: Date): Promise<void> {
+  await writeSnapshot(env, snapshotKey(scheduledTime))
+}
+
+export function takeSnapshot(env: Env, now = new Date()): Promise<SnapshotSummary> {
+  return writeSnapshot(env, manualSnapshotKey(now))
 }

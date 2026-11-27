@@ -4,3 +4,6 @@ COOKIE_SECRET=
 ALLOWED_GITHUB_IDS=
 # Optional: turns on the break-glass sign-in at /recover (docs/operations.md, Recovery). At least 32 characters.
 # BREAK_GLASS_TOKEN=
+# Optional: turns on the backup to GitHub (docs/backups.md). The App ID and the .pem private key of the sign-in GitHub App.
+# GITHUB_APP_ID=
+# GITHUB_APP_PRIVATE_KEY=
