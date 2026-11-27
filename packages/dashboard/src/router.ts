@@ -85,6 +85,11 @@ export function createDashboardRouter(api: Api, queryClient: QueryClient, histor
             component: () => import('./pages/settings/clients.vue'),
           },
           {
+            path: 'backups',
+            name: 'backups',
+            component: () => import('./pages/settings/backups.vue'),
+          },
+          {
             path: 'export',
             name: 'export',
             component: () => import('./pages/settings/export.vue'),

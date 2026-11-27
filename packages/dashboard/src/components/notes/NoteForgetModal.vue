@@ -92,7 +92,18 @@ async function onOpenChange(value: boolean) {
               Nightly R2 snapshots
             </dt>
             <dd class="font-medium text-highlighted tabular">
-              <time :datetime="deleted.r2_snapshots_until">{{ formatDate(deleted.r2_snapshots_until) }}</time>
+              <time v-if="deleted.r2_snapshots_until" :datetime="deleted.r2_snapshots_until">{{ formatDate(deleted.r2_snapshots_until) }}</time>
+              <template v-else>
+                Until you delete them: you keep snapshots forever
+              </template>
+            </dd>
+          </div>
+          <div v-if="deleted.github_backup_repository">
+            <dt class="text-sm text-muted">
+              Git history of the GitHub backup
+            </dt>
+            <dd class="font-medium text-highlighted">
+              In {{ deleted.github_backup_repository }} until you rewrite its history
             </dd>
           </div>
         </dl>
