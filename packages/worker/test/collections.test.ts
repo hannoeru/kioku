@@ -468,14 +468,27 @@ describe('collection notes are read-only', () => {
     expect(edited.isError).toBe(true)
     expect(text(edited)).toContain(refusal)
     for (const mode of ['archive', 'delete']) {
+      const other = await created(openVault(vault), note(`Agent note for ${mode}`, 'Agent text.', { path: `notes/${mode}` }))
       const forgotten = await tool(connection, 'memory_forget', {
-        ids: [id],
+        ids: [id, other.id],
         mode,
         reason: 'test',
         confirm: true,
       })
-      expect(forgotten.isError, mode).toBe(true)
-      expect(text(forgotten)).toContain(refusal)
+      expect(forgotten.isError, mode).toBeFalsy()
+      expect(forgotten.structuredContent, mode).toMatchObject({
+        status: 'done',
+        results: [
+          { id, result: 'refused', message: refusal },
+          {
+            id: other.id,
+            result: mode === 'delete'
+              ? 'deleted'
+              : 'archived',
+          },
+        ],
+      })
+      expect(text(forgotten)).toContain(`${id}: refused. ${refusal}`)
     }
     const into = await tool(connection, 'memory_write', {
       title: 'Sneaky',
@@ -512,7 +525,7 @@ describe('collection notes are read-only', () => {
     expect(unchanged.notes[0]).toMatchObject({ version: 1, status: 'active' })
   })
 
-  it('answers 409 with the collection message to a dashboard edit', async () => {
+  it('answers 409 with the collection message to a dashboard edit and forget', async () => {
     await runInDurableObject(openVault('personal'), (_instance, state) => {
       state.storage.sql.exec('DELETE FROM collections WHERE name = ?', 'handbook')
       state.storage.sql.exec('DELETE FROM collection_files WHERE collection = ?', 'handbook')
@@ -530,6 +543,12 @@ describe('collection notes are read-only', () => {
     })
     expect(response.status).toBe(409)
     expect(await response.json()).toEqual({ error: 'conflict', message: refusal })
+    const forgotten = await api(await dashboard(), `/vaults/personal/notes/${id}/forget`, {
+      method: 'POST',
+      body: { mode: 'archive', reason: 'test' },
+    })
+    expect(forgotten.status).toBe(409)
+    expect(await forgotten.json()).toEqual({ error: 'conflict', message: refusal })
   })
 
   it('marks a collection note read_only, with its file, in search hits, memory_read and the REST note, and other notes null', async () => {

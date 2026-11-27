@@ -207,6 +207,25 @@ describe('memory_forget mode unarchive', () => {
     })).notes[0]).toMatchObject({ status: 'active', version: 3 })
   })
 
+  it('makes 25 archived notes active in one call', async () => {
+    const connection = await patConnection(['memory:write'])
+    const stub = openVault(connection.vaults[0])
+    const ids: string[] = []
+    for (let i = 0; i < 25; i++)
+      ids.push((await created(stub, note(`Archived ${i}`, `Plan ${i}.`, { on_duplicate: 'create' }))).id)
+    await stub.forget(actor, { ids, mode: 'archive', reason: 'old plans' })
+
+    const result = await tool(connection, 'memory_forget', {
+      ids,
+      mode: 'unarchive',
+      reason: 'the user wants them back',
+    })
+
+    expect(result.isError).toBeFalsy()
+    expect((result.structuredContent as { results: { result: string }[] }).results.map(entry => entry.result)).toEqual(ids.map(() => 'unarchived'))
+    expect((await stub.read(actor, { refs: ids })).notes.map(entry => entry.status)).toEqual(ids.map(() => 'active'))
+  })
+
   it('needs the memory:write scope', async () => {
     const owner = await patConnection(['memory:write'])
     const { id } = await archived(openVault(owner.vaults[0]))

@@ -7,7 +7,7 @@ import type { ChunksInput, ChunksResult } from './vault/chunks'
 import type { Collection, CollectionFileResult, CollectionFilesInput, CollectionPlan, CollectionPlanInput, CollectionPutInput, CollectionPutResult, CollectionRemoveInput } from './vault/collections'
 import type { VaultWriter } from './vault/commit'
 import type { ImportNoteInput, ImportNoteResult } from './vault/import'
-import type { AuditInput, ContextInput, EditInput, ForgetInput, ListInput, ReadInput, RestoreInput, SearchInput, UnarchiveInput, WriteInput } from './vault/inputs'
+import type { AuditInput, ContextInput, EditInput, ForgetInput, ListInput, ReadInput, RestoreInput, SearchInput, UnarchiveInput, UnarchiveManyInput, WriteInput } from './vault/inputs'
 import type { Actor, IndexJob, Note } from './vault/model'
 import type { ReadNote, ReadResult } from './vault/read'
 import type { ContextResult, NoteSummary, VaultSearch } from './vault/recall'
@@ -27,7 +27,7 @@ import { changedFields, commitChange } from './vault/commit'
 import { applyEditOps } from './vault/edit-ops'
 import { auditPage, versionSummaries } from './vault/history'
 import { importNoteInputSchema } from './vault/import'
-import { applyDerivedInputSchema, auditInputSchema, contextInputSchema, editInputSchema, forgetInputSchema, listInputSchema, noteIdSchema, readInputSchema, restoreInputSchema, searchInputSchema, unarchiveInputSchema, versionSchema, writeInputSchema } from './vault/inputs'
+import { applyDerivedInputSchema, auditInputSchema, contextInputSchema, editInputSchema, forgetInputSchema, listInputSchema, noteIdSchema, readInputSchema, restoreInputSchema, searchInputSchema, unarchiveInputSchema, unarchiveManyInputSchema, versionSchema, writeInputSchema } from './vault/inputs'
 import { actorSchema, NOTE_BODY_MAX_BYTES } from './vault/model'
 import { GLOB_NOTES_MAX, globMatcher, SKIPPED_PATHS_MAX, sliceBody } from './vault/read'
 import { buildContext, listNotes, noteLinks, searchVault } from './vault/recall'
@@ -65,8 +65,16 @@ export type UnarchiveResult
   = | { status: 'unarchived', id: string, version: number, path: string }
     | { status: 'conflict', current: ConflictNote }
 
+export type UnarchiveOutcome
+  = | { id: string, result: 'unarchived', path: string }
+    | { id: string, result: 'not_found' | 'refused', message: string }
+
+export type ForgetOutcome
+  = | { id: string, result: 'archived' | 'deleted' | 'unchanged' | 'not_found' }
+    | { id: string, result: 'refused', message: string }
+
 export interface ForgetResult {
-  results: { id: string, result: 'archived' | 'deleted' | 'unchanged' | 'not_found' }[]
+  results: ForgetOutcome[]
   residual_copies: {
     do_point_in_time_recovery_until: string
     r2_snapshots_until: string
@@ -128,6 +136,12 @@ function checkBodySize(body: string): void {
 function sameNote(a: MirrorNote, b: MirrorNote): boolean {
   const canonical = (note: MirrorNote) => JSON.stringify(Object.entries(note).sort(([left], [right]) => left.localeCompare(right)))
   return canonical(a) === canonical(b)
+}
+
+function unarchiveSummary(reason: string | undefined): string {
+  return reason === undefined
+    ? 'status active'
+    : `status active: ${reason}`
 }
 
 function tombstonedMessage(tombstone: { deleted_at: string, reason: string }): string {
@@ -205,11 +219,18 @@ export class VaultDurableObject extends DurableObject<Env> {
   }
 
   private refuseCollectionPath(path: string | undefined): void {
-    if (path === undefined)
-      return
-    const name = collectionOf(this.ctx.storage.sql, path)
-    if (name !== null)
-      throw new Error(collectionNoteMessage(name, path))
+    const refusal = this.collectionRefusal(path)
+    if (refusal !== undefined)
+      throw new Error(refusal)
+  }
+
+  private collectionRefusal(path: string | undefined): string | undefined {
+    const name = path === undefined
+      ? null
+      : collectionOf(this.ctx.storage.sql, path)
+    return name === null
+      ? undefined
+      : collectionNoteMessage(name, path!)
   }
 
   private async enqueue(jobs: IndexJob[]): Promise<void> {
@@ -646,17 +667,19 @@ export class VaultDurableObject extends DurableObject<Env> {
     this.rejectReason(who, mode, ids.length === 1
       ? ids[0]!
       : null, reason)
-    this.refuseReadOnly(ids)
     const versionHashes = new Map<string, string[]>()
     if (mode === 'delete') {
       for (const id of ids)
         versionHashes.set(id, await Promise.all(this.store.versionTexts(id).map(({ title, body }) => contentHash(title, body))))
     }
     const jobs: IndexJob[] = []
-    const results = this.ctx.storage.transactionSync(() => ids.map((id) => {
+    const results = this.ctx.storage.transactionSync(() => ids.map((id): ForgetOutcome => {
       const note = this.store.byId(id)
       if (!note)
         return { id, result: 'not_found' as const }
+      const refusal = this.collectionRefusal(note.path)
+      if (refusal !== undefined)
+        return { id, result: 'refused', message: refusal }
       if (mode === 'delete') {
         const deleted = this.store.hardDelete(note, who, reason, versionHashes.get(id) ?? [])
         jobs.push(deleted.job, ...deleted.undone.map(change => change.job))
@@ -685,18 +708,12 @@ export class VaultDurableObject extends DurableObject<Env> {
     const { id, if_version, reason } = parse(unarchiveInputSchema, input)
     this.rejectReason(who, 'unarchive', id, reason)
     const note = this.store.byId(id)
-    if (!note)
-      throw new Error(`note ${id} does not exist. A hard-deleted note cannot be un-archived, because its versions were deleted with it.`)
-    if (note.superseded_by !== null)
-      throw new Error(`note ${id} was superseded by note ${note.superseded_by}, so it cannot be un-archived. Restore the newer note ${note.superseded_by} instead.`)
-    if (note.status !== 'archived')
-      throw new Error(`note ${id} is ${note.status}, not archived, so there is nothing to un-archive.`)
-    this.refuseReadOnly([id])
-    if (note.version !== if_version)
-      return conflict(note)
-    const committed = this.ctx.storage.transactionSync(() => this.store.update(note, { status: 'active' }, who, 'unarchive', reason === undefined
-      ? 'status active'
-      : `status active: ${reason}`))
+    const refusal = this.unarchiveRefusal(id, note)
+    if (refusal !== undefined)
+      throw new Error(refusal)
+    if (note!.version !== if_version)
+      return conflict(note!)
+    const committed = this.ctx.storage.transactionSync(() => this.store.update(note!, { status: 'active' }, who, 'unarchive', unarchiveSummary(reason)))
     await this.send([committed.job])
     return {
       status: 'unarchived',
@@ -704,6 +721,46 @@ export class VaultDurableObject extends DurableObject<Env> {
       version: committed.note.version,
       path: committed.note.path,
     }
+  }
+
+  // Un-archive of many notes in one transaction, with one result for each ID.
+  async unarchiveMany(actor: Actor, input: UnarchiveManyInput): Promise<{ results: UnarchiveOutcome[] }> {
+    const who = parse(actorSchema, actor)
+    const { ids, reason } = parse(unarchiveManyInputSchema, input)
+    this.rejectReason(who, 'unarchive', ids.length === 1
+      ? ids[0]!
+      : null, reason)
+    const jobs: IndexJob[] = []
+    const results = this.ctx.storage.transactionSync(() => [
+      ...new Set(ids),
+    ].map((id): UnarchiveOutcome => {
+      const note = this.store.byId(id)
+      const refusal = this.unarchiveRefusal(id, note)
+      if (refusal !== undefined) {
+        return {
+          id,
+          result: note
+            ? 'refused'
+            : 'not_found',
+          message: refusal,
+        }
+      }
+      const committed = this.store.update(note!, { status: 'active' }, who, 'unarchive', unarchiveSummary(reason))
+      jobs.push(committed.job)
+      return { id, result: 'unarchived', path: committed.note.path }
+    }))
+    await this.send(jobs)
+    return { results }
+  }
+
+  private unarchiveRefusal(id: string, note: Note | undefined): string | undefined {
+    if (!note)
+      return `note ${id} does not exist. A hard-deleted note cannot be un-archived, because its versions were deleted with it.`
+    if (note.superseded_by !== null)
+      return `note ${id} was superseded by note ${note.superseded_by}, so it cannot be un-archived. Restore the newer note ${note.superseded_by} instead.`
+    if (note.status !== 'archived')
+      return `note ${id} is ${note.status}, not archived, so there is nothing to un-archive.`
+    return this.collectionRefusal(note.path)
   }
 
   health(): VaultHealth {

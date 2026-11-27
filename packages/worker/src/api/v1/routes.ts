@@ -222,8 +222,11 @@ export function apiV1Routes(publicOrigin: string) {
       mode,
       reason,
     })
-    if (forgotten.results[0]?.result === 'not_found')
+    const [outcome] = forgotten.results
+    if (outcome?.result === 'not_found')
       throw new ApiFailure('not_found', `Note ${id} does not exist.`)
+    if (outcome?.result === 'refused')
+      throw new ApiFailure('conflict', outcome.message)
     return c.json(forgotten satisfies ForgetNoteResponse)
   })
 

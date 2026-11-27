@@ -152,41 +152,9 @@ const memoryForgetModes = [
   ...forgetModes,
   'unarchive',
 ] as const
-// Each note costs one vault call; the Workers Free plan allows 50 subrequests for each request.
-const UNARCHIVE_IDS_MAX = 20
-
-type UnarchiveOutcome = { id: string, result: 'unarchived', path: string } | { id: string, result: 'not_found' | 'refused', message: string }
 
 async function unarchiveNotes(actor: Actor, vault: string, ids: string[], reason: string): Promise<CallToolResult> {
-  if (ids.length > UNARCHIVE_IDS_MAX) {
-    const message = `Un-archive at most ${UNARCHIVE_IDS_MAX} notes in one call.`
-    return result(message, {
-      status: 'done',
-      message,
-      vault,
-      mode: 'unarchive',
-      results: [],
-    }, true)
-  }
-  const stub = vaultStub(env, vault)
-  const current = new Map((await stub.read(actor, { refs: ids, include_links: false })).notes.map(note => [note.id, note.version]))
-  const results: UnarchiveOutcome[] = []
-  for (const id of new Set(ids)) {
-    const version = current.get(id)
-    if (version === undefined) {
-      results.push({ id, result: 'not_found', message: `note ${id} does not exist; a hard-deleted note cannot come back.` })
-      continue
-    }
-    try {
-      const done = await stub.unarchive(actor, { id, if_version: version, reason })
-      results.push(done.status === 'unarchived'
-        ? { id, result: 'unarchived', path: done.path }
-        : { id, result: 'refused', message: `note ${id} changed during this call (now version ${done.current.version}); call again.` })
-    }
-    catch (error) {
-      results.push({ id, result: 'refused', message: (error as Error).message })
-    }
-  }
+  const { results } = await vaultStub(env, vault).unarchiveMany(actor, { ids, reason })
   const message = results.map(entry => entry.result === 'unarchived'
     ? `${entry.id}: active again at ${entry.path}.`
     : `${entry.id}: ${entry.result}. ${entry.message}`).join('\n')
@@ -696,9 +664,12 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
     const residual = mode === 'delete'
       ? forgotten.residual_copies
       : undefined
-    const message = residual
+    const refusals = forgotten.results.flatMap(entry => entry.result === 'refused'
+      ? [`\n${entry.id}: refused. ${entry.message}`]
+      : [])
+    const message = `${residual
       ? `${counts}. Copies that Kioku cannot purge now: Durable Object point-in-time recovery until ${residual.do_point_in_time_recovery_until}, and R2 snapshots until ${residual.r2_snapshots_until}.`
-      : `${counts}.`
+      : `${counts}.`}${refusals.join('')}`
     return result(message, {
       status: 'done',
       message,
