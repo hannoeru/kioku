@@ -173,7 +173,7 @@ Kioku does not record when a token was last used, so rotate on a schedule. A sho
 
 ## Revoke a token
 
-Open `/settings/tokens`, click **Revoke** next to the token, and confirm. Kioku deletes the token record. Workers KV can take up to 60 seconds to show the deletion at all Cloudflare locations, so a revoked token can work for that time.
+Open `/settings/tokens`, click **Revoke** next to the token, and confirm. Kioku deletes the lookup key of the token and marks it revoked. The list keeps every token that you created, with its status: active, expired or revoked. Only an active token has **Revoke**. Workers KV can take up to 60 seconds to show the deletion at all Cloudflare locations, so a revoked token can work for that time.
 
 When you remove a GitHub user ID from `ALLOWED_GITHUB_IDS`, all tokens of that user stop working at once.
 
@@ -201,8 +201,9 @@ On the PAT routes (`/api/context`, `/api/export`, `/api/import`, `/api/reindex` 
 
 ## How Kioku stores tokens
 
-- Kioku stores only the SHA-256 hash of the token. The KV key is `kioku-pat:<hash in hex>` in `OAUTH_KV`.
-- The value and the key metadata hold `{ id, name, scopes, vaults, githubId, login, createdAt, expiresAt }`. Times are seconds since the Unix epoch. The token list (`GET /api/v1/tokens`) reads the metadata from one KV list, so it never needs the token. KV metadata holds at most 1,024 bytes, so `POST /api/v1/tokens` answers `400 invalid_request` when the record is larger. A long non-ASCII name with many vaults can reach this limit.
+- Kioku stores only the SHA-256 hash of the token. The lookup key is `kioku-pat:<hash in hex>` in `OAUTH_KV`. It expires with the token, and a revoke deletes it.
+- The value and the key metadata hold `{ id, name, scopes, vaults, githubId, login, createdAt, expiresAt }`. Times are seconds since the Unix epoch.
+- Each token also has a history entry `kioku-pat-record:<id>` with no expiry. It holds the same fields plus the lookup key name and `revokedAt`. The token list (`GET /api/v1/tokens`) reads the history metadata from one KV list, so it never needs the token, and it gives each token a `status` (`active`, `expired` or `revoked`) and `revokedAt`. A token from before the history existed gets its history entry the first time the list or a revoke runs. KV metadata holds at most 1,024 bytes, so `POST /api/v1/tokens` answers `400 invalid_request` when the record is larger. A long non-ASCII name with many vaults can reach this limit.
 - The KV entry expires at `expiresAt`. Kioku also checks `expiresAt` on each request.
 - A request with a token reads KV once and writes nothing.
 - Kioku checks the token in the `resolveExternalToken` hook of `OAuthProvider`. The hook runs only for bearer tokens that the provider did not issue. The `/mcp` handler gets the same props as for an OAuth token (`githubId`, `login`, `scopes`, `vaults`) plus `tokenId`. The `/mcp` handler checks the allowlist on every request, for OAuth tokens and personal access tokens in the same way.

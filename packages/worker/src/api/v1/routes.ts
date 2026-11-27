@@ -1,7 +1,7 @@
 import type { Context } from 'hono'
 import type { GithubIdentity } from '../../auth/github'
 import type { AuthBindings } from '../../auth/routes'
-import type { TokenRecord } from '../../tokens/store'
+import type { TokenEntry } from '../../tokens/store'
 import type { Actor } from '../../vault/model'
 import type { VaultInfo } from '../../vault/registry'
 import type { ApiError, AuditResponse, ClientsResponse, CreateNoteResponse, CreateTokenResponse, CreateVaultResponse, DriftReport, EditNoteResponse, EditVaultResponse, ForgetNoteResponse, GraphResponse, HealthResponse, ListNotesResponse, NoteResponse, NoteVersionResponse, RestoreNoteResponse, SearchNotesResponse, SessionResponse, TokensResponse, TokenSummary, UnarchiveNoteResponse, VaultsResponse, VaultStatusResponse, VersionsResponse } from './contract'
@@ -64,7 +64,7 @@ function actorFor(session: GithubIdentity): Actor {
   return { clientId: 'dashboard', clientName: 'Kioku dashboard', githubId: session.githubId }
 }
 
-function tokenSummary({ githubId: _id, login: _login, ...summary }: TokenRecord): TokenSummary {
+function tokenSummary({ githubId: _id, login: _login, ...summary }: TokenEntry): TokenSummary {
   return summary
 }
 
@@ -304,13 +304,13 @@ export function apiV1Routes(publicOrigin: string) {
     })
     return c.json({
       token,
-      record: tokenSummary(record),
+      record: tokenSummary({ ...record, status: 'active', revokedAt: null }),
     } satisfies CreateTokenResponse, 201)
   })
 
   app.delete('/tokens/:id', async (c) => {
     if (!await revokeToken(c.env.OAUTH_KV, c.req.param('id')))
-      throw new ApiFailure('not_found', 'No token has this ID.')
+      throw new ApiFailure('not_found', 'No active token has this ID.')
     return c.body(null, 204)
   })
 

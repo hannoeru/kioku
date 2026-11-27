@@ -688,6 +688,8 @@ describe('dashboard journeys', () => {
       vaults: ['personal'],
       createdAt: 1_790_000_000,
       expiresAt: 1_797_776_000,
+      status: 'active' as const,
+      revokedAt: null,
     }
     const server = new FakeServer()
       .on('GET /api/v1/vaults', {
@@ -705,6 +707,51 @@ describe('dashboard journeys', () => {
     expect((server.callsTo('POST /api/v1/tokens')[0]!.body as { vaults: string[] }).vaults).toEqual(['personal'])
   })
 
+  it('lists active, expired and revoked tokens, and offers Revoke only for the active one', async () => {
+    const base = {
+      scopes: ['memory:read'],
+      vaults: ['personal'],
+      createdAt: 1_790_000_000,
+      expiresAt: 1_797_776_000,
+    }
+    const server = new FakeServer()
+      .on('GET /api/v1/vaults', {
+        vaults: [personal],
+      })
+      .on('GET /api/v1/tokens', {
+        tokens: [
+          {
+            ...base,
+            id: 't1',
+            name: 'laptop',
+            status: 'active',
+            revokedAt: null,
+          },
+          {
+            ...base,
+            id: 't2',
+            name: 'old ci',
+            status: 'expired',
+            revokedAt: null,
+          },
+          {
+            ...base,
+            id: 't3',
+            name: 'leaked',
+            status: 'revoked',
+            revokedAt: 1_791_000_000,
+          },
+        ],
+      })
+    const app = await open('/settings/tokens', server)
+    await vi.waitFor(() => expect(pageText()).toContain('1 active of 3 created.'))
+    expect(pageText()).toContain('Expired')
+    expect(pageText()).toContain('Revoked')
+    expect(pageText()).toMatch(/revoked /)
+    const revokeButtons = app.wrapper.findAll('button').filter(button => button.attributes('aria-label')?.startsWith('Revoke '))
+    expect(revokeButtons.map(button => button.attributes('aria-label'))).toEqual(['Revoke laptop'])
+  })
+
   it('keeps the token name when the create fails and clears it after a create succeeds', async () => {
     const record = {
       id: 't1',
@@ -713,6 +760,8 @@ describe('dashboard journeys', () => {
       vaults: ['personal'],
       createdAt: 1_790_000_000,
       expiresAt: 1_797_776_000,
+      status: 'active' as const,
+      revokedAt: null,
     }
     const server = new FakeServer()
       .on('GET /api/v1/vaults', {
@@ -756,6 +805,8 @@ describe('dashboard journeys', () => {
       vaults: ['personal'],
       createdAt: 1_790_000_000,
       expiresAt: 1_797_776_000,
+      status: 'active' as const,
+      revokedAt: null,
     }
     const server = new FakeServer()
       .on('GET /api/v1/vaults', {

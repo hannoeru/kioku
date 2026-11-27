@@ -17,6 +17,10 @@ function unique(): string {
   return crypto.randomUUID().replaceAll('-', '').slice(0, 12)
 }
 
+function hex64(): string {
+  return crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', '')
+}
+
 async function createNote(session: Dashboard, title: string, body: string, extra: Record<string, unknown> = {}): Promise<{ id: string, version: number, path: string }> {
   const response = await api(session, `/vaults/${vault}/notes`, {
     method: 'POST',
@@ -615,6 +619,8 @@ describe('tokens', () => {
       vaults: [vault],
       createdAt: expect.any(Number),
       expiresAt: created.record.createdAt + 7 * 86400,
+      status: 'active',
+      revokedAt: null,
     })
 
     const listed = await (await api(session, '/tokens')).json<any>()
@@ -631,6 +637,80 @@ describe('tokens', () => {
       headers: { Authorization: `Bearer ${created.token}` },
     })).status).toBe(401)
     await apiError(await api(session, `/tokens/${created.record.id}`, { method: 'DELETE' }), 404, 'not_found')
+
+    const after = await (await api(session, '/tokens')).json<any>()
+    expect(after.tokens).toContainEqual({
+      ...created.record,
+      status: 'revoked',
+      revokedAt: expect.any(Number),
+    })
+  })
+
+  it('keeps an expired token in the list with the status expired, and refuses to revoke it', async () => {
+    const session = await dashboard()
+    const id = crypto.randomUUID()
+    const expiresAt = Math.floor(Date.now() / 1000) - 60
+    const history = {
+      id,
+      name: `Old ${unique()}`,
+      scopes: ['memory:read'],
+      vaults: [vault],
+      githubId: 1,
+      login: 'owner',
+      createdAt: expiresAt - 7 * 86_400,
+      expiresAt,
+      lookupKey: `kioku-pat:${hex64()}`,
+      revokedAt: null,
+    }
+    await env.OAUTH_KV.put(`kioku-pat-record:${id}`, JSON.stringify(history), { metadata: history })
+
+    const listed = await (await api(session, '/tokens')).json<any>()
+    expect(listed.tokens).toContainEqual({
+      id,
+      name: history.name,
+      scopes: history.scopes,
+      vaults: history.vaults,
+      createdAt: history.createdAt,
+      expiresAt,
+      status: 'expired',
+      revokedAt: null,
+    })
+    await apiError(await api(session, `/tokens/${id}`, { method: 'DELETE' }), 404, 'not_found')
+  })
+
+  it('lists a token that was created before the token history existed, and keeps it after a revoke', async () => {
+    const session = await dashboard()
+    const id = crypto.randomUUID()
+    const createdAt = Math.floor(Date.now() / 1000)
+    const record = {
+      id,
+      name: `Legacy ${unique()}`,
+      scopes: ['memory:read'],
+      vaults: [vault],
+      githubId: 1,
+      login: 'owner',
+      createdAt,
+      expiresAt: createdAt + 86_400,
+    }
+    const lookupKey = `kioku-pat:${hex64()}`
+    await env.OAUTH_KV.put(lookupKey, JSON.stringify(record), { expiration: record.expiresAt, metadata: record })
+
+    const listed = await (await api(session, '/tokens')).json<any>()
+    expect(listed.tokens).toContainEqual({
+      id,
+      name: record.name,
+      scopes: record.scopes,
+      vaults: record.vaults,
+      createdAt,
+      expiresAt: record.expiresAt,
+      status: 'active',
+      revokedAt: null,
+    })
+
+    expect((await api(session, `/tokens/${id}`, { method: 'DELETE' })).status).toBe(204)
+    expect(await env.OAUTH_KV.get(lookupKey)).toBeNull()
+    const after = await (await api(session, '/tokens')).json<any>()
+    expect(after.tokens.find((token: { id: string }) => token.id === id)?.status).toBe('revoked')
   })
 
   it('rejects vaults that are not in the registry, invalid scopes and an invalid expiry', async () => {

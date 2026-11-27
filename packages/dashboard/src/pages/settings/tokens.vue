@@ -60,6 +60,23 @@ function askRevoke(token: TokenSummary) {
   confirmOpen.value = true
 }
 
+const statusBadge = {
+  active: { label: 'Active', color: 'success' },
+  expired: { label: 'Expired', color: 'neutral' },
+  revoked: { label: 'Revoked', color: 'error' },
+} as const
+
+function lifetime(token: TokenSummary): string {
+  const created = `Created ${formatEpochSeconds(token.createdAt)}`
+  if (token.status === 'revoked' && token.revokedAt !== null)
+    return `${created}, revoked ${formatEpochSeconds(token.revokedAt)}`
+  if (token.status === 'expired')
+    return `${created}, expired ${formatEpochSeconds(token.expiresAt)}`
+  return `${created}, expires ${formatEpochSeconds(token.expiresAt)}`
+}
+
+const activeCount = computed(() => tokens.data.value?.filter(token => token.status === 'active').length ?? 0)
+
 function dismiss() {
   created.value = undefined
   create.reset()
@@ -79,7 +96,11 @@ function dismiss() {
     <QueryError v-if="create.error.value" :error="create.error.value" />
   </UPageCard>
 
-  <UPageCard title="Tokens in use" variant="naked" />
+  <UPageCard
+    title="Tokens"
+    :description="tokens.data.value ? `${activeCount} active of ${tokens.data.value.length} created. Expired and revoked tokens stay in the list and no longer work.` : undefined"
+    variant="naked"
+  />
 
   <UPageCard variant="subtle" :ui="{ container: 'p-0 sm:p-0 gap-y-0', wrapper: 'items-stretch' }">
     <div v-if="tokens.error.value || revoke.error.value" class="grid gap-2 p-4 sm:px-6">
@@ -92,18 +113,20 @@ function dismiss() {
     <UEmpty v-else-if="tokens.data.value?.length === 0" icon="i-tabler-key" title="No tokens yet." variant="naked" class="py-8" />
     <ul v-else-if="tokens.data.value" class="divide-y divide-default">
       <li v-for="token in tokens.data.value" :key="token.id" class="flex items-center justify-between gap-3 px-4 py-3 sm:px-6">
-        <div class="min-w-0 text-sm">
-          <p class="font-medium text-highlighted">
+        <div class="min-w-0 text-sm" :class="{ 'opacity-70': token.status !== 'active' }">
+          <p class="flex items-center gap-2 font-medium text-highlighted">
             {{ token.name }}
+            <UBadge :label="statusBadge[token.status].label" :color="statusBadge[token.status].color" variant="subtle" size="sm" />
           </p>
           <p class="text-muted">
             {{ token.scopes.join(', ') }} on {{ token.vaults.join(', ') }}
           </p>
           <p class="text-muted tabular">
-            Created {{ formatEpochSeconds(token.createdAt) }}, expires {{ formatEpochSeconds(token.expiresAt) }}
+            {{ lifetime(token) }}
           </p>
         </div>
         <UButton
+          v-if="token.status === 'active'"
           label="Revoke"
           color="error"
           variant="outline"

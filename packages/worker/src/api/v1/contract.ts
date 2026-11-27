@@ -194,6 +194,8 @@ export interface TokenSummary {
   vaults: string[]
   createdAt: number
   expiresAt: number
+  status: 'active' | 'expired' | 'revoked'
+  revokedAt: number | null
 }
 export interface TokensResponse {
   tokens: TokenSummary[]

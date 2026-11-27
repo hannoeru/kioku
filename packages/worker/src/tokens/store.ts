@@ -7,6 +7,7 @@ const tokenPrefix = 'kioku_pat_'
 export const expiryDays = [7, 30, 90, 365] as const
 
 const kvPrefix = 'kioku-pat:'
+const historyPrefix = 'kioku-pat-record:'
 const tokenPattern = /^kioku_pat_[\w-]{43}$/
 const daySeconds = 24 * 60 * 60
 const metadataMaxBytes = 1024
@@ -23,6 +24,21 @@ const recordSchema = z.object({
 })
 
 export type TokenRecord = z.infer<typeof recordSchema>
+
+// The lookup key expires with the token and a revoke deletes it. The history entry stays, so the list keeps every token that was created.
+const historySchema = recordSchema.extend({
+  lookupKey: z.string().startsWith(kvPrefix),
+  revokedAt: z.number().int().nullable(),
+})
+
+type TokenHistory = z.infer<typeof historySchema>
+
+export type TokenStatus = 'active' | 'expired' | 'revoked'
+
+export interface TokenEntry extends TokenRecord {
+  status: TokenStatus
+  revokedAt: number | null
+}
 
 export interface NewToken {
   name: string
@@ -51,12 +67,15 @@ export async function createToken(kv: KVNamespace, input: NewToken): Promise<{ t
     createdAt,
     expiresAt: createdAt + input.expiresInDays * daySeconds,
   }
-  if (new TextEncoder().encode(JSON.stringify(record)).byteLength > metadataMaxBytes)
+  const lookupKey = await keyFor(token)
+  const history: TokenHistory = { ...record, lookupKey, revokedAt: null }
+  if (new TextEncoder().encode(JSON.stringify(history)).byteLength > metadataMaxBytes)
     throw new TokenTooLargeError()
-  await kv.put(await keyFor(token), JSON.stringify(record), {
+  await kv.put(lookupKey, JSON.stringify(record), {
     expiration: record.expiresAt,
     metadata: record,
   })
+  await putHistory(kv, history)
   return { token, record }
 }
 
@@ -69,33 +88,78 @@ export async function findToken(kv: KVNamespace, token: string): Promise<TokenRe
   return record.data
 }
 
-export async function listTokens(kv: KVNamespace): Promise<TokenRecord[]> {
-  const entries = await listEntries(kv)
-  return entries.map(entry => entry.record).sort((a, b) => b.createdAt - a.createdAt)
+export async function listTokens(kv: KVNamespace): Promise<TokenEntry[]> {
+  await recordUntracked(kv)
+  const now = Math.floor(Date.now() / 1000)
+  const entries: TokenEntry[] = []
+  for (const key of await listKeys(kv, historyPrefix)) {
+    const history = historySchema.safeParse(key.metadata)
+    if (history.success)
+      entries.push(entryOf(history.data, now))
+  }
+  return entries.sort((a, b) => b.createdAt - a.createdAt)
 }
 
+// Only an active token can be revoked. The history entry stays, with the time of the revoke.
 export async function revokeToken(kv: KVNamespace, id: string): Promise<boolean> {
-  const entry = (await listEntries(kv)).find(entry => entry.record.id === id)
-  if (!entry)
+  let history = await getHistory(kv, id)
+  if (!history) {
+    await recordUntracked(kv)
+    history = await getHistory(kv, id)
+  }
+  if (!history || entryOf(history, Math.floor(Date.now() / 1000)).status !== 'active')
     return false
-  await kv.delete(entry.key)
+  await kv.delete(history.lookupKey)
+  await putHistory(kv, {
+    ...history,
+    revokedAt: Math.floor(Date.now() / 1000),
+  })
   return true
 }
 
-async function listEntries(kv: KVNamespace): Promise<{ key: string, record: TokenRecord }[]> {
+function entryOf({ lookupKey: _key, ...history }: TokenHistory, now: number): TokenEntry {
+  const status: TokenStatus = history.revokedAt !== null
+    ? 'revoked'
+    : history.expiresAt <= now
+      ? 'expired'
+      : 'active'
+  return { ...history, status }
+}
+
+async function getHistory(kv: KVNamespace, id: string): Promise<TokenHistory | undefined> {
+  const history = historySchema.safeParse(await kv.get(historyPrefix + id, 'json'))
+  return history.success
+    ? history.data
+    : undefined
+}
+
+async function putHistory(kv: KVNamespace, history: TokenHistory): Promise<void> {
+  await kv.put(historyPrefix + history.id, JSON.stringify(history), { metadata: history })
+}
+
+// Tokens created before the history existed have only a lookup key. Give each one a history entry, so the list shows it and keeps it after it ends.
+async function recordUntracked(kv: KVNamespace): Promise<void> {
   const now = Math.floor(Date.now() / 1000)
-  const entries: { key: string, record: TokenRecord }[] = []
+  const tracked = new Set((await listKeys(kv, historyPrefix)).map(key => key.name.slice(historyPrefix.length)))
+  for (const key of await listKeys(kv, kvPrefix)) {
+    const record = recordSchema.safeParse(key.metadata)
+    if (!record.success || record.data.expiresAt <= now || tracked.has(record.data.id))
+      continue
+    if (await kv.get(historyPrefix + record.data.id) !== null)
+      continue
+    await putHistory(kv, { ...record.data, lookupKey: key.name, revokedAt: null })
+  }
+}
+
+async function listKeys(kv: KVNamespace, prefix: string): Promise<KVNamespaceListKey<unknown>[]> {
+  const keys: KVNamespaceListKey<unknown>[] = []
   let cursor: string | undefined
   do {
-    const page = await kv.list({ prefix: kvPrefix, cursor })
-    for (const key of page.keys) {
-      const record = recordSchema.safeParse(key.metadata)
-      if (record.success && record.data.expiresAt > now)
-        entries.push({ key: key.name, record: record.data })
-    }
+    const page = await kv.list({ prefix, cursor })
+    keys.push(...page.keys)
     cursor = page.list_complete ? undefined : page.cursor
   } while (cursor)
-  return entries
+  return keys
 }
 
 async function keyFor(token: string): Promise<string> {
