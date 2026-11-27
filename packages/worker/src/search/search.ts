@@ -1,6 +1,6 @@
 import type { NoteType } from '../markdown/note'
 import type { RankedList } from './fuse'
-import type { KeywordPlan } from './query'
+import type { FtsFragment, KeywordPlan } from './query'
 import { nearestNotes } from '../semantic/vectors'
 import { boost, RANKING, reciprocalRankFusion, searchWeight } from './fuse'
 import { escapeLike, keywordTerms, lexKeywords, LIKE_ESCAPE, plainKeywords } from './query'
@@ -12,8 +12,6 @@ export interface SubSearch {
   query: string
 }
 
-// A plain query is keyword and vector search of the same text. Typed searches give one vector for each vec and hyde item, in order,
-// or no vectors when the embedding failed: then each vec and hyde item searches its text with the plain keyword rules.
 export type SearchRequest
   = | { query: string, vector?: Float32Array }
     | { searches: readonly SubSearch[], vectors: readonly Float32Array[] }
@@ -109,7 +107,7 @@ export function searchPlan(request: SearchRequest): SearchPlan {
   return plan
 }
 
-function bm25Ids(sql: SqlStorage, table: 'notes_fts' | 'notes_fts_tri', fragments: string[], filter: NoteFilter, titleOnly: boolean): string[] {
+function bm25Ids(sql: SqlStorage, table: 'notes_fts' | 'notes_fts_tri', fragments: FtsFragment[], filter: NoteFilter, titleOnly: boolean): string[] {
   if (fragments.length === 0)
     return []
   const expression = fragments.join(' OR ')

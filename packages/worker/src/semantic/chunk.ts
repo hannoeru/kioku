@@ -1,11 +1,12 @@
 export const CHUNK_MIN_TOKENS = 400
 export const CHUNK_MAX_TOKENS = 800
 
-// `lines` is the range of body lines that holds the chunk text: 0-based, the end excluded.
+export type BodyLineSpan = [startIndex: number, endIndexExclusive: number]
+
 export interface Chunk {
   idx: number
   text: string
-  lines: [number, number]
+  lines: BodyLineSpan
 }
 
 interface Located {
@@ -47,7 +48,6 @@ function newlines(text: string): number {
   return text.split('\n').length - 1
 }
 
-// The trimmed text of `raw`, which starts at body line `line`, with the body line of its first character.
 function located(raw: string, line: number): Located {
   const lead = raw.length - raw.trimStart().length
   return {
@@ -95,7 +95,6 @@ function hardSplit(text: string): string[] {
   return out
 }
 
-// The sentences of a paragraph, in order. Joined, they give the paragraph unchanged.
 function sentences(paragraph: string): string[] {
   const chars = [
     ...paragraph,
@@ -165,11 +164,10 @@ function pieces(section: Located): Piece[] {
 
 const endLine = (piece: Located) => piece.line + newlines(piece.text.trim()) + 1
 
-// Pieces join with a blank line or nothing, so the chunk text can differ from the body between pieces. The line range comes from the pieces.
 export function chunkBody(body: string): Chunk[] {
   const chunks: Chunk[] = []
   let current = ''
-  let lines: [number, number] = [0, 1]
+  let lines: BodyLineSpan = [0, 1]
   const flush = () => chunks.push({
     idx: chunks.length,
     text: current.trim(),

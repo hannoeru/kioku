@@ -74,7 +74,6 @@ function collectionOfPath(path: string, collections: Set<string>): string | null
     : null
 }
 
-// The notes that match the filters with the links between them. Above GRAPH_NODES_MAX notes (or unresolved titles), the most linked stay.
 export function buildGraph(sql: SqlStorage, params: GraphParams): Graph {
   const { where, args } = noteFilter(params)
   const rows = sql.exec<NoteRow>(`SELECT id, title, path, type, status FROM notes WHERE ${where}`, ...args).toArray()
@@ -109,7 +108,6 @@ export function buildGraph(sql: SqlStorage, params: GraphParams): Graph {
   }
 }
 
-// Link targets without a note, grouped without case like the title match of a link, most linked first.
 function unresolvedLinks(sql: SqlStorage, where: string, args: SqlStorageValue[], keptIds: Set<string>): GraphUnresolved[] {
   const groups = new Map<string, { title: string, from: Set<string> }>()
   const rows = sql.exec<{ to_title: string, from_id: string }>(

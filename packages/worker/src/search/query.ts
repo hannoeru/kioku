@@ -4,10 +4,6 @@ export function codePointLength(text: string): number {
   return [...text].length
 }
 
-export function splitTerms(query: string): string[] {
-  return query.split(/\s+/u).filter(term => term.length > 0)
-}
-
 const ENGLISH_STOPWORDS: ReadonlySet<string> = new Set([
   'a',
   'about',
@@ -86,19 +82,17 @@ function bareWord(term: string): string {
 }
 
 export function keywordTerms(query: string): string[] {
-  const terms = splitTerms(query)
+  const terms = query.split(/\s+/u).filter(term => term.length > 0)
   const kept = terms.filter(term => !ENGLISH_STOPWORDS.has(bareWord(term)))
   return kept.length > 0
     ? kept
     : terms
 }
 
-function quoteFtsString(term: string): string {
-  return `"${term.replaceAll('"', '""')}"`
-}
+export type FtsFragment = string & { readonly __brand: 'FtsFragment' }
 
-export function toMatchExpression(terms: string[]): string {
-  return terms.map(quoteFtsString).join(' OR ')
+function quoteFtsString(term: string): FtsFragment {
+  return `"${term.replaceAll('"', '""')}"` as FtsFragment
 }
 
 export interface LexPart {
@@ -108,7 +102,6 @@ export interface LexPart {
   negated: boolean
 }
 
-// `"exact phrase"`, `-term`, `-"phrase"` and `term*`. An unclosed quote runs to the end of the text.
 export function parseLex(query: string): LexPart[] {
   const parts: LexPart[] = []
   for (const match of query.matchAll(/(-?)(?:"([^"]*)(?:"|$)|([^\s"-][^\s"]*))/gu)) {
@@ -139,13 +132,12 @@ export function parseLex(query: string): LexPart[] {
   return parts
 }
 
-// The FTS5 and LIKE inputs of one keyword query. Each fragment is built from quoted strings, so user text never reaches FTS5 as syntax.
 export interface KeywordPlan {
-  word: string[]
-  trigram: string[]
+  word: FtsFragment[]
+  trigram: FtsFragment[]
   titleLike: string[]
-  excludeWord: string[]
-  excludeTrigram: string[]
+  excludeWord: FtsFragment[]
+  excludeTrigram: FtsFragment[]
   excludeSubstring: string[]
   snippetTerms: string[]
 }
@@ -164,7 +156,6 @@ function titlesOnly(text: string): KeywordPlan {
   }
 }
 
-// A plain query: every term is literal, joined with OR, without English stopwords. A query shorter than 3 code points searches titles only.
 export function plainKeywords(query: string): KeywordPlan {
   if (isShort(query))
     return titlesOnly(query)
@@ -180,8 +171,6 @@ export function plainKeywords(query: string): KeywordPlan {
   }
 }
 
-// A lex item: plain terms as in a plain query, plus phrases, prefixes and negations. A negated part removes each note that contains it, also inside a longer word:
-// the trigram index finds a part of 3 or more code points, and a substring test of the title and body finds a shorter one.
 export function lexKeywords(query: string): KeywordPlan {
   const parts = parseLex(query)
   const negated = parts.filter(part => part.negated)
@@ -192,9 +181,9 @@ export function lexKeywords(query: string): KeywordPlan {
   const terms = kept.length > 0
     ? kept
     : positive
-  const word = (part: LexPart) => `${quoteFtsString(part.text)}${part.prefix
-    ? '*'
-    : ''}`
+  const word = (part: LexPart) => part.prefix
+    ? `${quoteFtsString(part.text)}*` as FtsFragment
+    : quoteFtsString(part.text)
   return {
     word: terms.map(word),
     trigram: terms.filter(part => !isShort(part.text)).map(part => quoteFtsString(part.text)),

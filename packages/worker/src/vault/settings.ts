@@ -4,7 +4,6 @@ import { dueDate, nextRun } from '../ops/schedule'
 
 const retentionChoices = [7, 30, 90, 365] as const
 const DEFAULT_RETENTION_DAYS = 30
-// null keeps every snapshot.
 export const snapshotRetentionSchema = z.literal(retentionChoices).nullable()
 export type SnapshotRetention = z.output<typeof snapshotRetentionSchema>
 
@@ -28,7 +27,6 @@ export const githubTargetSchema = z.strictObject({
 })
 export type GithubTarget = z.output<typeof githubTargetSchema>
 
-// The local time of the nightly run, in quarter hours, because the cron trigger fires every 15 minutes.
 export const backupTimeSchema = z.string().regex(/^(?:[01]\d|2[0-3]):(?:00|15|30|45)$/, 'Give the backup time as HH:MM in steps of 15 minutes, for example 03:00.')
 
 function canonicalTimeZone(name: string): string | null {
@@ -40,7 +38,6 @@ function canonicalTimeZone(name: string): string | null {
   }
 }
 
-// An IANA time zone name, such as Asia/Tokyo, in the form that Intl gives back.
 export const timeZoneSchema = z.string().max(64).transform((name, context) => {
   const zone = canonicalTimeZone(name)
   if (zone === null) {
@@ -94,9 +91,7 @@ interface Lock {
 const LOCK_KEY = 'backup:github_lock'
 const LAST_RUN_KEY = 'backup:github_last_run'
 const LAST_COMMIT_KEY = 'backup:github_last_commit'
-// The local date (YYYY-MM-DD) of the last nightly run. A run claims it before it starts.
 const NIGHTLY_DATE_KEY = 'backup:nightly_date'
-// A run that crashed without finishing leaves its lock; after this time the next run takes it.
 const LOCK_TTL_MS = 15 * 60_000
 
 interface SettingsRow extends Record<string, SqlStorageValue> {
@@ -206,7 +201,6 @@ export class BackupState {
     return { status: 'started', lease: lock.lease, target }
   }
 
-  // A lease that is no longer the lock (it expired and another run took it) records nothing.
   finishGithub(lease: string, run: GithubBackupRun): boolean {
     const lock = this.storage.kv.get<Lock>(LOCK_KEY)
     if (lock?.lease !== lease)

@@ -1,3 +1,5 @@
+import type { BodyLineSpan } from '../semantic/chunk'
+
 const LINE_MAX = 200
 const LINES = 2
 
@@ -19,9 +21,7 @@ function clip(line: string, at: number): string {
     : ''}`
 }
 
-// Up to two body lines that contain a term, or the first line. `line` is the 1-based body line of the first snippet line.
-// With the line range of the best chunk of a vector hit (0-based, the end excluded), only the lines of that chunk count.
-export function snippetOf(body: string, terms: readonly string[], range?: readonly [number, number]): Snippet {
+export function snippetOf(body: string, terms: readonly string[], range?: BodyLineSpan): Snippet {
   const lines = body.split('\n')
   const [from, to] = range ?? [0, lines.length]
   const wanted = terms.map(term => term.toLowerCase()).filter(term => term.length > 0)

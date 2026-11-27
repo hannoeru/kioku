@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { reciprocalRankFusion } from '../src/search/fuse'
-import { codePointLength, escapeLike, keywordTerms, lexKeywords, parseLex, plainKeywords, splitTerms, toMatchExpression } from '../src/search/query'
+import { codePointLength, escapeLike, keywordTerms, lexKeywords, parseLex, plainKeywords } from '../src/search/query'
 
 describe('query building', () => {
   it('counts code points, not UTF-16 units', () => {
@@ -10,7 +10,7 @@ describe('query building', () => {
   })
 
   it('quotes every term as an FTS5 string and joins with OR', () => {
-    expect(toMatchExpression(splitTerms('a"b  NEAR(x y) -c title:d *'))).toBe(
+    expect(plainKeywords('a"b  NEAR(x y) -c title:d *').word.join(' OR ')).toBe(
       '"a""b" OR "NEAR(x" OR "y)" OR "-c" OR "title:d" OR "*"',
     )
   })

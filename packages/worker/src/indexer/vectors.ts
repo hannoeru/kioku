@@ -69,7 +69,6 @@ export function embedBatches(inputs: string[]): string[][] {
   return out
 }
 
-// Embeds only the chunk hashes that the note has no stored vector for; the vault keeps the vectors of the others.
 async function newVectors(ai: Ai, { chunks }: IndexedNote, planned: Planned[]): Promise<Record<string, number[]>> {
   const stored = new Set(chunks.filter(row => row.embedded).map(row => row.hash))
   const missing = [

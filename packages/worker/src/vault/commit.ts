@@ -6,13 +6,11 @@ import { contentHash } from './text'
 export interface VaultWriter {
   store: VaultStore
   storage: DurableObjectStorage
-  // Sends the index jobs after the commit.
   send: (jobs: IndexJob[]) => Promise<void>
 }
 
 type ChangeableField = 'title' | 'body' | 'type' | 'tags' | 'path' | 'topic_key' | 'pinned' | 'status' | 'extra_frontmatter'
 
-// The fields of `wanted` that differ from the note.
 export function changedFields(note: Note, wanted: Partial<Pick<Note, ChangeableField>>): NoteChange {
   const change: NoteChange = {}
   for (const [key, value] of Object.entries(wanted)) {
@@ -28,15 +26,12 @@ export type CommitResult<R>
 
 export interface CommitPlan<R> {
   op: string
-  // The start of the audit summary; the changed fields follow it.
-  label: string
+  summaryPrefix: string
   // Runs in the transaction on the current note, because other requests can run during the hash. A result stops the commit.
   recheck: (current: Note | undefined) => R | undefined
-  // Runs in the transaction after the update.
-  also?: (updated: Note) => void
+  afterUpdate?: (updated: Note) => void
 }
 
-// The one path that commits a change of an existing note as a new version and sends its index job.
 export async function commitChange<R>(writer: VaultWriter, actor: Actor, note: Note, change: NoteChange, plan: CommitPlan<R>): Promise<CommitResult<R>> {
   if (Object.keys(change).length === 0)
     return { status: 'unchanged', note }
@@ -48,8 +43,8 @@ export async function commitChange<R>(writer: VaultWriter, actor: Actor, note: N
     const stop = plan.recheck(current)
     if (stop !== undefined)
       return { stop }
-    const committed = writer.store.update(current!, hashed, actor, plan.op, `${plan.label}changed ${changeSummary(hashed)}`)
-    plan.also?.(committed.note)
+    const committed = writer.store.update(current!, hashed, actor, plan.op, `${plan.summaryPrefix}changed ${changeSummary(hashed)}`)
+    plan.afterUpdate?.(committed.note)
     return { committed }
   })
   if ('stop' in outcome)

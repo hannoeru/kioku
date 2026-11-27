@@ -12,7 +12,6 @@ const jobTarget = {
   version: z.int().positive(),
 }
 
-// A delete job carries every path that a version of the note had, because the note and its versions are gone when the job runs.
 const indexJobSchema = z.discriminatedUnion('op', [
   z.object({
     ...jobTarget,
@@ -55,8 +54,6 @@ export function retryDelaySeconds(attempts: number): number {
   return Math.min(RETRY_BASE_SECONDS * 2 ** Math.max(0, attempts - 1), RETRY_MAX_SECONDS)
 }
 
-// The messages of one note run as one job, so that two quick edits of a note do not load, embed and mirror the same version
-// twice. A delete wins, because a later upsert of a deleted note has nothing to load.
 interface NoteWork {
   noteId: string
   deletePaths: string[] | null

@@ -167,7 +167,6 @@ function mapMarkdown(file: ImportFile, format: 'basic-memory' | 'obsidian', data
   }
 }
 
-// A collection file: the frontmatter title, else the first "# " heading, else the file name; the frontmatter tags; the body without frontmatter.
 export function parseCollectionFile(path: string, content: string): { title: string, body: string, tags: string[] } {
   const { data, body } = splitFrontmatter(content.replace(/\r\n?/gu, '\n'))
   const heading = /^# (.+)$/mu.exec(body)?.[1]?.trim()

@@ -1,5 +1,6 @@
 import type { JsonValue } from '../markdown/note'
 import type { NoteFilter, SearchHit } from '../search/search'
+import type { BodyLineSpan } from '../semantic/chunk'
 import type { ReadOnly } from './collections'
 import type { ContextParams, ListParams, SearchParams } from './inputs'
 import type { NoteStatus, NoteType } from './model'
@@ -187,7 +188,6 @@ export interface SearchResult {
   snippet: string[]
 }
 
-// `waiting_for_vectors` counts the notes that the vector lists of this search cannot find yet. It is 0 for a search without vector lists.
 export interface VaultSearch {
   results: SearchResult[]
   waiting_for_vectors: number
@@ -256,8 +256,7 @@ export function searchVault(sql: SqlStorage, input: SearchParams): VaultSearch {
   return { results, waiting_for_vectors }
 }
 
-// The body lines of the best chunk of a vector-only hit. A chunk row from an older version of the note or of the chunker has no range.
-function bestChunkLines(sql: SqlStorage, hit: SearchHit, body: string): [number, number] | undefined {
+function bestChunkLines(sql: SqlStorage, hit: SearchHit, body: string): BodyLineSpan | undefined {
   if (hit.keyword || hit.chunk === null)
     return undefined
   const text = sql.exec<{ text: string }>('SELECT text FROM chunks WHERE note_id = ? AND idx = ?', hit.id, hit.chunk).toArray()[0]?.text

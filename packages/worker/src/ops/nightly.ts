@@ -9,10 +9,9 @@ async function githubBackup(env: Env): Promise<void> {
     throw new Error(`GitHub backup failed: ${outcome.run.error}`)
 }
 
-// `date` is the local date that the vault gave to this run (claimNightly).
-export async function runNightly(env: Env, at: Date, date: string): Promise<void> {
+export async function runNightly(env: Env, at: Date, claimedDate: string): Promise<void> {
   const steps = {
-    snapshot: () => writeNightlySnapshot(env, date),
+    snapshot: () => writeNightlySnapshot(env, claimedDate),
     retention: () => pruneSnapshots(env, at),
     github_backup: () => githubBackup(env),
     reconcile: () => reconcileVault(env),
@@ -31,7 +30,6 @@ export async function runNightly(env: Env, at: Date, date: string): Promise<void
     throw new AggregateError(failures, `${failures.length} nightly step(s) failed; see the log`)
 }
 
-// One cron tick. The vault claims the local date of the run before it starts, so a second tick, or a retry, on that date does nothing.
 export async function nightlyTick(env: Env, at: Date): Promise<void> {
   const date = await vaultStub(env).claimNightly(at.getTime())
   if (date !== null)

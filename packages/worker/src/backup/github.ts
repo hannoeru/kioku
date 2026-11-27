@@ -25,7 +25,6 @@ export interface GitHubApp {
   privateKey: string
 }
 
-// The optional secrets GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY. Without both, backup to GitHub is not set up.
 export function githubApp(env: Env): GitHubApp | null {
   const appId = env.GITHUB_APP_ID?.trim()
   const privateKey = env.GITHUB_APP_PRIVATE_KEY?.trim()
@@ -166,7 +165,7 @@ function refRoute(repo: Repository, branch: string): string {
   return `${repoRoute(repo)}/git/refs/heads/${branch.split('/').map(encodeURIComponent).join('/')}`
 }
 
-// A token for the one repository, with Contents write only. It lasts one hour, longer than a backup run.
+// An installation token lasts one hour, longer than a backup run.
 // https://docs.github.com/en/rest/apps/apps#get-a-repository-installation-for-the-authenticated-app
 // https://docs.github.com/en/rest/apps/apps#create-an-installation-access-token-for-an-app
 export async function installationToken(app: GitHubApp, repo: Repository): Promise<string> {
@@ -223,7 +222,6 @@ export interface TreeEntry {
   sha: string
 }
 
-// https://docs.github.com/en/rest/git/trees#get-a-tree
 export async function readTree(token: string, repo: Repository, sha: string, recursive: boolean): Promise<TreeEntry[]> {
   const tree = await json<{ truncated: boolean, tree: TreeEntry[] }>(
     `${repoRoute(repo)}/git/trees/${sha}${recursive
@@ -241,7 +239,6 @@ export type TreeChange
   = | { path: string, content: string }
     | { path: string, sha: null }
 
-// https://docs.github.com/en/rest/git/trees#create-a-tree
 export async function createTree(token: string, repo: Repository, base: string, changes: TreeChange[]): Promise<string> {
   const tree = await json<{ sha: string }>(`${repoRoute(repo)}/git/trees`, token, {
     method: 'POST',

@@ -1,7 +1,6 @@
 import type { NoteFilter, VectorHit } from '../search/search'
 import { EMBEDDING_DIMENSIONS } from './embed'
 
-// Unit length, so the dot product of two vectors is their cosine similarity.
 export function unitVector(values: readonly number[]): Float32Array {
   if (values.length !== EMBEDDING_DIMENSIONS)
     throw new Error(`a vector has ${EMBEDDING_DIMENSIONS} values, not ${values.length}`)
@@ -26,8 +25,6 @@ interface ChunkVectorRow extends Record<string, SqlStorageValue> {
   vector: ArrayBuffer
 }
 
-// An exact scan: each stored chunk vector of the notes that pass the filter, scored against each query, best chunk per note.
-// It reads each chunk row once for all queries. The result has one ranked list for each query.
 export function nearestNotes(sql: SqlStorage, queries: readonly Float32Array[], filter: NoteFilter, limit: number): VectorHit[][] {
   if (queries.length === 0)
     return []

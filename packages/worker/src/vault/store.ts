@@ -22,7 +22,6 @@ export const duplicateReasons = [
 ] as const
 export type DuplicateReason = typeof duplicateReasons[number]
 
-// A nearby_meaning note is a hint: it does not stop a write with on_duplicate "return".
 export function blocksWrite(duplicate: Duplicate): boolean {
   return duplicate.reason !== 'nearby_meaning'
 }
@@ -169,7 +168,6 @@ export class VaultStore {
     return this.db.select().from(notes).where(and(eq(notes.topicKey, topicKey), eq(notes.status, 'active'))).orderBy(sql`${notes.updatedAt} DESC`, sql`${notes.id} DESC`).all().map(toNote)
   }
 
-  // The check by meaning scans the chunk vectors of active notes. Before the first vector exists, it finds nothing.
   hasActiveVectors(): boolean {
     return this.sql.exec<{ found: number }>(
       `SELECT EXISTS (SELECT 1 FROM chunks JOIN notes ON notes.id = chunks.note_id WHERE chunks.vector IS NOT NULL AND ${ACTIVE_NOTES.where}) AS found`,
@@ -287,7 +285,7 @@ export class VaultStore {
     }
   }
 
-  create(input: NewNote, actor: Actor, supersede: Note[], op: 'create' | 'collection' = 'create', label = ''): Committed[] {
+  create(input: NewNote, actor: Actor, supersede: Note[], op: 'create' | 'collection' = 'create', summaryPrefix = ''): Committed[] {
     const id = this.newId()
     const now = new Date().toISOString()
     const topicKey = input.topic_key ?? supersede[0]?.topic_key ?? null
@@ -313,7 +311,7 @@ export class VaultStore {
     const summary = supersede.length > 0
       ? `${op} v1 type=${note.type}, supersedes ${supersede.map(old => old.id).join(',')}`
       : `${op} v1 type=${note.type}`
-    this.record(note, actor, op, `${label}${summary}`)
+    this.record(note, actor, op, `${summaryPrefix}${summary}`)
     const committed: Committed[] = [
       {
         note,

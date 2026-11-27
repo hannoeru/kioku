@@ -5,10 +5,8 @@ import { MIRROR_PREFIX } from '../indexer/mirror'
 import { vaultStub } from '../vault/stub'
 import { branchHead, commitTree, createCommit, createFirstFile, createTree, gitBlobSha, githubApp, installationToken, parseRepository, readTree, updateRef } from './github'
 
-// Kioku owns only these two places in the backup repository. Other files stay as they are.
 const NOTES_FOLDER = MIRROR_PREFIX.slice(0, -1)
 export const MANIFEST_PATH = 'kioku-manifest.json'
-// The new files go to GitHub in trees of at most this much text, so a run makes a few requests, not one for each note.
 const TREE_BATCH_BYTES = 2 * 1024 * 1024
 
 const encoder = new TextEncoder()
@@ -45,7 +43,6 @@ async function remoteFiles(token: string, repo: Repository, tree: string): Promi
   return files
 }
 
-// One commit on top of `parent` with the files that differ from the vault, or no commit when none differ.
 async function commitChanges(env: Env, token: string, repo: Repository, parent: string): Promise<{ tree: string, changed: number } | null> {
   const base = await commitTree(token, repo, parent)
   const remote = await remoteFiles(token, repo, base)
@@ -132,7 +129,6 @@ async function pushOnce(env: Env, token: string, target: GithubTarget): Promise<
   return { commit, changed: changes.changed }
 }
 
-// When someone else moves the branch between the read and the ref update, the run starts once more on the new head.
 async function push(env: Env, token: string, target: GithubTarget): Promise<Pushed> {
   for (let attempt = 1; ; attempt++) {
     const pushed = await pushOnce(env, token, target)
@@ -143,8 +139,6 @@ async function push(env: Env, token: string, target: GithubTarget): Promise<Push
   }
 }
 
-// Commits the export layout of the vault to the repository and branch in the settings. One run at a time: a second run
-// while one holds the lock does nothing and says so.
 export async function runGithubBackup(env: Env): Promise<GithubBackupOutcome> {
   const app = githubApp(env)
   if (!app)

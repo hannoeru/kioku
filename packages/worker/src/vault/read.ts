@@ -13,7 +13,6 @@ export type ReadNote = Note & { lines: LineRange, read_only: ReadOnly | null, li
 export interface ReadResult {
   notes: ReadNote[]
   missing: string[]
-  // Glob reads only: paths that matched but did not fit max_bytes or the note limit, in path order.
   skipped: string[]
   skipped_total: number
 }
@@ -21,14 +20,12 @@ export interface ReadResult {
 export const GLOB_NOTES_MAX = 50
 export const SKIPPED_PATHS_MAX = 100
 
-// The lines of a body without the line break at its end, so that "a\nb\n" has 2 lines and "" has none.
 function bodyLines(body: string): string[] {
   return body === ''
     ? []
     : body.replace(/\n$/u, '').split('\n')
 }
 
-// from_line is 1-based. With neither option, the body is unchanged.
 export function sliceBody(body: string, fromLine: number | undefined, maxLines: number | undefined): { body: string, lines: LineRange } {
   const lines = bodyLines(body)
   if (fromLine === undefined && maxLines === undefined) {
@@ -47,7 +44,6 @@ export function sliceBody(body: string, fromLine: number | undefined, maxLines: 
   }
 }
 
-// A glob over note paths: "**" matches any number of segments, "*" any text inside one segment, "?" one character.
 export function globMatcher(glob: string): { prefix: string, test: (path: string) => boolean } {
   const wildcard = glob.search(/[*?]/u)
   const prefix = wildcard < 0

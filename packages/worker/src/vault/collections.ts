@@ -13,7 +13,6 @@ export const COLLECTION_UPLOAD_FILES_MAX = 50
 export const COLLECTION_REMOVE_PATHS_MAX = 1_000
 export const COLLECTION_REQUEST_MAX_BYTES = 8 * 1024 * 1024
 
-// A note type is not a collection name, because a new agent note without a path goes to the folder of its type.
 export const collectionNameSchema = z.string().min(1).max(64).regex(/^[a-z0-9][a-z0-9-]*$/u, 'a collection name is lowercase letters, digits and "-", and starts with a letter or digit').refine(
   name => !(noteTypes as readonly string[]).includes(name),
   `a collection name cannot be a note type (${noteTypes.join(', ')}), because agent notes use those folders`,
@@ -38,7 +37,6 @@ export const collectionRemoveBody = z.strictObject({
   paths: z.array(filePathSchema).max(COLLECTION_REMOVE_PATHS_MAX),
 })
 
-// `admin`: the caller has memory:admin. A new collection and a new description change the server instructions of every connection, so they need it.
 export const collectionPutInputSchema = collectionPutBody.extend({
   name: collectionNameSchema,
   admin: z.boolean(),
@@ -47,7 +45,6 @@ export const collectionPlanInputSchema = collectionPlanBody.extend({ name: colle
 export const collectionFilesInputSchema = collectionFilesBody.extend({ name: collectionNameSchema })
 export const collectionRemoveInputSchema = collectionRemoveBody.extend({ name: collectionNameSchema })
 
-// The note that a collection file makes. `id` is the note of the file state, or null for a new file.
 export const collectionNoteSchema = z.strictObject({
   id: noteIdSchema.nullable(),
   path: notePathSchema,
@@ -86,12 +83,10 @@ export type CollectionPutResult
   = | { status: 'ok', collection: Collection }
     | { status: 'conflict' | 'forbidden', message: string }
 
-// The note path of a collection file: "<collection>/<relative path without .md>".
 export function collectionNotePath(name: string, file: string): string {
   return `${name}/${file.replace(/\.md$/iu, '')}`
 }
 
-// A note that agents and the API cannot change, with the collection file to change instead.
 export interface ReadOnly {
   collection: string
   file: string
@@ -117,7 +112,6 @@ export function getCollection(sql: SqlStorage, name: string): Collection | undef
   return listCollections(sql).find(collection => collection.name === name)
 }
 
-// The collection whose folder holds this note path, if any.
 export function collectionOf(sql: SqlStorage, path: string): string | null {
   const slash = path.indexOf('/')
   if (slash < 0)
@@ -148,13 +142,11 @@ export const COLLECTION_BODY_MAX_BYTES = 512 * 1024
 const COLLECTION_GONE = 'the collection was deleted during this sync'
 
 export interface CollectionDeps extends VaultWriter {
-  // The message of a secret in the fields, after the vault logged the rejection.
   rejectSecrets: (actor: Actor, noteId: string | null, fields: { title: string, body: string, path: string, tags: string[] }) => string | undefined
 }
 
 type FileOutcome = Omit<CollectionFileResult, 'path'>
 
-// Collection sync: the vault changes collection notes only here, from the files that kioku collection sync sends.
 // Other requests can run during each await, so each transaction checks again that the collection exists.
 export class CollectionSync {
   constructor(private readonly deps: CollectionDeps) {}
@@ -167,7 +159,6 @@ export class CollectionSync {
     return listCollections(this.sql)
   }
 
-  // Creates the collection or changes its description. A new collection needs a top-level folder without active notes.
   put({ name, description, admin }: z.output<typeof collectionPutInputSchema>): CollectionPutResult {
     const now = new Date().toISOString()
     const known = getCollection(this.sql, name)
@@ -191,7 +182,6 @@ export class CollectionSync {
     }
   }
 
-  // The files to upload (new or changed sha256) and the known files that the list no longer has.
   plan({ name, files }: z.output<typeof collectionPlanInputSchema>): CollectionPlan | null {
     if (!getCollection(this.sql, name))
       return null
@@ -234,8 +224,6 @@ export class CollectionSync {
     return { archived: jobs.length }
   }
 
-  // The archive and the delete of the collection row are one transaction. An upload checks the collection in each of its
-  // transactions, so it cannot add a file after the delete.
   async delete(actor: Actor, name: string): Promise<{ archived: number } | null> {
     if (!getCollection(this.sql, name))
       return null
@@ -284,8 +272,6 @@ export class CollectionSync {
     return this.applyNote(actor, name, path, sha256, file)
   }
 
-  // The file overwrites its note as a new version, and a file of an archived note makes the note active again.
-  // The target is the note of the file state, or else the note at the note path.
   private async applyNote(actor: Actor, name: string, path: string, sha256: string, file: CollectionNote): Promise<FileOutcome> {
     const { store, storage } = this.deps
     const hash = await contentHash(file.title, file.body)
@@ -312,7 +298,7 @@ export class CollectionSync {
     if (tombstone)
       return { status: 'refused', reason: `the owner deleted this content on ${tombstone.deleted_at}` }
 
-    const label = `collection:${name}; `
+    const summaryPrefix = `collection:${name}; `
     if (!target) {
       const committed = storage.transactionSync(() => {
         if (this.gone(name))
@@ -327,7 +313,7 @@ export class CollectionSync {
           source: { collection: name, file: path },
           extra_frontmatter: {},
           contentHash: hash,
-        }, actor, [], 'collection', label)
+        }, actor, [], 'collection', summaryPrefix)
         this.record(name, path, sha256, made[0]!.note.id)
         return made
       })
@@ -361,7 +347,7 @@ export class CollectionSync {
     }
     const committed = await commitChange<string>(this.deps, actor, target, change, {
       op: 'collection',
-      label: `${label}${change.status === 'active'
+      summaryPrefix: `${summaryPrefix}${change.status === 'active'
         ? `un-archived: the file is in the collection ${name}; `
         : ''}`,
       recheck: current => this.gone(name)
@@ -369,15 +355,13 @@ export class CollectionSync {
         : current?.version === target.version
           ? undefined
           : `note ${target.id} changed during this sync; run kioku collection sync again`,
-      also: () => this.record(name, path, sha256, target.id),
+      afterUpdate: () => this.record(name, path, sha256, target.id),
     })
     return committed.status === 'stopped'
       ? { status: 'refused', reason: committed.result }
       : { status: 'updated', id: target.id, version: committed.note.version }
   }
 
-  // Archives the notes of the files and deletes their file state, so a file that comes back makes its note active again.
-  // The caller runs it in a transaction and sends the index jobs after the commit.
   private archiveFiles(actor: Actor, name: string, paths: string[]): IndexJob[] {
     const jobs = paths.flatMap((path) => {
       const row = this.sql.exec<{ note_id: string }>('SELECT note_id FROM collection_files WHERE collection = ? AND path = ?', name, path).toArray()[0]

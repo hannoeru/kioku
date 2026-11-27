@@ -23,7 +23,6 @@ export interface HybridSearchResult {
   results: SearchResult[]
 }
 
-// `embedded` is false when Workers AI failed, so the vault got no vector for the check by meaning.
 export interface DedupWriteResult {
   written: WriteResult
   embedded: boolean
@@ -63,7 +62,6 @@ async function embedSearch(input: SearchRequest): Promise<EmbeddedSearch> {
   }
 }
 
-// The notice of a search: why it fell back to keyword search, and how many notes its vector lists cannot find yet.
 function searchNotice(embedded: EmbeddedSearch, { waiting_for_vectors: waiting }: VaultSearch): string | undefined {
   const parts = [
     ...(embedded.notice

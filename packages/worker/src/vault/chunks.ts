@@ -12,9 +12,9 @@ export interface ChunkRow {
   embedded_version: number | null
 }
 
-// SQL on a note row `n`: its chunk vectors are current. A note that gets vectors (as hasVectors) needs chunks, each with a
-// vector of its current version. Any other note needs no chunks.
-const VECTORS_CURRENT = `CASE WHEN n.type <> 'task' AND n.status <> 'archived'
+const GETS_VECTORS = `n.type <> 'task' AND n.status <> 'archived'`
+
+const VECTORS_CURRENT = `CASE WHEN ${GETS_VECTORS}
   THEN EXISTS (SELECT 1 FROM chunks c WHERE c.note_id = n.id)
     AND NOT EXISTS (SELECT 1 FROM chunks c WHERE c.note_id = n.id AND (c.vector IS NULL OR c.embedded_version IS NOT n.version))
   ELSE NOT EXISTS (SELECT 1 FROM chunks c WHERE c.note_id = n.id)
@@ -22,10 +22,9 @@ END`
 
 export function waitingForVectors(sql: SqlStorage): number {
   return sql.exec<{ waiting: number }>(`SELECT count(*) AS waiting FROM notes n
-    WHERE n.type <> 'task' AND n.status <> 'archived' AND NOT (${VECTORS_CURRENT})`).one().waiting
+    WHERE ${GETS_VECTORS} AND NOT (${VECTORS_CURRENT})`).one().waiting
 }
 
-// The notes after the ID cursor in ID order, with the state of their chunk vectors.
 export function vectorStates(sql: SqlStorage, after: string | null, limit: number): ReconcileNote[] {
   return sql.exec<Omit<ReconcileNote, 'vectors_current'> & { vectors_current: number }>(
     `SELECT n.id, n.path, n.version, ${VECTORS_CURRENT} AS vectors_current FROM notes n WHERE n.id > ? ORDER BY n.id LIMIT ?`,
@@ -41,7 +40,9 @@ export function chunkRows(sql: SqlStorage, noteId: string): ChunkRow[] {
   ).toArray().map(row => ({ ...row, embedded: row.embedded === 1 }))
 }
 
-export interface ChunksResult { status: 'applied' | 'stale' | 'not_found' }
+export interface ChunksResult { status: ChunksApplied | 'not_found' }
+
+type ChunksApplied = 'applied' | 'stale'
 
 export const applyChunksInputSchema = z.strictObject({
   noteId: noteIdSchema,
@@ -51,15 +52,12 @@ export const applyChunksInputSchema = z.strictObject({
     text: z.string().max(64 * 1024),
     hash: z.string().regex(/^[0-9a-f]{64}$/u),
   })).max(1000),
-  // The embedding of each chunk hash that the note has no stored vector for.
   vectors: z.record(z.string().regex(/^[0-9a-f]{64}$/u), z.array(z.number()).length(EMBEDDING_DIMENSIONS)),
 })
 
 export type ChunksInput = z.input<typeof applyChunksInputSchema>
 
-// Replaces the chunk rows of a note. A chunk takes its vector from the input or, for a hash it already had, from its old
-// row. When a hash has neither, the input was planned from rows that changed since, so nothing is written.
-export function replaceChunks(sql: SqlStorage, { noteId, version, chunks, vectors }: z.output<typeof applyChunksInputSchema>): boolean {
+export function replaceChunks(sql: SqlStorage, { noteId, version, chunks, vectors }: z.output<typeof applyChunksInputSchema>): ChunksApplied {
   const stored = new Map(sql.exec<{ hash: string, vector: ArrayBuffer }>(
     'SELECT hash, vector FROM chunks WHERE note_id = ? AND vector IS NOT NULL',
     noteId,
@@ -71,9 +69,9 @@ export function replaceChunks(sql: SqlStorage, { noteId, version, chunks, vector
       : stored.get(chunk.hash),
   }))
   if (rows.some(row => row.vector === undefined))
-    return false
+    return 'stale'
   sql.exec('DELETE FROM chunks WHERE note_id = ?', noteId)
   for (const row of rows)
     sql.exec('INSERT INTO chunks (note_id, idx, text, hash, vector, embedded_version) VALUES (?, ?, ?, ?, ?, ?)', noteId, row.idx, row.text, row.hash, row.vector!, version)
-  return true
+  return 'applied'
 }

@@ -50,7 +50,6 @@ export type WriteResult
     | { status: 'duplicates', duplicates: Duplicate[], meaning_checked: boolean }
     | { status: 'tombstoned', deleted_at: string, reason: string, duplicates: never[] }
 
-// The current note of a version conflict. The vault refuses a change of a read-only note before it compares versions.
 export type ConflictNote = Note & { read_only: null }
 
 function conflict(current: Note): { status: 'conflict', current: ConflictNote } {
@@ -81,9 +80,7 @@ export interface ForgetResult {
   results: ForgetOutcome[]
   residual_copies: {
     do_point_in_time_recovery_until: string
-    // null when the owner keeps snapshots forever.
     r2_snapshots_until: string | null
-    // The repository of the GitHub backup, whose Git history keeps each committed version.
     github_backup_repository: string | null
   }
 }
@@ -156,7 +153,6 @@ function tombstonedMessage(tombstone: { deleted_at: string, reason: string }): s
   return `the owner deleted this content on ${tombstone.deleted_at} (reason: ${tombstone.reason})`
 }
 
-// Every user-supplied note field, because each one reaches the R2 mirror.
 interface ScannedFields {
   title: string
   body: string
@@ -207,7 +203,6 @@ export class VaultDurableObject extends DurableObject<Env> {
     })
   }
 
-  // After each commit: the index jobs. A failure does not fail the write, because the change is already committed.
   private async send(jobs: IndexJob[]): Promise<void> {
     if (jobs.length === 0)
       return
@@ -219,7 +214,6 @@ export class VaultDurableObject extends DurableObject<Env> {
     }
   }
 
-  // A note of a collection changes only through its file and kioku collection sync. Agents and the API get an error that names the file.
   private refuseReadOnly(ids: string[]): void {
     for (const id of ids)
       this.refuseCollectionPath(this.store.byId(id)?.path)
@@ -428,12 +422,11 @@ export class VaultDurableObject extends DurableObject<Env> {
     return this.commitEdit(who, note, if_version, change, 'edit', `${ops.map(op => op.op).join(',')}; `)
   }
 
-  // Edit and restore: a change of an agent note at the version that the caller read.
-  private async commitEdit(who: Actor, note: Note, ifVersion: number, change: NoteChange, op: 'edit' | 'restore', label: string): Promise<EditResult> {
+  private async commitEdit(who: Actor, note: Note, ifVersion: number, change: NoteChange, op: 'edit' | 'restore', summaryPrefix: string): Promise<EditResult> {
     this.refuseCollectionPath(change.path)
     const committed = await commitChange(this.writer, who, note, change, {
       op,
-      label,
+      summaryPrefix,
       recheck: (current) => {
         if (!current)
           throw new Error(`note ${note.id} does not exist`)
@@ -586,8 +579,6 @@ export class VaultDurableObject extends DurableObject<Env> {
     }
   }
 
-  // The active notes whose paths match the glob, in path order, while they fit max_bytes (after the line range) and GLOB_NOTES_MAX.
-  // A note that does not fit is skipped, and the next ones still get their chance, so one large note does not hide the rest.
   private readGlob(glob: string, maxBytes: number, ranged: (note: Note) => ReadNote): ReadResult {
     const matcher = globMatcher(glob)
     const matches = this.ctx.storage.sql.exec<{ id: string, path: string }>(
@@ -700,7 +691,6 @@ export class VaultDurableObject extends DurableObject<Env> {
       results,
       residual_copies: {
         do_point_in_time_recovery_until: new Date(now + PITR_DAYS * DAY_MS).toISOString(),
-        // The nightly job deletes a snapshot at its first run after the snapshot is older than the retention.
         r2_snapshots_until: retention === null
           ? null
           : firstRunFrom(now + retention * DAY_MS, settings).toISOString(),
@@ -731,7 +721,6 @@ export class VaultDurableObject extends DurableObject<Env> {
     }
   }
 
-  // Un-archive of many notes in one transaction, with one result for each ID.
   async unarchiveMany(actor: Actor, input: UnarchiveManyInput): Promise<{ results: UnarchiveOutcome[] }> {
     const who = parse(actorSchema, actor)
     const { ids, reason } = parse(unarchiveManyInputSchema, input)
@@ -920,9 +909,9 @@ export class VaultDurableObject extends DurableObject<Env> {
       return { status: 'not_found' }
     if (chunks.version !== note.version)
       return { status: 'stale' }
-    return this.ctx.storage.transactionSync(() => replaceChunks(this.ctx.storage.sql, chunks))
-      ? { status: 'applied' }
-      : { status: 'stale' }
+    return {
+      status: this.ctx.storage.transactionSync(() => replaceChunks(this.ctx.storage.sql, chunks)),
+    }
   }
 
   async reindex(): Promise<{ enqueued: number }> {

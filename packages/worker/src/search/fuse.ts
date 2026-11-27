@@ -15,7 +15,6 @@ export const RANKING = {
   },
 }
 
-// Typed searches: the agent puts its strongest search first, so the lists of the first item count more.
 export function searchWeight(position: number): number {
   return position === 0
     ? RANKING.firstSearch

@@ -51,7 +51,6 @@ export const forgetModes = ['archive', 'delete'] as const
 export const forgetReasonSchema = z.string().trim().min(1).max(500)
 export const onDuplicateModes = ['return', 'create'] as const
 
-// The embedding of a query text, which the Worker gets from Workers AI. The vault scans its chunk vectors with it.
 export const queryVectorSchema = z.array(z.number()).length(EMBEDDING_DIMENSIONS).transform(unitVector)
 
 export const writeInputSchema = z.strictObject({
@@ -111,7 +110,6 @@ export const graphInputSchema = z.strictObject({
   include_unresolved: z.boolean().default(false),
 })
 
-// The texts that a search embeds: the plain query, or each vec and hyde item in order.
 export function semanticTexts(input: { query?: string, searches?: readonly SubSearch[] }): string[] {
   return input.query === undefined
     ? (input.searches ?? []).filter(item => item.type !== 'lex').map(item => item.query)

@@ -19,10 +19,6 @@ export interface SnapshotManifest {
 
 const encoder = new TextEncoder()
 
-// The nightly snapshot has the local date of its run in the backup time zone. Each nightly run has a later local date than
-// the one before (ops/schedule.ts), so two nightly snapshots never have the same name. A UTC date can repeat: a run at 23:45
-// and, after a change of the backup time, one at 00:00 the next local day can fall on one UTC date.
-// A snapshot taken now has the UTC time to the second, so it never replaces a nightly one.
 const SNAPSHOT_NAME = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2})(\d{2})(\d{2})Z)?\.zip$/
 const LIST_LIMIT = 1000
 const DAY_MS = 86_400_000
@@ -46,7 +42,6 @@ function manualSnapshotKey(at: Date): string {
   return `${SNAPSHOT_PREFIX}${iso.slice(0, 10)}T${iso.slice(11, 19).replaceAll(':', '')}Z.zip`
 }
 
-// The kind of a snapshot file name, or null when the name is not one that Kioku writes.
 export function snapshotKind(name: string): SnapshotKind | null {
   const match = SNAPSHOT_NAME.exec(name)
   if (!match)
@@ -91,14 +86,12 @@ async function snapshotObjects(bucket: R2Bucket): Promise<R2Object[]> {
   return objects
 }
 
-// Newest first.
 export async function listSnapshots(bucket: R2Bucket): Promise<SnapshotSummary[]> {
   return (await snapshotObjects(bucket))
     .flatMap(object => summary(object) ?? [])
     .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.name.localeCompare(a.name))
 }
 
-// Deletes the snapshots that were uploaded more than the retention ago. Other objects under snapshots/ stay.
 export async function pruneSnapshots(env: Env, now: Date): Promise<string[]> {
   const { snapshot_retention_days: retention } = await vaultStub(env).backupSettings()
   if (retention === null)

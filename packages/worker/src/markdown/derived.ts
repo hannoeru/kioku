@@ -245,28 +245,25 @@ function linkTarget(inner: string): string {
   return joinBlockLines(inner.split('|')[0] ?? '')
 }
 
-function contextAround({ text, offsets }: JoinedText, start: number): string {
-  const offset = offsets[start]!
+function contextAround({ text, joinedIndex }: JoinedText, start: number): string {
+  const offset = joinedIndex[start]!
   const from = Math.max(0, offset - CONTEXT_BEFORE)
   return text.slice(from, offset + CONTEXT_AFTER).trim()
 }
 
 interface JoinedText {
   text: string
-  // offsets[i] is the length of the joined text of raw.slice(0, i).
-  offsets: Uint32Array
+  joinedIndex: Uint32Array
 }
 
-// Joins the lines of a block: a line break with the indent and quote markers after it, and each run of whitespace, become
-// one space, without a space at the start or end. One pass, so that each link of a long line costs no more than a lookup.
 function joinWithOffsets(raw: string): JoinedText {
-  const offsets = new Uint32Array(raw.length + 1)
+  const joinedIndex = new Uint32Array(raw.length + 1)
   const out: string[] = []
   let length = 0
   let afterBreak = false
   let pending = false
   for (let i = 0; i < raw.length; i++) {
-    offsets[i] = length
+    joinedIndex[i] = length
     const char = raw[i]!
     const marker: boolean = afterBreak && (char === '\t' || char === ' ' || char === '>')
     afterBreak = char === '\n' || marker
@@ -282,10 +279,10 @@ function joinWithOffsets(raw: string): JoinedText {
     out.push(char)
     length++
   }
-  offsets[raw.length] = length
+  joinedIndex[raw.length] = length
   return {
     text: out.join(''),
-    offsets,
+    joinedIndex,
   }
 }
 
