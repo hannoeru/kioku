@@ -6,7 +6,7 @@ import { handleIndexBatch, indexerDeps } from '../src/indexer/consumer'
 import { estimateTokens } from '../src/semantic/chunk'
 import { embedTexts } from '../src/semantic/embed'
 import { unitVector } from '../src/semantic/vectors'
-import { actor, created, holdJobs, note, openVault, testVaultName } from './fixtures/vault'
+import { actor, created, holdJobs, note, openVault } from './fixtures/vault'
 
 function countingAi(): { ai: Ai, texts: string[][] } {
   const texts: string[][] = []
@@ -20,15 +20,14 @@ function countingAi(): { ai: Ai, texts: string[][] } {
 }
 
 async function vault() {
-  const name = testVaultName()
-  const stub = openVault(name)
+  const stub = openVault()
   const jobs = await holdJobs(stub)
   const { ai, texts } = countingAi()
   const deps: IndexerDeps = {
     ...indexerDeps(env),
     ai,
   }
-  return { name, stub, jobs, texts, deps }
+  return { stub, jobs, texts, deps }
 }
 
 async function drain(jobs: IndexJob[], deps: IndexerDeps, attempts = 1) {
@@ -49,8 +48,8 @@ interface StoredChunk {
   vector: number[]
 }
 
-async function vectorsOf(vault: string, noteId: string): Promise<StoredChunk[]> {
-  return runInDurableObject(openVault(vault), (_instance, state) =>
+async function vectorsOf(noteId: string): Promise<StoredChunk[]> {
+  return runInDurableObject(openVault(), (_instance, state) =>
     state.storage.sql.exec<{ idx: number, hash: string, embedded_version: number | null, vector: ArrayBuffer }>(
       'SELECT idx, hash, embedded_version, vector FROM chunks WHERE note_id = ? AND vector IS NOT NULL ORDER BY idx',
       noteId,
@@ -72,7 +71,7 @@ const search = longSection('Search', 'Keyword search uses FTS5 with two tokenize
 
 describe('indexer vectors', () => {
   it('embeds a new note once and stores the unit vector of each chunk in its chunk row', async () => {
-    const { name, stub, jobs, texts, deps } = await vault()
+    const { stub, jobs, texts, deps } = await vault()
     const n = await created(stub, note('Kioku design', `${storage}\n\n${search}`, { type: 'decision', path: 'projects/kioku/design' }))
 
     const result = await drain(jobs, deps)
@@ -81,7 +80,7 @@ describe('indexer vectors', () => {
     const inputs = [`Kioku design\n\n${storage}`, `Kioku design\n\n${search}`]
     expect(texts).toEqual([inputs])
     const expected = (await embedTexts(env.AI, inputs)).map(values => Array.from(unitVector(values)))
-    const vectors = await vectorsOf(name, n.id)
+    const vectors = await vectorsOf(n.id)
     expect(vectors.map(v => [v.idx, v.embedded_version])).toEqual([
       [0, 1],
       [1, 1],
@@ -100,22 +99,22 @@ describe('indexer vectors', () => {
   })
 
   it('does nothing on a repeated job for the same version: no AI call and the same vectors', async () => {
-    const { name, stub, jobs, texts, deps } = await vault()
+    const { stub, jobs, texts, deps } = await vault()
     const n = await created(stub, note('Kioku design', storage))
     const job = jobs[0]!
     await drain(jobs, deps)
-    const before = await vectorsOf(name, n.id)
+    const before = await vectorsOf(n.id)
 
     jobs.push(job)
     const again = await drain(jobs, deps)
 
     expect(again.explicitAcks).toEqual(['m0'])
     expect(texts).toHaveLength(1)
-    expect(await vectorsOf(name, n.id)).toEqual(before)
+    expect(await vectorsOf(n.id)).toEqual(before)
   })
 
   it('re-embeds only the chunk whose section changed', async () => {
-    const { name, stub, jobs, texts, deps } = await vault()
+    const { stub, jobs, texts, deps } = await vault()
     const n = await created(stub, note('Kioku design', `${storage}\n\n${search}`))
     await drain(jobs, deps)
     const changed = search.replaceAll('two tokenizers', 'the porter and trigram tokenizers')
@@ -136,15 +135,15 @@ describe('indexer vectors', () => {
 
     expect(texts).toHaveLength(2)
     expect(texts[1]).toEqual([`Kioku design\n\n${changed}`])
-    const vectors = await vectorsOf(name, n.id)
+    const vectors = await vectorsOf(n.id)
     expect(vectors.map(v => v.embedded_version)).toEqual([2, 2])
   })
 
   it('keeps the stored vectors on a type or path change, without an AI call', async () => {
-    const { name, stub, jobs, texts, deps } = await vault()
+    const { stub, jobs, texts, deps } = await vault()
     const n = await created(stub, note('Kioku design', storage, { path: 'projects/kioku/design' }))
     await drain(jobs, deps)
-    const [before] = await vectorsOf(name, n.id)
+    const [before] = await vectorsOf(n.id)
 
     await stub.edit(actor, {
       id: n.id,
@@ -156,13 +155,13 @@ describe('indexer vectors', () => {
     await drain(jobs, deps)
 
     expect(texts).toHaveLength(1)
-    const [after] = await vectorsOf(name, n.id)
+    const [after] = await vectorsOf(n.id)
     expect(after!.vector).toEqual(before!.vector)
     expect(after!.embedded_version).toBe(2)
   })
 
   it('keeps the vectors of a superseded note, without an AI call', async () => {
-    const { name, stub, jobs, texts, deps } = await vault()
+    const { stub, jobs, texts, deps } = await vault()
     const old = await created(stub, note('Primary store', 'Notes live in D1.', { topic_key: 'kioku/store' }))
     await drain(jobs, deps)
 
@@ -173,15 +172,15 @@ describe('indexer vectors', () => {
       ['Primary store\n\nNotes live in D1.'],
       ['Primary store v2\n\nNotes live in a Durable Object.'],
     ])
-    expect((await vectorsOf(name, old.id)).map(v => v.embedded_version)).toEqual([2])
-    expect((await vectorsOf(name, next.id)).map(v => v.embedded_version)).toEqual([1])
+    expect((await vectorsOf(old.id)).map(v => v.embedded_version)).toEqual([2])
+    expect((await vectorsOf(next.id)).map(v => v.embedded_version)).toEqual([1])
   })
 
   it('reuses vectors when a chunk moves to another position', async () => {
-    const { name, stub, jobs, texts, deps } = await vault()
+    const { stub, jobs, texts, deps } = await vault()
     const n = await created(stub, note('Kioku design', `${storage}\n\n${search}`))
     await drain(jobs, deps)
-    const before = await vectorsOf(name, n.id)
+    const before = await vectorsOf(n.id)
 
     await stub.edit(actor, {
       id: n.id,
@@ -198,17 +197,17 @@ describe('indexer vectors', () => {
     await drain(jobs, deps)
 
     expect(texts).toHaveLength(1)
-    expect((await vectorsOf(name, n.id)).map(v => [v.idx, v.vector])).toEqual([
+    expect((await vectorsOf(n.id)).map(v => [v.idx, v.vector])).toEqual([
       [0, before[1]!.vector],
     ])
     expect((await stub.indexNote(n.id))!.chunks.map(row => row.text)).toEqual([search])
   })
 
   it('removes the vectors and chunk rows of an archived note', async () => {
-    const { name, stub, jobs, deps } = await vault()
+    const { stub, jobs, deps } = await vault()
     const n = await created(stub, note('Kioku design', `${storage}\n\n${search}`))
     await drain(jobs, deps)
-    expect(await vectorsOf(name, n.id)).toHaveLength(2)
+    expect(await vectorsOf(n.id)).toHaveLength(2)
 
     await stub.forget(actor, {
       ids: [n.id],
@@ -217,12 +216,12 @@ describe('indexer vectors', () => {
     })
     await drain(jobs, deps)
 
-    expect(await vectorsOf(name, n.id)).toEqual([])
+    expect(await vectorsOf(n.id)).toEqual([])
     expect((await stub.indexNote(n.id))!.chunks).toEqual([])
   })
 
   it('removes all vectors of a hard-deleted note in the delete transaction', async () => {
-    const { name, stub, jobs, deps } = await vault()
+    const { stub, jobs, deps } = await vault()
     const n = await created(stub, note('Kioku design', `${storage}\n\n${search}`))
     await drain(jobs, deps)
 
@@ -232,10 +231,9 @@ describe('indexer vectors', () => {
       reason: 'wrong',
     })
 
-    expect(await vectorsOf(name, n.id)).toEqual([])
+    expect(await vectorsOf(n.id)).toEqual([])
     expect(jobs).toEqual([
       {
-        vault: name,
         noteId: n.id,
         version: 2,
         op: 'delete',
@@ -245,18 +243,18 @@ describe('indexer vectors', () => {
   })
 
   it('gives task notes no vectors', async () => {
-    const { name, stub, jobs, texts, deps } = await vault()
+    const { stub, jobs, texts, deps } = await vault()
     const n = await created(stub, note('Renew the domain', 'Before December.', { type: 'task' }))
 
     await drain(jobs, deps)
 
     expect(texts).toEqual([])
-    expect(await vectorsOf(name, n.id)).toEqual([])
+    expect(await vectorsOf(n.id)).toEqual([])
     expect((await stub.indexNote(n.id))!.chunks).toEqual([])
   })
 
   it('removes the vectors when a note becomes a task', async () => {
-    const { name, stub, jobs, deps } = await vault()
+    const { stub, jobs, deps } = await vault()
     const n = await created(stub, note('Renew the domain', 'Before December.'))
     await drain(jobs, deps)
 
@@ -269,11 +267,11 @@ describe('indexer vectors', () => {
     })
     await drain(jobs, deps)
 
-    expect(await vectorsOf(name, n.id)).toEqual([])
+    expect(await vectorsOf(n.id)).toEqual([])
   })
 
   it('lets an old job run after a newer one without going back to the old state', async () => {
-    const { name, stub, jobs, texts, deps } = await vault()
+    const { stub, jobs, texts, deps } = await vault()
     const n = await created(stub, note('Kioku design', 'Version one body.'))
     const v1 = jobs.splice(0)
     await stub.edit(actor, {
@@ -296,11 +294,11 @@ describe('indexer vectors', () => {
     expect(texts).toEqual([
       ['Kioku design\n\nVersion two body.'],
     ])
-    expect((await vectorsOf(name, n.id)).map(v => v.embedded_version)).toEqual([2])
+    expect((await vectorsOf(n.id)).map(v => v.embedded_version)).toEqual([2])
   })
 
   it('repairs the vectors when a newer version commits while a job is writing an older one', async () => {
-    const { name, stub, jobs, deps } = await vault()
+    const { stub, jobs, deps } = await vault()
     const n = await created(stub, note('Kioku design', 'Version one body.'))
     const snapshot = (await stub.indexNote(n.id))!
     await stub.edit(actor, {
@@ -321,18 +319,17 @@ describe('indexer vectors', () => {
     let first = true
     const racing: IndexerDeps = {
       ...deps,
-      loadNote: async (vaultName, id) => {
+      loadNote: async (id) => {
         if (first) {
           first = false
           return snapshot
         }
-        return deps.loadNote(vaultName, id)
+        return deps.loadNote(id)
       },
     }
 
     jobs.splice(0)
     jobs.push({
-      vault: name,
       noteId: n.id,
       version: 1,
       op: 'upsert',
@@ -340,12 +337,12 @@ describe('indexer vectors', () => {
     const result = await drain(jobs, racing)
 
     expect(result.explicitAcks).toEqual(['m0'])
-    expect((await vectorsOf(name, n.id)).map(v => v.embedded_version)).toEqual([2])
+    expect((await vectorsOf(n.id)).map(v => v.embedded_version)).toEqual([2])
     expect((await stub.indexNote(n.id))!.chunks.map(row => row.text)).toEqual(['Version two body.'])
   })
 
   it('retries only the message whose embedding failed', async () => {
-    const { name, stub, jobs, deps } = await vault()
+    const { stub, jobs, deps } = await vault()
     const ok = await created(stub, note('Healthy note', 'Indexed fine.'))
     const bad = await created(stub, note('Broken note', 'Workers AI refuses this one.'))
     const failing: IndexerDeps = {
@@ -366,12 +363,12 @@ describe('indexer vectors', () => {
     expect(result.retryMessages).toEqual([
       { msgId: 'm1' },
     ])
-    expect(await vectorsOf(name, ok.id)).toHaveLength(1)
-    expect(await vectorsOf(name, bad.id)).toEqual([])
+    expect(await vectorsOf(ok.id)).toHaveLength(1)
+    expect(await vectorsOf(bad.id)).toEqual([])
   })
 
   it('embeds the chunks of a note whose rows have no vector, as after the migration that added the vector column', async () => {
-    const { name, stub, jobs, texts, deps } = await vault()
+    const { stub, jobs, texts, deps } = await vault()
     const n = await created(stub, note('Kioku design', storage))
     await drain(jobs, deps)
     await runInDurableObject(stub, (_instance, state) => {
@@ -385,6 +382,6 @@ describe('indexer vectors', () => {
       [`Kioku design\n\n${storage}`],
       [`Kioku design\n\n${storage}`],
     ])
-    expect((await vectorsOf(name, n.id)).map(v => v.idx)).toEqual([0])
+    expect((await vectorsOf(n.id)).map(v => v.idx)).toEqual([0])
   })
 })

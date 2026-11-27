@@ -4,16 +4,13 @@ import type { SessionResponse } from '../api/types'
 import { useMutation } from '@tanstack/vue-query'
 import { computed, shallowRef } from 'vue'
 import { useApi } from '../api/client'
-import { useVault } from '../composables/useVault'
 import { dashboardLinks } from '../navigation'
 import NoteSearchPalette from './notes/NoteSearchPalette.vue'
-import VaultMenu from './VaultMenu.vue'
 
 const props = defineProps<{ session: SessionResponse }>()
 
-const vault = useVault()
 const open = shallowRef(false)
-const links = computed(() => dashboardLinks(vault.value, () => {
+const links = computed(() => dashboardLinks(() => {
   open.value = false
 }))
 
@@ -43,7 +40,7 @@ const userItems: DropdownMenuItem[] = [
     >
       <template #header="{ collapsed }">
         <RouterLink
-          :to="{ name: 'notes', params: { vault } }"
+          :to="{ name: 'notes' }"
           class="flex min-w-0 items-center gap-2.5 rounded-md focus-visible:outline-2 focus-visible:outline-primary"
           :class="collapsed ? 'mx-auto' : 'px-1.5'"
           aria-label="Kioku, open notes"
@@ -65,7 +62,7 @@ const userItems: DropdownMenuItem[] = [
           orientation="vertical"
           tooltip
           popover
-          aria-label="Vault"
+          aria-label="Memory"
         />
 
         <UNavigationMenu
@@ -80,11 +77,6 @@ const userItems: DropdownMenuItem[] = [
       </template>
 
       <template #footer="{ collapsed }">
-        <div class="flex items-center gap-1" :class="collapsed && 'flex-col'">
-          <div class="min-w-0 flex-1" :class="collapsed && 'w-full'">
-            <VaultMenu :vaults="props.session.vaults" :collapsed="collapsed" />
-          </div>
-        </div>
         <div class="flex items-center gap-1" :class="collapsed && 'flex-col'">
           <UDropdownMenu :items="userItems" :content="{ align: 'center', collisionPadding: 12 }" :ui="{ content: 'w-48' }">
             <UButton

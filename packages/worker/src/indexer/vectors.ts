@@ -10,8 +10,8 @@ export interface IndexedNote {
 
 export interface VectorDeps {
   ai: Ai
-  loadNote: (vault: string, id: string) => Promise<IndexedNote | null>
-  applyChunks: (vault: string, input: ChunksInput) => Promise<ChunksResult>
+  loadNote: (id: string) => Promise<IndexedNote | null>
+  applyChunks: (input: ChunksInput) => Promise<ChunksResult>
 }
 
 interface Planned {
@@ -84,14 +84,14 @@ async function newVectors(ai: Ai, { chunks }: IndexedNote, planned: Planned[]): 
   return vectors
 }
 
-export async function syncVectors(vault: string, first: IndexedNote, deps: VectorDeps): Promise<void> {
+export async function syncVectors(first: IndexedNote, deps: VectorDeps): Promise<void> {
   let indexed = first
   for (let round = 0; round < SYNC_ROUNDS; round++) {
     const { note } = indexed
     const planned = await plan(note)
     if (isCurrent(indexed, planned))
       return
-    const result = await deps.applyChunks(vault, {
+    const result = await deps.applyChunks({
       noteId: note.id,
       version: note.version,
       chunks: planned.map(({ idx, text, hash }) => ({ idx, text, hash })),
@@ -99,7 +99,7 @@ export async function syncVectors(vault: string, first: IndexedNote, deps: Vecto
     })
     if (result.status !== 'stale')
       return
-    const next = await deps.loadNote(vault, note.id)
+    const next = await deps.loadNote(note.id)
     if (!next)
       return
     indexed = next

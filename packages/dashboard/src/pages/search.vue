@@ -11,14 +11,12 @@ import NoteFilters from '../components/notes/NoteFilters.vue'
 import NoteListItem from '../components/notes/NoteListItem.vue'
 import SearchForm from '../components/notes/SearchForm.vue'
 import QueryError from '../components/QueryError.vue'
-import { useVault } from '../composables/useVault'
 import { parseTags } from '../lib/format'
 import { cleanQuery, queryChoice, queryText } from '../lib/route-query'
 
 const api = useApi()
 const route = useRoute()
 const router = useRouter()
-const vault = useVault()
 
 const input = computed<SearchInput>(() => ({
   q: queryText(route.query.q) ?? '',
@@ -32,8 +30,8 @@ const filters = computed<Filters>(() => ({
 }))
 
 const search = useQuery(() => ({
-  queryKey: [...keys.search(vault.value), input.value, filters.value],
-  queryFn: () => api.searchNotes(vault.value, {
+  queryKey: [...keys.search, input.value, filters.value],
+  queryFn: () => api.searchNotes({
     q: input.value.q,
     ...filters.value,
     tags: parseTags(input.value.tags),
@@ -87,7 +85,7 @@ function onFilters(next: Filters) {
                 v-for="item in search.data.value.results"
                 :key="item.id"
                 :item="item"
-                :to="{ name: 'note', params: { vault, id: item.id } }"
+                :to="{ name: 'note', params: { id: item.id } }"
               />
             </ul>
             <UEmpty v-else icon="i-tabler-zoom-out" title="Nothing matched" description="Try other words." variant="naked" />

@@ -1,12 +1,10 @@
 import type { VaultDurableObject } from '../src/vault'
 import { runInDurableObject } from 'cloudflare:test'
-import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import { GRAPH_NODES_MAX } from '../src/vault/graph'
-import { vaultRegistry } from '../src/vault/registry'
 import { origin } from './fixtures/mcp'
 import { api, dashboard, sessionBrowser } from './fixtures/session'
-import { actor, created, derive, note, openVault, rejection, testVaultName } from './fixtures/vault'
+import { actor, created, derive, note, openVault, rejection } from './fixtures/vault'
 
 type Stub = DurableObjectStub<VaultDurableObject>
 
@@ -188,17 +186,12 @@ describe('vault graph', () => {
   })
 })
 
-describe('gET /api/v1/vaults/:vault/graph', () => {
-  it('returns the graph of the vault in the address and passes the filters', async () => {
-    const name = testVaultName()
-    const other = testVaultName()
-    await vaultRegistry(env).create(name)
-    await vaultRegistry(env).create(other)
-    const { queues, kioku, old } = await seed(openVault(name))
-    await linked(openVault(other), 'Other vault note', 'Elsewhere.')
+describe('gET /api/v1/graph', () => {
+  it('returns the graph of the vault and passes the filters', async () => {
+    const { queues, kioku, old } = await seed(openVault())
     const session = await dashboard()
 
-    const response = await api(session, `/vaults/${name}/graph?include_unresolved=true`)
+    const response = await api(session, `/graph?include_unresolved=true`)
     expect(response.status).toBe(200)
     expect(response.headers.get('Cache-Control')).toBe('no-store')
     const graph = await response.json<any>()
@@ -210,7 +203,7 @@ describe('gET /api/v1/vaults/:vault/graph', () => {
       },
     ])
 
-    const filtered = await (await api(session, `/vaults/${name}/graph?status=active,archived&type=decision&path_prefix=design/`)).json<any>()
+    const filtered = await (await api(session, `/graph?status=active,archived&type=decision&path_prefix=design/`)).json<any>()
     expect(filtered).toEqual({
       nodes: [
         expect.objectContaining({ id: old, status: 'archived' }),
@@ -219,9 +212,6 @@ describe('gET /api/v1/vaults/:vault/graph', () => {
       unresolved: [],
       truncated: false,
     })
-
-    const elsewhere = await (await api(session, `/vaults/${other}/graph`)).json<any>()
-    expect(elsewhere.nodes.map((node: { title: string }) => node.title)).toEqual(['Other vault note'])
   })
 
   it('answers 400 for an unknown status, type or flag', async () => {
@@ -233,12 +223,11 @@ describe('gET /api/v1/vaults/:vault/graph', () => {
       'include_unresolved=maybe',
       'depth=2',
     ])
-      expect((await api(session, `/vaults/personal/graph?${query}`)).status, query).toBe(400)
+      expect((await api(session, `/graph?${query}`)).status, query).toBe(400)
   })
 
-  it('refuses a request without an owner session and a vault outside the registry', async () => {
+  it('refuses a request without an owner session', async () => {
     const stranger = await sessionBrowser({ githubId: 42, login: 'stranger' })
-    expect((await stranger.fetch(`${origin}/api/v1/vaults/personal/graph`)).status).toBe(401)
-    expect((await api(await dashboard(), `/vaults/${testVaultName()}/graph`)).status).toBe(404)
+    expect((await stranger.fetch(`${origin}/api/v1/graph`)).status).toBe(401)
   })
 })

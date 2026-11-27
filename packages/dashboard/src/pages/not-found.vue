@@ -1,9 +1,3 @@
-<script setup lang="ts">
-import { useVault } from '../composables/useVault'
-
-const vault = useVault()
-</script>
-
 <template>
   <UDashboardPanel id="not-found">
     <template #header>
@@ -18,7 +12,7 @@ const vault = useVault()
         icon="i-tabler-file-off"
         title="This page does not exist"
         description="Check the address, or go back to your notes."
-        :actions="vault ? [{ label: 'Open notes', icon: 'i-tabler-notebook', to: { name: 'notes', params: { vault } } }] : []"
+        :actions="[{ label: 'Open notes', icon: 'i-tabler-notebook', to: { name: 'notes' } }]"
         variant="naked"
         class="py-16"
       />

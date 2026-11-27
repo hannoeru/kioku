@@ -51,12 +51,10 @@ function deps(f: Fake, env: Record<string, string> = {}) {
 }
 
 const hits = {
-  vaults: ['personal'],
   results: [
     {
-      vault: 'personal',
       id: '01A',
-      url: 'memory://personal/fact/a',
+      url: 'memory://fact/a',
       title: 'A',
       path: 'fact/a',
       line: 12,
@@ -64,9 +62,8 @@ const hits = {
       snippet: ['a'],
     },
     {
-      vault: 'personal',
       id: '01B',
-      url: 'memory://personal/notes/b',
+      url: 'memory://notes/b',
       title: 'B',
       path: 'notes/b',
       line: 1,
@@ -100,12 +97,12 @@ describe('parseTarget', () => {
   it('splits an optional :from_line and :max_lines from an ID, a path or a memory:// URL', () => {
     expect(parseTarget('01JDZ8K4M2QX7V3T9N6B5R1C0A')).toEqual({ ref: '01JDZ8K4M2QX7V3T9N6B5R1C0A' })
     expect(parseTarget('fact/a:12')).toEqual({ ref: 'fact/a', fromLine: 12 })
-    expect(parseTarget('memory://work/projects/a:12:40')).toEqual({ ref: 'memory://work/projects/a', fromLine: 12, maxLines: 40 })
+    expect(parseTarget('memory://projects/a:12:40')).toEqual({ ref: 'memory://projects/a', fromLine: 12, maxLines: 40 })
   })
 })
 
 describe('kioku search', () => {
-  it('sends typed searches in the given order with the vaults, filters and limit as memory_search arguments', async () => {
+  it('sends typed searches in the given order with the filters and limit as memory_search arguments', async () => {
     const f = fake()
     const calls = mcp(f, () => toolResponse('2 notes', hits))
 
@@ -119,8 +116,6 @@ describe('kioku search', () => {
         'The pool ran out.',
         '--lex',
         'pgbouncer',
-        '--vaults',
-        'personal, work',
         '--path-prefix',
         'notes/',
         '--type',
@@ -145,7 +140,6 @@ describe('kioku search', () => {
         { type: 'hyde', query: 'The pool ran out.' },
         { type: 'lex', query: 'pgbouncer' },
       ],
-      vaults: ['personal', 'work'],
       filters: {
         path_prefix: 'notes/',
         type: ['fact', 'decision'],
@@ -158,41 +152,34 @@ describe('kioku search', () => {
     expect(f.requests[0]!.url).toBe(`${ORIGIN}/mcp`)
   })
 
-  it('sends a plain query with one vault, one type and "*" for all vaults as given', async () => {
+  it('sends a plain query with one type as given', async () => {
     const f = fake()
     const calls = mcp(f)
 
     await runCommand(searchCommand(deps(f)), {
       rawArgs: [
         'primary store',
-        '--vault',
-        'work',
         '--type',
         'decision',
       ],
-    })
-    await runCommand(searchCommand(deps(f)), {
-      rawArgs: ['x', '--vaults', '*'],
     })
 
     expect(calls.map(call => call.arguments)).toEqual([
       {
         query: 'primary store',
-        vault: 'work',
         filters: { type: 'decision' },
       },
-      { query: 'x', vaults: '*' },
     ])
   })
 
   it('prints the tool text by default, the structured result with --json and memory:// URLs with lines with --files', async () => {
     const f = fake()
-    mcp(f, () => toolResponse('2 notes in personal.', hits))
+    mcp(f, () => toolResponse('2 notes.', hits))
 
     await runCommand(searchCommand(deps(f)), {
       rawArgs: ['a'],
     })
-    expect(f.output.splice(0)).toEqual(['2 notes in personal.'])
+    expect(f.output.splice(0)).toEqual(['2 notes.'])
 
     await runCommand(searchCommand(deps(f)), {
       rawArgs: ['a', '--json'],
@@ -202,7 +189,7 @@ describe('kioku search', () => {
     await runCommand(searchCommand(deps(f)), {
       rawArgs: ['a', '--files'],
     })
-    expect(f.output).toEqual(['memory://personal/fact/a:12', 'memory://personal/notes/b:1'])
+    expect(f.output).toEqual(['memory://fact/a:12', 'memory://notes/b:1'])
   })
 
   it('reads a single-event SSE answer', async () => {
@@ -224,7 +211,7 @@ describe('kioku search', () => {
       rawArgs: ['a', '--files'],
     })
 
-    expect(f.output).toEqual(['memory://personal/fact/a:12', 'memory://personal/notes/b:1'])
+    expect(f.output).toEqual(['memory://fact/a:12', 'memory://notes/b:1'])
   })
 
   it('refuses a plain query with typed searches, no query at all, a bad limit and --json with --files, before any request', async () => {
@@ -241,20 +228,18 @@ describe('kioku search', () => {
 })
 
 describe('kioku get', () => {
-  it('reads a memory:// URL in its vault with a line range', async () => {
+  it('reads a memory:// URL with a line range', async () => {
     const f = fake()
     const calls = mcp(f)
 
     await runCommand(getCommand(deps(f)), {
-      rawArgs: ['memory://work/projects/a:12:40'],
+      rawArgs: ['memory://projects/a:12:40'],
     })
     await runCommand(getCommand(deps(f)), {
       rawArgs: [
         'fact/a:3',
         '--version',
         '2',
-        '--vault',
-        'personal',
       ],
     })
     await runCommand(getCommand(deps(f)), {
@@ -270,8 +255,7 @@ describe('kioku get', () => {
       [
         'memory_read',
         {
-          ids: ['memory://work/projects/a'],
-          vault: 'work',
+          ids: ['memory://projects/a'],
           from_line: 12,
           max_lines: 40,
         },
@@ -280,7 +264,6 @@ describe('kioku get', () => {
         'memory_read',
         {
           ids: ['fact/a'],
-          vault: 'personal',
           from_line: 3,
           version: 2,
         },
@@ -305,7 +288,6 @@ describe('kioku get', () => {
   it('prints the structured result with --json', async () => {
     const f = fake()
     const read = {
-      vault: 'personal',
       notes: [
         { id: '01A', path: 'x' },
       ],
@@ -325,54 +307,25 @@ describe('kioku get', () => {
   it('fails when the note does not exist, and not when a glob matches nothing', async () => {
     const f = fake()
     const empty = {
-      vault: 'personal',
       notes: [],
       skipped: [],
       skipped_total: 0,
     }
     mcp(f, call => call.arguments.glob
-      ? toolResponse('No active notes in personal match "none/**".', { ...empty, missing: [] })
-      : toolResponse('Not found in personal: x', {
+      ? toolResponse('No active notes match "none/**".', { ...empty, missing: [] })
+      : toolResponse('Not found: x', {
           ...empty,
           missing: ['x'],
         }))
 
     await expect(runCommand(getCommand(deps(f)), {
       rawArgs: ['x'],
-    })).rejects.toThrow('Not found in personal: x')
+    })).rejects.toThrow('Not found: x')
     await runCommand(getCommand(deps(f)), {
       rawArgs: ['--glob', 'none/**'],
     })
-    expect(f.output).toEqual(['No active notes in personal match "none/**".'])
+    expect(f.output).toEqual(['No active notes match "none/**".'])
   })
-  it('reads several notes in one call, in the vault of their memory:// URLs', async () => {
-    const f = fake()
-    const calls = mcp(f)
-
-    await runCommand(getCommand(deps(f)), {
-      rawArgs: ['memory://work/a', 'memory://work/b'],
-    })
-    await runCommand(getCommand(deps(f)), {
-      rawArgs: [
-        'memory://work/a',
-        'fact/b',
-        '--version',
-        '2',
-      ],
-    })
-
-    expect(calls.map(call => call.arguments)).toEqual([
-      {
-        ids: ['memory://work/a', 'memory://work/b'],
-        vault: 'work',
-      },
-      {
-        ids: ['memory://work/a', 'fact/b'],
-        version: 2,
-      },
-    ])
-  })
-
   it('refuses a line range with more than one note', async () => {
     const f = fake()
     const calls = mcp(f)
@@ -386,7 +339,6 @@ describe('kioku get', () => {
   it('prints the notes it found, writes the missing refs to stderr, and fails only when every note is missing', async () => {
     const f = fake()
     const read = {
-      vault: 'personal',
       notes: [
         { id: '01A', path: 'fact/a' },
       ],
@@ -395,14 +347,14 @@ describe('kioku get', () => {
       skipped_total: 0,
     }
     mcp(f, call => (call.arguments.ids as string[]).includes('fact/a')
-      ? toolResponse('# A\n\nAlpha.\n\nNot found in personal: fact/x, fact/y', read)
-      : toolResponse('Not found in personal: fact/x, fact/y', { ...read, notes: [] }))
+      ? toolResponse('# A\n\nAlpha.\n\nNot found: fact/x, fact/y', read)
+      : toolResponse('Not found: fact/x, fact/y', { ...read, notes: [] }))
 
     await runCommand(getCommand(deps(f)), {
       rawArgs: ['fact/a', 'fact/x', 'fact/y'],
     })
     expect(f.output).toEqual(['# A\n\nAlpha.'])
-    expect(f.warnings).toEqual(['Not found in personal: fact/x, fact/y'])
+    expect(f.warnings).toEqual(['Not found: fact/x, fact/y'])
 
     await runCommand(getCommand(deps(f)), {
       rawArgs: ['fact/a', 'fact/x', 'fact/y', '--json'],
@@ -412,7 +364,7 @@ describe('kioku get', () => {
 
     await expect(runCommand(getCommand(deps(f)), {
       rawArgs: ['fact/x', 'fact/y'],
-    })).rejects.toThrow('Not found in personal: fact/x, fact/y')
+    })).rejects.toThrow('Not found: fact/x, fact/y')
   })
 })
 
@@ -451,8 +403,8 @@ describe('kioku status', () => {
     await expect(run(unauthorized)).rejects.toThrow('refused KIOKU_TOKEN (401)')
 
     const toolError = fake()
-    mcp(toolError, () => toolResponse('vault nope is not bound to this token', {}, true))
-    await expect(run(toolError)).rejects.toThrow('memory_status failed: vault nope is not bound to this token')
+    mcp(toolError, () => toolResponse('Refused: memory_status needs the memory:read scope.', {}, true))
+    await expect(run(toolError)).rejects.toThrow('memory_status failed: Refused: memory_status needs the memory:read scope.')
 
     const rpcError = fake()
     rpcError.http('/mcp', () => Response.json({

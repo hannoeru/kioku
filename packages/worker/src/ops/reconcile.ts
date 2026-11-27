@@ -11,10 +11,10 @@ async function unchangedKeys(bucket: R2Bucket, listed: Map<string, MirrorObject>
   return keys.filter((key, at) => heads[at]?.etag === listed.get(key)!.etag)
 }
 
-export async function reconcileVault(env: Env, vault: string): Promise<DriftReport> {
-  const stub = vaultStub(env, vault)
+export async function reconcileVault(env: Env): Promise<DriftReport> {
+  const stub = vaultStub(env)
   // List R2 before reading the vault: a mirror is written only after its note commits, so every listed key of a live note is also in the pages read later.
-  const mirrors = await listMirrors(env.MIRROR, vault)
+  const mirrors = await listMirrors(env.MIRROR)
   const expectedKeys = new Set<string>()
   const missingVectors: string[] = []
   const staleMirrors: string[] = []
@@ -25,7 +25,7 @@ export async function reconcileVault(env: Env, vault: string): Promise<DriftRepo
     const page = await stub.reconcilePage(after)
     for (const note of page.notes) {
       notes++
-      const key = mirrorKey(vault, note.path)
+      const key = mirrorKey(note.path)
       expectedKeys.add(key)
       const mirror = mirrors.get(key)
       if (!mirror || mirror.id !== note.id || !(mirror.version >= note.version))

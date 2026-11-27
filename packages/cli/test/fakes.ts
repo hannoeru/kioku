@@ -140,7 +140,6 @@ export function healthy(f: Fake): void {
   f.http('/api/health', () => Response.json({
     ok: true,
     trigram: true,
-    vaults: 1,
   }))
   f.http('/mcp', () => new Response('unauthorized', { status: 401 }))
 }

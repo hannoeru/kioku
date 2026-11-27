@@ -2,16 +2,14 @@
 import { useQuery } from '@tanstack/vue-query'
 import { useApi } from '../../api/client'
 import { keys } from '../../api/queries'
-import { useVault } from '../../composables/useVault'
 import { formatDateTime } from '../../lib/format'
 import QueryError from '../QueryError.vue'
 
 const api = useApi()
-const vault = useVault()
 
 const status = useQuery(() => ({
-  queryKey: keys.vaultStatus(vault.value),
-  queryFn: () => api.vaultStatus(vault.value),
+  queryKey: keys.status,
+  queryFn: () => api.status(),
 }))
 </script>
 

@@ -9,13 +9,11 @@ import { listSorts, noteStatuses, noteTypes } from '../api/types'
 import NoteFilters from '../components/notes/NoteFilters.vue'
 import NoteListItem from '../components/notes/NoteListItem.vue'
 import QueryError from '../components/QueryError.vue'
-import { useVault } from '../composables/useVault'
 import { cleanQuery, queryChoice, queryText } from '../lib/route-query'
 
 const api = useApi()
 const route = useRoute()
 const router = useRouter()
-const vault = useVault()
 
 const openId = computed(() => typeof route.params.id === 'string' ? route.params.id : undefined)
 
@@ -27,8 +25,8 @@ const filters = computed<Filters>(() => ({
 }))
 
 const notes = useInfiniteQuery(() => ({
-  queryKey: [...keys.notes(vault.value), filters.value],
-  queryFn: ({ pageParam }) => api.listNotes(vault.value, { ...filters.value, cursor: pageParam, limit: 50 }),
+  queryKey: [...keys.notes, filters.value],
+  queryFn: ({ pageParam }) => api.listNotes({ ...filters.value, cursor: pageParam, limit: 50 }),
   initialPageParam: undefined as string | undefined,
   getNextPageParam: last => last.next_cursor ?? undefined,
 }))
@@ -36,11 +34,11 @@ const notes = useInfiniteQuery(() => ({
 const items = computed(() => notes.data.value?.pages.flatMap(page => page.items) ?? [])
 
 function noteLink(id: string) {
-  return { name: 'note', params: { vault: vault.value, id }, query: route.query }
+  return { name: 'note', params: { id }, query: route.query }
 }
 
 function applyFilters(next: Filters) {
-  router.push({ name: 'notes', params: { vault: vault.value }, query: cleanQuery({ ...next }) })
+  router.push({ name: 'notes', query: cleanQuery({ ...next }) })
 }
 
 // On the edit page, arrow keys belong to the form controls.

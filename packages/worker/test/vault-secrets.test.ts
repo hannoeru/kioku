@@ -1,7 +1,7 @@
 import type { MirrorNote } from '../src/markdown/note'
 import { runInDurableObject } from 'cloudflare:test'
 import { describe, expect, it } from 'vitest'
-import { actor, created, note, openVault, rejection } from './fixtures/vault'
+import { actor, created, emptyVault, note, openVault, rejection } from './fixtures/vault'
 
 function token(): string {
   return `ghp_${crypto.randomUUID().replaceAll('-', '')}aB3d`
@@ -53,6 +53,7 @@ describe('secret scan of every note field', () => {
         },
       },
     ]) {
+      await emptyVault()
       const vault = openVault()
       const result = await vault.write(actor, note('Deploy notes', 'No secret here.', fields))
       expect(result, JSON.stringify(fields)).toMatchObject({

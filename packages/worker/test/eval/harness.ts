@@ -22,7 +22,6 @@ const ai = env.AI as unknown as EmbeddingCache
 
 export interface EvalVault {
   connection: Connection
-  name: string
   stub: DurableObjectStub<VaultDurableObject>
   ids: Map<string, string>
 }
@@ -79,11 +78,10 @@ export async function loadEvalVault(scopes: Parameters<typeof patConnection>[0] 
   expect(cache.model, 'embeddings.json holds the vectors of EMBEDDING_MODEL').toBe(EMBEDDING_MODEL)
   await ai.useEmbeddingCache(cache.vectors)
   const connection = await patConnection(scopes)
-  const name = connection.vaults[0]!
-  const stub = openVault(name)
+  const stub = openVault()
   const { ids, jobs } = await writeCorpus(stub)
   await runIndexer(jobs)
-  return { connection, name, stub, ids }
+  return { connection, stub, ids }
 }
 
 export async function expectCacheCurrent(): Promise<void> {

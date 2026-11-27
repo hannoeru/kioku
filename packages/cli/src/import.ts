@@ -14,7 +14,6 @@ export interface ImportOptions {
   origin: string | undefined
   token: string | undefined
   source: string
-  vault?: string
   onDuplicate: OnDuplicate
   dryRun: boolean
   cwd: string
@@ -128,8 +127,6 @@ export async function importNotes(session: Session, options: ImportOptions): Pro
 
   const { origin, token } = connect(session, options.origin, options.token)
   const url = new URL('/api/import', origin)
-  if (options.vault)
-    url.searchParams.set('vault', options.vault)
   for (const [index, batch] of plan.entries()) {
     session.say(`POST ${url} (${index + 1}/${plan.length}, ${batch.length} files)`)
     const response = await session.fetch(url, {
@@ -138,9 +135,7 @@ export async function importNotes(session: Session, options: ImportOptions): Pro
       body: JSON.stringify({ files: batch, on_duplicate: options.onDuplicate }),
     })
     if (response.status === 401) {
-      throw new Error(`${origin} refused KIOKU_TOKEN (401). Use a personal access token with the memory:write scope${options.vault
-        ? ` and the vault ${options.vault}`
-        : ''}. Create one at ${origin}/settings/tokens.`)
+      throw new Error(`${origin} refused KIOKU_TOKEN (401). Use a personal access token with the memory:write scope. Create one at ${origin}/settings/tokens.`)
     }
     if (!response.ok)
       throw new Error(`POST ${url} returned HTTP ${response.status}: ${await failureMessage(response)}. Batches before this one are imported; run the import again to continue, because notes that exist are reported as unchanged or duplicate.`)

@@ -6,13 +6,9 @@ import type {
   ClientsResponse,
   CreateTokenBody,
   CreateTokenResponse,
-  CreateVaultBody,
-  CreateVaultResponse,
   DriftReport,
   EditNoteBody,
   EditNoteResponse,
-  EditVaultBody,
-  EditVaultResponse,
   ForgetNoteBody,
   ForgetNoteResponse,
   GraphParams,
@@ -27,11 +23,10 @@ import type {
   SearchNotesParams,
   SearchNotesResponse,
   SessionResponse,
+  StatusResponse,
   TokensResponse,
   UnarchiveNoteBody,
   UnarchiveNoteResponse,
-  VaultsResponse,
-  VaultStatusResponse,
   VersionsResponse,
 } from './types'
 import { inject } from 'vue'
@@ -143,8 +138,7 @@ export function createApi(options: ApiOptions) {
     return await response.json().catch(() => undefined) as T
   }
 
-  const vaultPath = (vault: string) => `/vaults/${encodeURIComponent(vault)}`
-  const notePath = (vault: string, id: string) => `${vaultPath(vault)}/notes/${encodeURIComponent(id)}`
+  const notePath = (id: string) => `/notes/${encodeURIComponent(id)}`
 
   async function session(): Promise<SessionResponse> {
     const current = await call<SessionResponse>('GET', '/session')
@@ -161,38 +155,32 @@ export function createApi(options: ApiOptions) {
       })
       options.signIn('/')
     },
-    vaults: () => call<VaultsResponse>('GET', '/vaults'),
-    createVault: (body: CreateVaultBody) => call<CreateVaultResponse>('POST', '/vaults', { body }),
-    editVault: (vault: string, body: EditVaultBody) => call<EditVaultResponse>('PATCH', vaultPath(vault), { body }),
-    setDefaultVault: (vault: string) => call<VaultsResponse>('POST', `${vaultPath(vault)}/default`),
-    listNotes: (vault: string, query: ListNotesParams) =>
-      call<ListNotesResponse>('GET', `${vaultPath(vault)}/notes`, { query }),
-    searchNotes: (vault: string, query: SearchNotesParams) =>
-      call<SearchNotesResponse>('GET', `${vaultPath(vault)}/search`, { query }),
-    graph: (vault: string, query: GraphParams) =>
-      call<GraphResponse>('GET', `${vaultPath(vault)}/graph`, { query }),
-    note: (vault: string, id: string) =>
-      call<NoteResponse>('GET', notePath(vault, id)),
-    versions: (vault: string, id: string) =>
-      call<VersionsResponse>('GET', `${notePath(vault, id)}/versions`),
-    version: (vault: string, id: string, version: number) =>
-      call<NoteVersionResponse>('GET', `${notePath(vault, id)}/versions/${version}`),
-    editNote: (vault: string, id: string, body: EditNoteBody) =>
-      call<EditNoteResponse>('PATCH', notePath(vault, id), { body }),
-    restoreNote: (vault: string, id: string, body: RestoreNoteBody) =>
-      call<RestoreNoteResponse>('POST', `${notePath(vault, id)}/restore`, { body }),
-    forgetNote: (vault: string, id: string, body: ForgetNoteBody) =>
-      call<ForgetNoteResponse>('POST', `${notePath(vault, id)}/forget`, { body }),
-    unarchiveNote: (vault: string, id: string, body: UnarchiveNoteBody) =>
-      call<UnarchiveNoteResponse>('POST', `${notePath(vault, id)}/unarchive`, { body }),
-    audit: (vault: string, query: AuditParams) =>
-      call<AuditResponse>('GET', `${vaultPath(vault)}/audit`, { query }),
-    vaultStatus: (vault: string) =>
-      call<VaultStatusResponse>('GET', `${vaultPath(vault)}/status`),
-    drift: (vault: string) =>
-      call<DriftReport>('GET', `${vaultPath(vault)}/drift`),
+    listNotes: (query: ListNotesParams) =>
+      call<ListNotesResponse>('GET', '/notes', { query }),
+    searchNotes: (query: SearchNotesParams) =>
+      call<SearchNotesResponse>('GET', '/search', { query }),
+    graph: (query: GraphParams) =>
+      call<GraphResponse>('GET', '/graph', { query }),
+    note: (id: string) =>
+      call<NoteResponse>('GET', notePath(id)),
+    versions: (id: string) =>
+      call<VersionsResponse>('GET', `${notePath(id)}/versions`),
+    version: (id: string, version: number) =>
+      call<NoteVersionResponse>('GET', `${notePath(id)}/versions/${version}`),
+    editNote: (id: string, body: EditNoteBody) =>
+      call<EditNoteResponse>('PATCH', notePath(id), { body }),
+    restoreNote: (id: string, body: RestoreNoteBody) =>
+      call<RestoreNoteResponse>('POST', `${notePath(id)}/restore`, { body }),
+    forgetNote: (id: string, body: ForgetNoteBody) =>
+      call<ForgetNoteResponse>('POST', `${notePath(id)}/forget`, { body }),
+    unarchiveNote: (id: string, body: UnarchiveNoteBody) =>
+      call<UnarchiveNoteResponse>('POST', `${notePath(id)}/unarchive`, { body }),
+    audit: (query: AuditParams) =>
+      call<AuditResponse>('GET', '/audit', { query }),
+    status: () => call<StatusResponse>('GET', '/status'),
+    drift: () => call<DriftReport>('GET', '/drift'),
     health: () => call<HealthResponse>('GET', '/health'),
-    exportUrl: (vault: string) => `${API_BASE}${vaultPath(vault)}/export`,
+    exportUrl: `${API_BASE}/export`,
     tokens: () => call<TokensResponse>('GET', '/tokens'),
     createToken: (body: CreateTokenBody) => call<CreateTokenResponse>('POST', '/tokens', { body }),
     revokeToken: (id: string) => call<unknown>('DELETE', `/tokens/${encodeURIComponent(id)}`),

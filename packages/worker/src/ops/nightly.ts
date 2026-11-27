@@ -6,19 +6,17 @@ const steps = {
   reconcile: reconcileVault,
 }
 
-export async function runNightly(env: Env, vaults: readonly string[], scheduledTime: Date): Promise<void> {
+export async function runNightly(env: Env, scheduledTime: Date): Promise<void> {
   const failures: unknown[] = []
-  for (const vault of vaults) {
-    for (const [step, run] of Object.entries(steps)) {
-      try {
-        await run(env, vault, scheduledTime)
-      }
-      catch (error) {
-        console.error(`nightly ${step} failed`, { vault, error })
-        failures.push(error)
-      }
+  for (const [step, run] of Object.entries(steps)) {
+    try {
+      await run(env, scheduledTime)
+    }
+    catch (error) {
+      console.error(`nightly ${step} failed`, { error })
+      failures.push(error)
     }
   }
   if (failures.length > 0)
-    throw new AggregateError(failures, `${failures.length} nightly step(s) failed; see the log for each vault`)
+    throw new AggregateError(failures, `${failures.length} nightly step(s) failed; see the log`)
 }

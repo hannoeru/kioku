@@ -1,30 +1,25 @@
 import { createScheduledController } from 'cloudflare:test'
-import { env, exports } from 'cloudflare:workers'
+import { exports } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import migrations from '../drizzle/migrations.js'
 import worker from '../src/index'
-import { vaultRegistry } from '../src/vault/registry'
 import { call, origin, testEnv } from './fixtures/mcp'
 import { api, dashboard } from './fixtures/session'
 
-async function vaultsHealth() {
+async function vaultHealth() {
   const response = await api(await dashboard(), '/health')
   expect(response.status).toBe(200)
-  return response.json<{ ok: boolean, vaults: { name: string, last_snapshot_at: string | null }[] }>()
+  return response.json<{ ok: boolean, last_snapshot_at: string | null }>()
 }
 
 describe('public health', () => {
-  it('reports only ok, trigram and the vault count, with no vault names, to a caller without a sign-in', async () => {
-    await vaultRegistry(env).create('work')
+  it('reports only ok and trigram to a caller without a sign-in', async () => {
     const response = await exports.default.fetch('https://kioku.test/api/health')
     expect(response.status).toBe(200)
-    const body = await response.json<Record<string, unknown>>()
-    expect(body).toEqual({
+    expect(await response.json()).toEqual({
       ok: true,
       trigram: true,
-      vaults: (await vaultRegistry(env).list()).length,
     })
-    expect(JSON.stringify(body)).not.toContain('work')
   })
 
   it('limits the requests from one address like the sign-in routes', async () => {
@@ -51,22 +46,13 @@ describe('vault health for the dashboard', () => {
     expect(await response.json()).toMatchObject({ error: 'unauthorized' })
   })
 
-  it('reports both FTS tables, the trigram tokenizer, the applied migrations and no snapshot yet for every registered vault', async () => {
-    await vaultRegistry(env).create('work')
-    const vault = (name: string, isDefault: boolean) => ({
-      name,
-      default: isDefault,
+  it('reports both FTS tables, the trigram tokenizer, the applied migrations and no snapshot yet', async () => {
+    expect(await vaultHealth()).toEqual({
+      ok: true,
       fts: true,
       trigram: true,
       migrations: migrations.journal.entries.length,
       last_snapshot_at: null,
-    })
-    expect(await vaultsHealth()).toEqual({
-      ok: true,
-      vaults: [
-        vault('personal', true),
-        vault('work', false),
-      ],
     })
   })
 
@@ -76,8 +62,8 @@ describe('vault health for the dashboard', () => {
       scheduledTime: new Date(),
     }), testEnv)
 
-    const { vaults: [vault] } = await vaultsHealth()
+    const { last_snapshot_at } = await vaultHealth()
 
-    expect(Date.parse(vault!.last_snapshot_at!)).toBeGreaterThanOrEqual(before)
+    expect(Date.parse(last_snapshot_at!)).toBeGreaterThanOrEqual(before)
   })
 })

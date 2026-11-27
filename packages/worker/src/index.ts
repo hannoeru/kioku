@@ -19,11 +19,9 @@ import { burstLimit } from './limits/burst'
 import { registrationCap, signInCap } from './limits/daily'
 import { mcpApiHandler } from './mcp/handler'
 import { resolvePersonalAccessToken, withPersonalAccessTokenAuth } from './tokens/resolve'
-import { registeredVaults, vaultNames } from './vault/registry'
 
 export { DailyLimits } from './limits/daily'
 export { VaultDurableObject } from './vault'
-export { VaultRegistry } from './vault/registry'
 
 const publicOrigin = parsePublicOrigin(env.PUBLIC_ORIGIN)
 const resource = `${publicOrigin}/mcp`
@@ -77,6 +75,6 @@ export default {
   },
   async scheduled(controller, env) {
     const { runNightly } = await import('./ops/nightly')
-    await runNightly(env, vaultNames(await registeredVaults(env)), new Date(controller.scheduledTime))
+    await runNightly(env, new Date(controller.scheduledTime))
   },
 } satisfies ExportedHandler<Env>

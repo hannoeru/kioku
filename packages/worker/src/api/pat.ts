@@ -37,10 +37,8 @@ export async function authenticatePat(env: Env, authorization: string | undefine
   return { token, record }
 }
 
-export function refuseVault(record: TokenRecord, scope: MemoryScope, vault: string): Response | undefined {
-  if (!hasScopes(record.scopes, [scope]))
-    return patError('forbidden', `This token does not have the ${scope} scope.`, 403)
-  if (!record.vaults.includes(vault))
-    return patError('forbidden', `Vault ${JSON.stringify(vault)} is not available to this token. Available vaults: ${record.vaults.join(', ')}.`, 403)
-  return undefined
+export function refuseScope(record: TokenRecord, scope: MemoryScope): Response | undefined {
+  return hasScopes(record.scopes, [scope])
+    ? undefined
+    : patError('forbidden', `This token does not have the ${scope} scope.`, 403)
 }

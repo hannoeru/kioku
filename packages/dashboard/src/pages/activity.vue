@@ -7,18 +7,16 @@ import { useRoute } from 'vue-router'
 import { useApi } from '../api/client'
 import { keys } from '../api/queries'
 import QueryError from '../components/QueryError.vue'
-import { useVault } from '../composables/useVault'
 import { formatDateTime } from '../lib/format'
 import { queryText } from '../lib/route-query'
 
 const api = useApi()
 const route = useRoute()
-const vault = useVault()
 const noteId = computed(() => queryText(route.query.note_id))
 
 const audit = useInfiniteQuery(() => ({
-  queryKey: [...keys.audit(vault.value), noteId.value],
-  queryFn: ({ pageParam }) => api.audit(vault.value, { note_id: noteId.value, cursor: pageParam, limit: 50 }),
+  queryKey: [...keys.audit, noteId.value],
+  queryFn: ({ pageParam }) => api.audit({ note_id: noteId.value, cursor: pageParam, limit: 50 }),
   initialPageParam: undefined as string | undefined,
   getNextPageParam: last => last.next_cursor ?? undefined,
 }))
@@ -62,7 +60,7 @@ function opColor(op: string) {
         variant="subtle"
         icon="i-tabler-filter"
         title="Showing one note only."
-        :actions="[{ label: 'Show all notes', color: 'neutral', variant: 'outline', to: { name: 'activity', params: { vault } } }]"
+        :actions="[{ label: 'Show all notes', color: 'neutral', variant: 'outline', to: { name: 'activity' } }]"
         orientation="horizontal"
       />
 
@@ -93,7 +91,7 @@ function opColor(op: string) {
           <template #note_id-cell="{ row }">
             <ULink
               v-if="row.original.note_id"
-              :to="{ name: 'note', params: { vault, id: row.original.note_id } }"
+              :to="{ name: 'note', params: { id: row.original.note_id } }"
               :aria-label="`Open note ${row.original.note_id}`"
               class="text-primary underline underline-offset-4"
             >

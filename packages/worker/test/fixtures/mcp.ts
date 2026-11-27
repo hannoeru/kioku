@@ -7,7 +7,6 @@ import { grantUserIdFor } from '../../src/auth/props'
 import worker from '../../src/index'
 import { createToken } from '../../src/tokens/store'
 import { s256 } from './http'
-import { testVaultName } from './vault'
 
 export const origin = env.PUBLIC_ORIGIN
 export const resource = `${origin}/mcp`
@@ -33,18 +32,14 @@ export interface Connection {
   clientId: string
   clientName: string
   tokenId?: string
-  vaults: string[]
 }
 
 export const patName = 'Claude Code hook token'
 
-export async function patConnection(scopes: MemoryScope[], vaults = [
-  testVaultName(),
-]): Promise<Connection> {
+export async function patConnection(scopes: MemoryScope[]): Promise<Connection> {
   const { token, record } = await createToken(env.OAUTH_KV, {
     name: patName,
     scopes,
-    vaults,
     expiresInDays: 7,
     owner,
   })
@@ -53,15 +48,12 @@ export async function patConnection(scopes: MemoryScope[], vaults = [
     clientId: `pat:${record.id}`,
     clientName: patName,
     tokenId: record.id,
-    vaults,
   }
 }
 
 const callback = 'https://claude.ai/api/mcp/auth_callback'
 
-export async function oauthConnection(scopes: MemoryScope[], vaults = [
-  testVaultName(),
-]): Promise<Connection> {
+export async function oauthConnection(scopes: MemoryScope[], extraProps: Record<string, unknown> = {}): Promise<Connection> {
   const helpers = getOAuthApi({
     apiRoute: '/mcp',
     apiHandler: {
@@ -100,8 +92,8 @@ export async function oauthConnection(scopes: MemoryScope[], vaults = [
   const props: AuthProps = {
     ...owner,
     scopes,
-    vaults,
     clientName: 'Test client',
+    ...extraProps,
   }
   const { redirectTo } = await helpers.completeAuthorization({
     request,
@@ -129,7 +121,6 @@ export async function oauthConnection(scopes: MemoryScope[], vaults = [
     token: access_token,
     clientId: client.clientId,
     clientName: 'Test client',
-    vaults,
   }
 }
 

@@ -7,10 +7,8 @@ export type {
   ClientsResponse,
   ClientSummary,
   CreateTokenResponse,
-  CreateVaultResponse,
   DriftReport,
   EditNoteResponse,
-  EditVaultResponse,
   ForgetNoteResponse,
   GraphResponse,
   HealthResponse,
@@ -20,12 +18,10 @@ export type {
   RestoreNoteResponse,
   SearchNotesResponse,
   SessionResponse,
+  StatusResponse,
   TokensResponse,
   TokenSummary,
   UnarchiveNoteResponse,
-  VaultInfo,
-  VaultsResponse,
-  VaultStatusResponse,
   VersionsResponse,
   VersionSummary,
 } from '@kioku/contract'
@@ -43,8 +39,6 @@ export type RestoreNoteBody = Input<typeof Contract.restoreNoteBody>
 export type ForgetNoteBody = Input<typeof Contract.forgetNoteBody>
 export type UnarchiveNoteBody = Input<typeof Contract.unarchiveNoteBody>
 export type CreateTokenBody = Input<typeof Contract.createTokenBody>
-export type CreateVaultBody = Input<typeof Contract.createVaultBody>
-export type EditVaultBody = Input<typeof Contract.editVaultBody>
 
 export type EditOp = EditNoteBody['ops'][number]
 export type Note = Contract.NoteResponse['note']
@@ -57,7 +51,6 @@ export type MemoryScope = CreateTokenBody['scopes'][number]
 export type ExpiryDays = NonNullable<CreateTokenBody['expires_in_days']>
 
 export const API_BASE: typeof Contract.API_BASE = '/api/v1'
-export const VAULT_DESCRIPTION_MAX: typeof Contract.VAULT_DESCRIPTION_MAX = 200
 export const CSRF_HEADER: typeof Contract.CSRF_HEADER = 'X-Kioku-CSRF'
 export const GRAPH_NODES_MAX: typeof Contract.GRAPH_NODES_MAX = 5_000
 

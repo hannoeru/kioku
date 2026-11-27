@@ -10,13 +10,12 @@ const kvPrefix = 'kioku-pat:'
 const historyPrefix = 'kioku-pat-record:'
 const tokenPattern = /^kioku_pat_[\w-]{43}$/
 const daySeconds = 24 * 60 * 60
-const metadataMaxBytes = 1024
 
+// A record from before Kioku had one vault also has a vaults field; the object schema strips it.
 const recordSchema = z.object({
   id: z.uuid(),
   name: z.string().min(1).max(100),
   scopes: z.array(z.enum(memoryScopes)).min(1),
-  vaults: z.array(z.string().min(1)).min(1),
   githubId: z.number().int().positive(),
   login: z.string().min(1),
   createdAt: z.number().int(),
@@ -43,15 +42,8 @@ export interface TokenEntry extends TokenRecord {
 export interface NewToken {
   name: string
   scopes: TokenRecord['scopes']
-  vaults: string[]
   expiresInDays: typeof expiryDays[number]
   owner: GithubIdentity
-}
-
-export class TokenTooLargeError extends Error {
-  constructor() {
-    super(`The token name and vault list are too long: they must fit in ${metadataMaxBytes} bytes. Use a shorter name or fewer vaults.`)
-  }
 }
 
 export async function createToken(kv: KVNamespace, input: NewToken): Promise<{ token: string, record: TokenRecord }> {
@@ -61,7 +53,6 @@ export async function createToken(kv: KVNamespace, input: NewToken): Promise<{ t
     id: crypto.randomUUID(),
     name: input.name,
     scopes: input.scopes,
-    vaults: input.vaults,
     githubId: input.owner.githubId,
     login: input.owner.login,
     createdAt,
@@ -69,8 +60,6 @@ export async function createToken(kv: KVNamespace, input: NewToken): Promise<{ t
   }
   const lookupKey = await keyFor(token)
   const history: TokenHistory = { ...record, lookupKey, revokedAt: null }
-  if (new TextEncoder().encode(JSON.stringify(history)).byteLength > metadataMaxBytes)
-    throw new TokenTooLargeError()
   await kv.put(lookupKey, JSON.stringify(record), {
     expiration: record.expiresAt,
     metadata: record,

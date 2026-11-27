@@ -9,7 +9,7 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
       "openWorldHint": false,
       "readOnlyHint": true,
     },
-    "description": "Return the signed-in Kioku user, the scopes of this connection, and for each of its vaults the description, the note counts by status, the notes still waiting for vectors and the collections. Call it when you need to know which vault to use or why a new note is not in semantic search yet.",
+    "description": "Return the signed-in Kioku user, the scopes of this connection, the note counts by status, the notes still waiting for vectors and the collections. Call it when you need to know why a new note is not in semantic search yet.",
     "inputSchema": {
       "properties": {},
       "type": "object",
@@ -28,6 +28,32 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
         "clientName": {
           "type": "string",
         },
+        "collections": {
+          "description": "Folders of Markdown files that the owner keeps outside Kioku. Their notes have paths "<name>/..." and are read-only.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "description": {
+                "type": "string",
+              },
+              "files": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer",
+              },
+              "name": {
+                "type": "string",
+              },
+            },
+            "required": [
+              "name",
+              "description",
+              "files",
+            ],
+            "type": "object",
+          },
+          "type": "array",
+        },
         "githubId": {
           "maximum": 9007199254740991,
           "minimum": -9007199254740991,
@@ -36,92 +62,43 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
         "login": {
           "type": "string",
         },
+        "notes": {
+          "additionalProperties": false,
+          "properties": {
+            "active": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer",
+            },
+            "archived": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer",
+            },
+            "superseded": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer",
+            },
+          },
+          "required": [
+            "active",
+            "superseded",
+            "archived",
+          ],
+          "type": "object",
+        },
         "scopes": {
           "items": {
             "type": "string",
           },
           "type": "array",
         },
-        "vaults": {
-          "description": "The vaults of this connection; the first one is the default.",
-          "items": {
-            "additionalProperties": false,
-            "properties": {
-              "collections": {
-                "description": "The collections of this vault: folders of Markdown files that the owner keeps outside Kioku. Their notes have paths "<name>/..." and are read-only.",
-                "items": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "description": {
-                      "type": "string",
-                    },
-                    "files": {
-                      "maximum": 9007199254740991,
-                      "minimum": -9007199254740991,
-                      "type": "integer",
-                    },
-                    "name": {
-                      "type": "string",
-                    },
-                  },
-                  "required": [
-                    "name",
-                    "description",
-                    "files",
-                  ],
-                  "type": "object",
-                },
-                "type": "array",
-              },
-              "description": {
-                "type": "string",
-              },
-              "name": {
-                "type": "string",
-              },
-              "notes": {
-                "additionalProperties": false,
-                "properties": {
-                  "active": {
-                    "maximum": 9007199254740991,
-                    "minimum": -9007199254740991,
-                    "type": "integer",
-                  },
-                  "archived": {
-                    "maximum": 9007199254740991,
-                    "minimum": -9007199254740991,
-                    "type": "integer",
-                  },
-                  "superseded": {
-                    "maximum": 9007199254740991,
-                    "minimum": -9007199254740991,
-                    "type": "integer",
-                  },
-                },
-                "required": [
-                  "active",
-                  "superseded",
-                  "archived",
-                ],
-                "type": "object",
-              },
-              "waiting_for_vectors": {
-                "description": "Notes whose chunk vectors are not current yet; semantic search cannot find them until the Queue embeds them.",
-                "maximum": 9007199254740991,
-                "minimum": -9007199254740991,
-                "type": "integer",
-              },
-            },
-            "required": [
-              "name",
-              "description",
-              "notes",
-              "waiting_for_vectors",
-              "collections",
-            ],
-            "type": "object",
-          },
-          "type": "array",
+        "waiting_for_vectors": {
+          "description": "Notes whose chunk vectors are not current yet; semantic search cannot find them until the Queue embeds them.",
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "type": "integer",
         },
       },
       "required": [
@@ -130,7 +107,9 @@ exports[`tool surface > publishes the same tool JSON Schemas as the snapshot, so
         "scopes",
         "clientId",
         "clientName",
-        "vaults",
+        "notes",
+        "waiting_for_vectors",
+        "collections",
       ],
       "type": "object",
     },
@@ -280,31 +259,6 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
           "minItems": 1,
           "type": "array",
         },
-        "vault": {
-          "description": "Vault name. Default: the first vault of this connection.",
-          "maxLength": 32,
-          "minLength": 1,
-          "type": "string",
-        },
-        "vaults": {
-          "anyOf": [
-            {
-              "items": {
-                "maxLength": 32,
-                "minLength": 1,
-                "type": "string",
-              },
-              "maxItems": 20,
-              "minItems": 1,
-              "type": "array",
-            },
-            {
-              "const": "*",
-              "type": "string",
-            },
-          ],
-          "description": "Several vault names, or "*" for every vault of this connection (memory_status lists them). Use it instead of vault.",
-        },
       },
       "type": "object",
     },
@@ -393,12 +347,8 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
               "url": {
                 "type": "string",
               },
-              "vault": {
-                "type": "string",
-              },
             },
             "required": [
-              "vault",
               "id",
               "url",
               "title",
@@ -415,15 +365,8 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
           },
           "type": "array",
         },
-        "vaults": {
-          "items": {
-            "type": "string",
-          },
-          "type": "array",
-        },
       },
       "required": [
-        "vaults",
         "results",
       ],
       "type": "object",
@@ -454,7 +397,7 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
           "type": "string",
         },
         "ids": {
-          "description": "Note IDs, paths such as decision/primary-store, or memory://vault/path URLs. Each URL is read from its own vault. Pass ids or glob.",
+          "description": "Note IDs, paths such as decision/primary-store, or memory://path URLs. Pass ids or glob.",
           "items": {
             "maxLength": 400,
             "minLength": 1,
@@ -479,12 +422,6 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
           "maximum": 100000,
           "minimum": 1,
           "type": "integer",
-        },
-        "vault": {
-          "description": "Vault name. Default: the first vault of this connection.",
-          "maxLength": 32,
-          "minLength": 1,
-          "type": "string",
         },
         "version": {
           "description": "Read this version of each note instead of the current one. Only with ids.",
@@ -724,9 +661,6 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
               "url": {
                 "type": "string",
               },
-              "vault": {
-                "type": "string",
-              },
               "version": {
                 "maximum": 9007199254740991,
                 "minimum": -9007199254740991,
@@ -734,7 +668,6 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
               },
             },
             "required": [
-              "vault",
               "id",
               "url",
               "title",
@@ -779,16 +712,8 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
           "description": "Applies to the text of every note in this result.",
           "type": "string",
         },
-        "vaults": {
-          "description": "The vaults read: each vault named by a memory:// URL in ids, and vault (default: the first vault of this connection) for IDs and paths.",
-          "items": {
-            "type": "string",
-          },
-          "type": "array",
-        },
       },
       "required": [
-        "vaults",
         "notes",
         "missing",
         "skipped",
@@ -841,31 +766,6 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
           "maxLength": 300,
           "minLength": 1,
           "type": "string",
-        },
-        "vault": {
-          "description": "Vault name. Default: the first vault of this connection.",
-          "maxLength": 32,
-          "minLength": 1,
-          "type": "string",
-        },
-        "vaults": {
-          "anyOf": [
-            {
-              "items": {
-                "maxLength": 32,
-                "minLength": 1,
-                "type": "string",
-              },
-              "maxItems": 20,
-              "minItems": 1,
-              "type": "array",
-            },
-            {
-              "const": "*",
-              "type": "string",
-            },
-          ],
-          "description": "Several vault names, or "*" for every vault of this connection. Each vault gets an equal part of budget_tokens.",
         },
       },
       "type": "object",
@@ -925,9 +825,6 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
               "url": {
                 "type": "string",
               },
-              "vault": {
-                "type": "string",
-              },
               "version": {
                 "maximum": 9007199254740991,
                 "minimum": -9007199254740991,
@@ -935,7 +832,6 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
               },
             },
             "required": [
-              "vault",
               "id",
               "url",
               "title",
@@ -989,9 +885,6 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
               "url": {
                 "type": "string",
               },
-              "vault": {
-                "type": "string",
-              },
               "version": {
                 "maximum": 9007199254740991,
                 "minimum": -9007199254740991,
@@ -999,7 +892,6 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
               },
             },
             "required": [
-              "vault",
               "id",
               "url",
               "title",
@@ -1053,9 +945,6 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
               "url": {
                 "type": "string",
               },
-              "vault": {
-                "type": "string",
-              },
               "version": {
                 "maximum": 9007199254740991,
                 "minimum": -9007199254740991,
@@ -1063,7 +952,6 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
               },
             },
             "required": [
-              "vault",
               "id",
               "url",
               "title",
@@ -1090,15 +978,8 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
           "minimum": -9007199254740991,
           "type": "integer",
         },
-        "vaults": {
-          "items": {
-            "type": "string",
-          },
-          "type": "array",
-        },
       },
       "required": [
-        "vaults",
         "pinned",
         "recent",
         "related",
@@ -1212,12 +1093,6 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
             "note",
             "task",
           ],
-          "type": "string",
-        },
-        "vault": {
-          "description": "Vault name. Default: the first vault of this connection.",
-          "maxLength": 32,
-          "minLength": 1,
           "type": "string",
         },
       },
@@ -1339,9 +1214,6 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
         "url": {
           "type": "string",
         },
-        "vault": {
-          "type": "string",
-        },
         "version": {
           "maximum": 9007199254740991,
           "minimum": -9007199254740991,
@@ -1351,7 +1223,6 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
       "required": [
         "status",
         "message",
-        "vault",
         "duplicates",
       ],
       "type": "object",
@@ -1538,12 +1409,6 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
           "minItems": 1,
           "type": "array",
         },
-        "vault": {
-          "description": "Vault name. Default: the first vault of this connection.",
-          "maxLength": 32,
-          "minLength": 1,
-          "type": "string",
-        },
       },
       "required": [
         "id",
@@ -1617,9 +1482,6 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
             "url": {
               "type": "string",
             },
-            "vault": {
-              "type": "string",
-            },
             "version": {
               "maximum": 9007199254740991,
               "minimum": -9007199254740991,
@@ -1627,7 +1489,6 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
             },
           },
           "required": [
-            "vault",
             "id",
             "url",
             "title",
@@ -1672,9 +1533,6 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
         "url": {
           "type": "string",
         },
-        "vault": {
-          "type": "string",
-        },
         "version": {
           "maximum": 9007199254740991,
           "minimum": -9007199254740991,
@@ -1684,7 +1542,6 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
       "required": [
         "status",
         "message",
-        "vault",
         "id",
       ],
       "type": "object",
@@ -1771,12 +1628,6 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
             "note",
             "task",
           ],
-          "type": "string",
-        },
-        "vault": {
-          "description": "Vault name. Default: the first vault of this connection.",
-          "maxLength": 32,
-          "minLength": 1,
           "type": "string",
         },
       },
@@ -1869,12 +1720,8 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
             "null",
           ],
         },
-        "vault": {
-          "type": "string",
-        },
       },
       "required": [
-        "vault",
         "items",
         "next_cursor",
       ],
@@ -1920,12 +1767,6 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
         "reason": {
           "description": "Why the user wants this forgotten, or back.",
           "maxLength": 500,
-          "minLength": 1,
-          "type": "string",
-        },
-        "vault": {
-          "description": "Vault name. Default: the first vault of this connection.",
-          "maxLength": 32,
           "minLength": 1,
           "type": "string",
         },
@@ -2008,14 +1849,10 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
           ],
           "type": "string",
         },
-        "vault": {
-          "type": "string",
-        },
       },
       "required": [
         "status",
         "message",
-        "vault",
         "mode",
         "results",
       ],

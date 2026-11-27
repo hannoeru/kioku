@@ -15,12 +15,17 @@ export const actor: Actor = {
   githubId: 42,
 }
 
-export function testVaultName(): string {
-  return `t${crypto.randomUUID().replaceAll('-', '').slice(0, 24)}`
+// test/setup.ts empties the vault before each test.
+export function openVault(): DurableObjectStub<VaultDurableObject> {
+  return vaultStub(env)
 }
 
-export function openVault(name = testVaultName()): DurableObjectStub<VaultDurableObject> {
-  return vaultStub(env, name)
+// Deletes the storage of the vault, and the abort makes the next call start a new instance that migrates the empty storage.
+export async function emptyVault(): Promise<void> {
+  await runInDurableObject(vaultStub(env), async (_instance, state) => {
+    await state.storage.deleteAll()
+    state.abort('empty vault')
+  }).catch(() => {})
 }
 
 export function note(title: string, body: string, extra: Partial<WriteInput> = {}): WriteInput {

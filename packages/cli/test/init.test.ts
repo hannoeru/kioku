@@ -130,18 +130,12 @@ describe('init', () => {
     expect(f.output.join('\n')).toContain('/settings/tokens')
   })
 
-  it('waits until health reports trigram true for at least one vault, and fails with the last answer', async () => {
+  it('waits until health reports ok and trigram true, and fails with the last answer', async () => {
     const f = fake()
     existingAccount(f)
     recordSecretsFile(f)
-    f.http('/api/health', () => Response.json({ ok: true, trigram: false, vaults: 1 }))
-    await expect(init(f.session, { ...baseOptions, pollLimitMs: 5 })).rejects.toThrow('did not report ok and trigram true within 0 seconds. Last answer: HTTP 200 {"ok":true,"trigram":false,"vaults":1}.')
-
-    const empty = fake()
-    existingAccount(empty)
-    recordSecretsFile(empty)
-    empty.http('/api/health', () => Response.json({ ok: true, trigram: true, vaults: 0 }))
-    await expect(init(empty.session, { ...baseOptions, pollLimitMs: 5 })).rejects.toThrow('Last answer: HTTP 200 {"ok":true,"trigram":true,"vaults":0}.')
+    f.http('/api/health', () => Response.json({ ok: true, trigram: false }))
+    await expect(init(f.session, { ...baseOptions, pollLimitMs: 5 })).rejects.toThrow('did not report ok and trigram true within 0 seconds. Last answer: HTTP 200 {"ok":true,"trigram":false}.')
   })
 
   it('uploads only the missing secrets in a 0600 file and deletes the file after the deploy', async () => {

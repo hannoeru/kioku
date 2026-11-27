@@ -3,7 +3,6 @@ import type { Note, NoteSummary, SessionResponse, VersionSummary } from '../src/
 export const session: SessionResponse = {
   login: 'owner',
   githubId: 1,
-  vaults: ['personal'],
   csrfToken: 'csrf-token-1',
 }
 

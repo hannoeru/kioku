@@ -5,22 +5,20 @@ import { ApiFailure, useApi } from '../api/client'
 import { keys } from '../api/queries'
 import VaultStatus from '../components/health/VaultStatus.vue'
 import QueryError from '../components/QueryError.vue'
-import { useVault } from '../composables/useVault'
 import { formatDateTime } from '../lib/format'
 
 const api = useApi()
-const vault = useVault()
 
 const drift = useQuery(() => ({
-  queryKey: keys.drift(vault.value),
-  queryFn: () => api.drift(vault.value),
+  queryKey: keys.drift,
+  queryFn: () => api.drift(),
 }))
 
 const health = useQuery(() => ({
   queryKey: keys.health,
   queryFn: () => api.health(),
 }))
-const vaultHealth = computed(() => health.data.value?.vaults.find(entry => entry.name === vault.value))
+const vaultHealth = computed(() => health.data.value)
 
 const notReady = computed(() => drift.error.value instanceof ApiFailure && drift.error.value.status === 404)
 const report = computed(() => drift.data.value)
@@ -112,7 +110,7 @@ const clean = computed(() => groups.value.every(group => group.ids.length === 0)
               </template>
               <ul v-if="group.ids.length" class="grid gap-1 font-mono text-sm">
                 <li v-for="id in group.ids" :key="id">
-                  <ULink v-if="group.linked" :to="{ name: 'note', params: { vault, id } }" class="text-primary underline underline-offset-4">
+                  <ULink v-if="group.linked" :to="{ name: 'note', params: { id } }" class="text-primary underline underline-offset-4">
                     {{ id }}
                   </ULink>
                   <span v-else>{{ id }}</span>

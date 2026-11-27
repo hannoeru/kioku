@@ -5,12 +5,10 @@ import { keepPreviousData, useQuery } from '@tanstack/vue-query'
 import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
 import { useApi } from '../../api/client'
 import { keys } from '../../api/queries'
-import { useVault } from '../../composables/useVault'
 
 const props = defineProps<{ links: DashboardLinks }>()
 
 const api = useApi()
-const vault = useVault()
 
 const searchTerm = shallowRef('')
 const term = shallowRef('')
@@ -24,8 +22,8 @@ watch(searchTerm, (value) => {
 onBeforeUnmount(() => clearTimeout(timer))
 
 const results = useQuery(() => ({
-  queryKey: [...keys.search(vault.value), 'palette', term.value],
-  queryFn: () => api.searchNotes(vault.value, { q: term.value, limit: 8 }),
+  queryKey: [...keys.search, 'palette', term.value],
+  queryFn: () => api.searchNotes({ q: term.value, limit: 8 }),
   enabled: term.value.length > 0,
   placeholderData: keepPreviousData,
 }))
@@ -44,13 +42,13 @@ const groups = computed<CommandPaletteGroup<CommandPaletteItem>[]>(() => {
           label: note.title,
           suffix: note.path,
           icon: 'i-tabler-file-text',
-          to: { name: 'note', params: { vault: vault.value, id: note.id } },
+          to: { name: 'note', params: { id: note.id } },
         })),
         {
           id: 'search-page',
           label: `Search all notes for “${term.value}”`,
           icon: 'i-tabler-search',
-          to: { name: 'search', params: { vault: vault.value }, query: { q: term.value } },
+          to: { name: 'search', query: { q: term.value } },
         },
       ],
     })

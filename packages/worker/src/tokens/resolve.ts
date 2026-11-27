@@ -17,7 +17,6 @@ export function resolvePersonalAccessToken(resource: string) {
       githubId: record.githubId,
       login: record.login,
       scopes: record.scopes,
-      vaults: record.vaults,
       tokenId: record.id,
       ...(clientName !== undefined && { clientName }),
     }

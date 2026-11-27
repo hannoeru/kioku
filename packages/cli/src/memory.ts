@@ -43,14 +43,6 @@ function positiveInt(flag: string, value: string | undefined): number | undefine
   return Number(value)
 }
 
-function vaultsOf(value: string | undefined): string[] | '*' | undefined {
-  if (value === undefined)
-    return undefined
-  return value === '*'
-    ? '*'
-    : value.split(',').map(name => name.trim()).filter(Boolean)
-}
-
 export interface Target {
   ref: string
   fromLine?: number
@@ -70,10 +62,6 @@ export function parseTarget(value: string): Target {
   }
 }
 
-function vaultOfUrl(ref: string): string | undefined {
-  return /^memory:\/\/([^/]+)/.exec(ref)?.[1]
-}
-
 function print(session: Session, json: boolean, result: { text: string, structured: unknown }): void {
   session.say(json
     ? JSON.stringify(result.structured, null, 2)
@@ -88,14 +76,12 @@ export function searchCommand(deps: AgentDeps) {
       'lex': { type: 'string', description: 'Typed search by keywords ("phrase", -term, prefix*). Repeat it; the order of --lex, --vec and --hyde is kept, and the first counts double.' },
       'vec': { type: 'string', description: 'Typed search by meaning: a question. Repeatable.' },
       'hyde': { type: 'string', description: 'Typed search by meaning: a short passage that looks like the note you expect. Repeatable.' },
-      'vault': { type: 'string', description: 'Vault to search (default: the first vault of the token).' },
-      'vaults': { type: 'string', description: 'Several vaults, comma-separated, or "*" for all vaults of the token.' },
       'path-prefix': { type: 'string', description: 'Only notes whose path starts with this text, such as projects/ or a collection name and /.' },
       'type': { type: 'string', description: 'Only notes of this note type. Repeatable.' },
       'tag': { type: 'string', description: 'Only notes with this tag. Repeatable; every tag must match.' },
       'limit': { type: 'string', alias: 'n', description: 'Number of results, 1 to 50 (default: 10).' },
       'json': jsonArg,
-      'files': { type: 'boolean', description: 'Print one memory:// URL with the line of the hit per line, such as memory://personal/fact/a:12.' },
+      'files': { type: 'boolean', description: 'Print one memory:// URL with the line of the hit per line, such as memory://fact/a:12.' },
       'origin': originArg,
     },
     async run({ args, rawArgs }) {
@@ -118,13 +104,10 @@ export function searchCommand(deps: AgentDeps) {
         ...(tags.length > 0 && { tags }),
       }
       const limit = positiveInt('limit', args.limit)
-      const vaults = vaultsOf(args.vaults)
       const toolArgs = {
         ...(searches.length > 0
           ? { searches }
           : { query: args.query }),
-        ...(args.vault !== undefined && { vault: args.vault }),
-        ...(vaults !== undefined && { vaults }),
         ...(Object.keys(filters).length > 0 && { filters }),
         ...(limit !== undefined && { limit }),
       }
@@ -141,16 +124,7 @@ export function searchCommand(deps: AgentDeps) {
   })
 }
 
-const NOT_FOUND = /^Not found in [^\n]+: [^\n]+$/
-
-// The vault of the targets when every target is a memory:// URL of the same vault.
-function vaultOfTargets(targets: Target[]): string | undefined {
-  const vaults = new Set(targets.map(target => vaultOfUrl(target.ref)))
-  const [vault] = vaults
-  return vaults.size === 1
-    ? vault
-    : undefined
-}
+const NOT_FOUND = /^Not found: [^\n]+$/
 
 export function getCommand(deps: AgentDeps) {
   return defineCommand({
@@ -160,7 +134,6 @@ export function getCommand(deps: AgentDeps) {
       'glob': { type: 'string', description: 'Read every active note whose path matches this glob instead, such as projects/kioku/**.' },
       'max-bytes': { type: 'string', description: 'Glob reads: the byte budget for all bodies together (1000 to 1000000).' },
       'version': { type: 'string', description: 'Read this version of each note instead of the current one.' },
-      'vault': { type: 'string', description: 'Vault to read (default: the vault of the memory:// URLs, else the first vault of the token).' },
       'json': jsonArg,
       'origin': originArg,
     },
@@ -171,7 +144,6 @@ export function getCommand(deps: AgentDeps) {
       const [first] = targets
       if (targets.length > 1 && targets.some(target => target.fromLine !== undefined))
         throw new Error('A line range (:<from_line>[:<max_lines>]) needs exactly one note. Read the notes without a range, or one note at a time.')
-      const vault = args.vault ?? vaultOfTargets(targets)
       const maxBytes = positiveInt('max-bytes', args['max-bytes'])
       const version = positiveInt('version', args.version)
       const toolArgs = {
@@ -180,7 +152,6 @@ export function getCommand(deps: AgentDeps) {
               ids: targets.map(target => target.ref),
             }
           : { glob: args.glob }),
-        ...(vault !== undefined && { vault }),
         ...(first?.fromLine !== undefined && { from_line: first.fromLine }),
         ...(first?.maxLines !== undefined && { max_lines: first.maxLines }),
         ...(maxBytes !== undefined && { max_bytes: maxBytes }),
@@ -210,7 +181,7 @@ export function getCommand(deps: AgentDeps) {
 
 export function statusCommand(deps: AgentDeps) {
   return defineCommand({
-    meta: { name: 'status', description: 'Show the token\'s user, scopes and vaults with their note counts (memory_status). Reads the token from KIOKU_TOKEN.' },
+    meta: { name: 'status', description: 'Show the token\'s user, scopes, note counts and collections (memory_status). Reads the token from KIOKU_TOKEN.' },
     args: {
       json: jsonArg,
       origin: originArg,

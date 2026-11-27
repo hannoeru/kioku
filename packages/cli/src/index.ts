@@ -5,7 +5,7 @@ import type { Session } from './session.ts'
 import process from 'node:process'
 import { defineCommand, runMain } from 'citty'
 import { collectionCommand } from './collections.ts'
-import { exportVault } from './export.ts'
+import { exportNotes } from './export.ts'
 import { importNotes } from './import.ts'
 import { init } from './init.ts'
 import { getCommand, originArg, searchCommand, statusCommand } from './memory.ts'
@@ -71,18 +71,16 @@ const initCommand = defineCommand({
 })
 
 const exportCommand = defineCommand({
-  meta: { name: 'export', description: 'Download a vault as a zip of Markdown notes. Reads the token from KIOKU_TOKEN.' },
+  meta: { name: 'export', description: 'Download all notes as a zip of Markdown files. Reads the token from KIOKU_TOKEN.' },
   args: {
     origin: originArg,
-    vault: { type: 'string', description: 'Vault to export (default: the first vault of the token).' },
     out: { type: 'string', description: 'File to write (default: the file name that the server sends).' },
   },
   async run({ args }) {
     const session = createSession(terminalDeps(false), false)
-    await guarded(session, () => exportVault(session, {
+    await guarded(session, () => exportNotes(session, {
       origin: args.origin ?? process.env.KIOKU_ORIGIN,
       token: process.env.KIOKU_TOKEN,
-      vault: args.vault,
       out: args.out,
       cwd: process.env.INIT_CWD ?? process.cwd(),
     }))
@@ -94,7 +92,6 @@ const importCommand = defineCommand({
   args: {
     'source': { type: 'positional', required: true, description: 'Folder or zip file to import.' },
     'origin': { ...originArg, description: `${originArg.description} Not needed with --dry-run.` },
-    'vault': { type: 'string', description: 'Vault to import into (default: the first vault of the token).' },
     'on-duplicate': {
       type: 'enum',
       options: ['return', 'create'],
@@ -109,7 +106,6 @@ const importCommand = defineCommand({
       origin: args.origin ?? process.env.KIOKU_ORIGIN,
       token: process.env.KIOKU_TOKEN,
       source: args.source,
-      vault: args.vault,
       onDuplicate: args['on-duplicate'] === 'create'
         ? 'create'
         : 'return',

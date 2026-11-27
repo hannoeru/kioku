@@ -11,14 +11,12 @@ import GraphFiltersPanel from '../components/graph/GraphFilters.vue'
 import GraphLegend from '../components/graph/GraphLegend.vue'
 import QueryError from '../components/QueryError.vue'
 import { useGraphTheme } from '../composables/useGraphTheme'
-import { useVault } from '../composables/useVault'
 import { buildView, legendOf, searchNodes } from '../lib/graph/model'
 import { graphParams, graphQuery, parseGraphQuery } from '../lib/graph/query'
 
 const api = useApi()
 const route = useRoute()
 const router = useRouter()
-const vault = useVault()
 const theme = useGraphTheme()
 const canvas = useTemplateRef<InstanceType<typeof GraphCanvas>>('canvas')
 
@@ -26,8 +24,8 @@ const filters = computed(() => parseGraphQuery(route.query))
 const params = computed(() => graphParams(filters.value))
 
 const graph = useQuery(() => ({
-  queryKey: [...keys.graph(vault.value), params.value],
-  queryFn: () => api.graph(vault.value, params.value),
+  queryKey: [...keys.graph, params.value],
+  queryFn: () => api.graph(params.value),
   placeholderData: keepPreviousData,
 }))
 
@@ -69,11 +67,11 @@ const depth = computed({
 })
 
 function apply(next: GraphFilters) {
-  router.replace({ name: 'graph', params: { vault: vault.value }, query: graphQuery(next) })
+  router.replace({ name: 'graph', query: graphQuery(next) })
 }
 
 function noteLink(id: string) {
-  return { name: 'note', params: { vault: vault.value, id } }
+  return { name: 'note', params: { id } }
 }
 
 function open(id: string) {

@@ -1,7 +1,7 @@
 import type { AuthBindings } from '../auth/routes'
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { authenticatePat, noStore, patError, refuseVault } from './pat'
+import { authenticatePat, noStore, patError, refuseScope } from './pat'
 
 interface McpEndpoint {
   fetch: (request: Request, env: Env, ctx: ExecutionContext) => Promise<Response>
@@ -16,7 +16,6 @@ interface ToolResult {
 const querySchema = z.object({
   topic: z.string().trim().optional().transform(topic => topic || undefined),
   budget_tokens: z.coerce.number().optional(),
-  vault: z.string().optional(),
   format: z.enum(['markdown', 'json']).default('markdown'),
 })
 
@@ -38,8 +37,7 @@ export function contextRoutes(publicOrigin: string, mcp: McpEndpoint) {
     if (!query.success)
       return patError('invalid_request', `Bad query: ${z.prettifyError(query.error)}`, 400)
     const { topic, budget_tokens, format } = query.data
-    const vault = query.data.vault ?? record.vaults[0]!
-    const refused = refuseVault(record, 'memory:read', vault)
+    const refused = refuseScope(record, 'memory:read')
     if (refused)
       return refused
 
@@ -59,7 +57,6 @@ export function contextRoutes(publicOrigin: string, mcp: McpEndpoint) {
         params: {
           name: 'memory_context',
           arguments: {
-            vault,
             ...(topic !== undefined && { topic }),
             ...(budget_tokens !== undefined && { budget_tokens }),
           },

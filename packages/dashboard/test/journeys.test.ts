@@ -5,19 +5,7 @@ import { CSRF_HEADER } from '../src/api/types'
 import { note, noteId, otherId, session, summary, versions } from './fixtures'
 import { button, dialog, FakeServer, mountApp, pageText, settle } from './harness'
 
-const notePath = `/api/v1/vaults/personal/notes/${noteId}`
-const personal = {
-  name: 'personal',
-  description: '',
-  created_at: '2026-11-01T00:00:00.000Z',
-  default: true,
-}
-const work = {
-  name: 'work',
-  description: '',
-  created_at: '2026-11-22T00:00:00.000Z',
-  default: false,
-}
+const notePath = `/api/v1/notes/${noteId}`
 let mounted: Mounted | undefined
 
 afterEach(() => {
@@ -43,39 +31,39 @@ async function type(selector: string, value: string) {
 describe('dashboard journeys', () => {
   it('sends a visitor without a session to /login with the page they asked for', async () => {
     const server = new FakeServer({ signedIn: false })
-    const app = await open('/vaults/personal/notes?type=fact', server)
-    expect(app.signIns).toEqual(['/vaults/personal/notes?type=fact'])
+    const app = await open('/notes?type=fact', server)
+    expect(app.signIns).toEqual(['/notes?type=fact'])
   })
 
   it('lists notes with the filters from the address and loads the next page by cursor', async () => {
     const server = new FakeServer()
-      .on('GET /api/v1/vaults/personal/notes', {
+      .on('GET /api/v1/notes', {
         items: [
           summary(1),
           summary(2),
         ],
         next_cursor: 'c2',
       })
-      .on('GET /api/v1/vaults/personal/notes', {
+      .on('GET /api/v1/notes', {
         items: [
           summary(3),
         ],
         next_cursor: null,
       })
-    const app = await open('/vaults/personal/notes?type=fact&sort=title', server)
+    const app = await open('/notes?type=fact&sort=title', server)
     expect(app.wrapper.text()).toContain('Note 1')
-    const [first] = server.callsTo('GET /api/v1/vaults/personal/notes')
+    const [first] = server.callsTo('GET /api/v1/notes')
     expect(Object.fromEntries(first!.query)).toEqual({ type: 'fact', sort: 'title', limit: '50' })
 
     button('Show more notes').click()
     await vi.waitFor(() => expect(app.wrapper.text()).toContain('Note 3'))
-    expect(server.callsTo('GET /api/v1/vaults/personal/notes')[1]!.query.get('cursor')).toBe('c2')
+    expect(server.callsTo('GET /api/v1/notes')[1]!.query.get('cursor')).toBe('c2')
     expect(app.wrapper.text()).toContain('Showing 3 notes')
     expect(app.wrapper.text()).not.toContain('Show more notes')
   })
 
   it('shows the result count and the server notice', async () => {
-    const server = new FakeServer().on('GET /api/v1/vaults/personal/search', {
+    const server = new FakeServer().on('GET /api/v1/search', {
       notice: 'Semantic search failed (timeout), so this used keyword search.',
       results: [
         {
@@ -91,8 +79,8 @@ describe('dashboard journeys', () => {
         },
       ],
     })
-    const app = await open('/vaults/personal/search?q=保存先', server)
-    expect(Object.fromEntries(server.callsTo('GET /api/v1/vaults/personal/search')[0]!.query)).toEqual({ q: '保存先' })
+    const app = await open('/search?q=保存先', server)
+    expect(Object.fromEntries(server.callsTo('GET /api/v1/search')[0]!.query)).toEqual({ q: '保存先' })
     expect(app.wrapper.text()).toContain('1 result.')
     expect(app.wrapper.text()).toContain('Semantic search failed (timeout)')
     expect(app.wrapper.text()).toContain('Durable Objects hold the vault.')
@@ -100,8 +88,8 @@ describe('dashboard journeys', () => {
 
   it('finds notes from the search palette and links to the note and the full search', async () => {
     const server = new FakeServer()
-      .on('GET /api/v1/vaults/personal/notes', { items: [], next_cursor: null })
-      .on('GET /api/v1/vaults/personal/search', {
+      .on('GET /api/v1/notes', { items: [], next_cursor: null })
+      .on('GET /api/v1/search', {
         results: [
           {
             id: noteId,
@@ -116,18 +104,18 @@ describe('dashboard journeys', () => {
           },
         ],
       })
-    await open('/vaults/personal/notes', server)
+    await open('/notes', server)
     button(/Search notes/).click()
     await vi.waitFor(() => expect(dialog().querySelector('input')).not.toBeNull())
 
     await type('[role="dialog"] input', '保存先')
     await vi.waitFor(() => expect(dialog().textContent).toContain('主な保存先'))
-    expect(Object.fromEntries(server.callsTo('GET /api/v1/vaults/personal/search')[0]!.query)).toEqual({ q: '保存先', limit: '8' })
+    expect(Object.fromEntries(server.callsTo('GET /api/v1/search')[0]!.query)).toEqual({ q: '保存先', limit: '8' })
     const links = [
       ...dialog().querySelectorAll('a'),
     ].map(link => link.getAttribute('href'))
-    expect(links).toContain(`/vaults/personal/notes/${noteId}`)
-    expect(links).toContain(`/vaults/personal/search?q=${encodeURIComponent('保存先')}`)
+    expect(links).toContain(`/notes/${noteId}`)
+    expect(links).toContain(`/search?q=${encodeURIComponent('保存先')}`)
   })
 
   it('shows the current text on an edit conflict and retries on the new version', async () => {
@@ -143,7 +131,7 @@ describe('dashboard journeys', () => {
         version: 4,
         path: current.path,
       })
-    const app = await open(`/vaults/personal/notes/${noteId}/edit`, server)
+    const app = await open(`/notes/${noteId}/edit`, server)
 
     await app.wrapper.find('textarea').setValue('My new text.\n')
     await app.wrapper.find('form[aria-label="Edit note"]').trigger('submit')
@@ -178,7 +166,7 @@ describe('dashboard journeys', () => {
       })
       .on(`GET ${notePath}`, { note: agent })
       .on(`PATCH ${notePath}`, { status: 'conflict', current: agent })
-    const app = await open(`/vaults/personal/notes/${noteId}/edit`, server)
+    const app = await open(`/notes/${noteId}/edit`, server)
 
     await app.wrapper.find('textarea').setValue('Durable Objects hold the vault. Edited.\n')
     onlineManager.setOnline(false)
@@ -215,7 +203,7 @@ describe('dashboard journeys', () => {
         version: 4,
         path: current.path,
       })
-    const app = await open(`/vaults/personal/notes/${noteId}/edit`, server)
+    const app = await open(`/notes/${noteId}/edit`, server)
 
     await app.wrapper.find('textarea').setValue('My new text.\n')
     await app.wrapper.find('form[aria-label="Edit note"]').trigger('submit')
@@ -235,7 +223,7 @@ describe('dashboard journeys', () => {
 
   it('ignores the list arrow keys on the edit page and asks before it leaves unsaved changes', async () => {
     const server = new FakeServer()
-      .on('GET /api/v1/vaults/personal/notes', {
+      .on('GET /api/v1/notes', {
         items: [
           summary(1),
           summary(2),
@@ -245,7 +233,7 @@ describe('dashboard journeys', () => {
       .on(`GET ${notePath}`, {
         note: note(),
       })
-    const app = await open(`/vaults/personal/notes/${noteId}/edit`, server)
+    const app = await open(`/notes/${noteId}/edit`, server)
     await app.wrapper.find('textarea').setValue('Unsaved draft text.\n')
 
     button('Discard changes').focus()
@@ -261,7 +249,7 @@ describe('dashboard journeys', () => {
     vi.stubGlobal('confirm', confirm)
     await app.router.push({
       name: 'note',
-      params: { vault: 'personal', id: otherId },
+      params: { id: otherId },
     })
     expect(confirm).toHaveBeenCalledWith('Leave the editor? Your changes are not saved.')
     expect(app.router.currentRoute.value.name).toBe('note-edit')
@@ -269,7 +257,7 @@ describe('dashboard journeys', () => {
     confirm.mockReturnValue(true)
     await app.router.push({
       name: 'note',
-      params: { vault: 'personal', id: otherId },
+      params: { id: otherId },
     })
     expect(app.router.currentRoute.value.params.id).toBe(otherId)
   })
@@ -280,7 +268,7 @@ describe('dashboard journeys', () => {
         note: note(),
       })
       .on(`PATCH ${notePath}`, { error: 'unauthorized', message: 'Sign in first.' }, 401)
-    const app = await open(`/vaults/personal/notes/${noteId}/edit`, server)
+    const app = await open(`/notes/${noteId}/edit`, server)
 
     await app.wrapper.find('textarea').setValue('Long edit.\n')
     await app.wrapper.find('form[aria-label="Edit note"]').trigger('submit')
@@ -291,7 +279,7 @@ describe('dashboard journeys', () => {
       ...document.body.querySelectorAll('a'),
     ].find(anchor => anchor.textContent?.includes('Sign in again'))
     expect(link?.getAttribute('target')).toBe('_blank')
-    expect(link?.getAttribute('href')).toBe(`/login?return_to=${encodeURIComponent(`/vaults/personal/notes/${noteId}/edit`)}`)
+    expect(link?.getAttribute('href')).toBe(`/login?return_to=${encodeURIComponent(`/notes/${noteId}/edit`)}`)
   })
 
   it('diffs two versions and restores one after confirmation', async () => {
@@ -320,7 +308,7 @@ describe('dashboard journeys', () => {
         version: 3,
         path: note().path,
       })
-    const app = await open(`/vaults/personal/notes/${noteId}/history`, server)
+    const app = await open(`/notes/${noteId}/history`, server)
 
     await vi.waitFor(() => expect(app.wrapper.text()).toContain('Version 1 compared with version 2'))
     await vi.waitFor(() => expect(app.wrapper.find('.line[data-kind="added"]').exists()).toBe(true))
@@ -342,14 +330,14 @@ describe('dashboard journeys', () => {
       .on(`GET ${notePath}`, {
         note: note(),
       })
-      .on('GET /api/v1/vaults/personal/notes', { items: [], next_cursor: null })
+      .on('GET /api/v1/notes', { items: [], next_cursor: null })
       .on(`POST ${notePath}/forget`, {
         results: [
           { id: noteId, result: 'deleted' },
         ],
         residual_copies: { do_point_in_time_recovery_until: '2026-12-21T09:00:00.000Z', r2_snapshots_until: '2026-12-22T09:00:00.000Z' },
       })
-    const app = await open(`/vaults/personal/notes/${noteId}`, server)
+    const app = await open(`/notes/${noteId}`, server)
     button('Archive or delete').click()
     await vi.waitFor(() => expect(dialog().textContent).toContain('Delete for good'))
     const remove = () => button('Delete this note', dialog())
@@ -378,13 +366,13 @@ describe('dashboard journeys', () => {
       .on(`GET ${notePath}`, {
         note: note(),
       })
-      .on('GET /api/v1/vaults/personal/notes', { items: [], next_cursor: null })
+      .on('GET /api/v1/notes', { items: [], next_cursor: null })
       .on(`POST ${notePath}/forget`, {
         results: [
           { id: noteId, result: 'archived' },
         ],
       })
-    await open(`/vaults/personal/notes/${noteId}`, server)
+    await open(`/notes/${noteId}`, server)
     button('Archive or delete').click()
     await vi.waitFor(() => expect(dialog().textContent).toContain('Archive'))
     expect(button('Archive this note', dialog()).disabled).toBe(true)
@@ -407,7 +395,7 @@ describe('dashboard journeys', () => {
             : 4,
         }),
       }))
-      .on('GET /api/v1/vaults/personal/notes', { items: [], next_cursor: null })
+      .on('GET /api/v1/notes', { items: [], next_cursor: null })
       .on(`POST ${notePath}/unarchive`, () => {
         status = 'active'
         return {
@@ -417,7 +405,7 @@ describe('dashboard journeys', () => {
           path: 'decisions/primary-store',
         }
       })
-    await open(`/vaults/personal/notes/${noteId}`, server)
+    await open(`/notes/${noteId}`, server)
 
     button('Unarchive').click()
     await vi.waitFor(() => expect(server.callsTo(`POST ${notePath}/unarchive`)).toHaveLength(1))
@@ -440,8 +428,8 @@ describe('dashboard journeys', () => {
         version: { ...readOnly, version: 1 },
       })
       .on(`GET ${notePath}/versions/2`, { version: readOnly })
-      .on('GET /api/v1/vaults/personal/notes', { items: [], next_cursor: null })
-    const app = await open(`/vaults/personal/notes/${noteId}/history`, server)
+      .on('GET /api/v1/notes', { items: [], next_cursor: null })
+    const app = await open(`/notes/${noteId}/history`, server)
     await vi.waitFor(() => expect(app.wrapper.text()).toContain('Read-only: this note comes from the collection handbook.'))
     expect(app.wrapper.text()).toContain('Change the file onboarding/first-week.md and run kioku collection sync.')
     await vi.waitFor(() => expect(app.wrapper.text()).toContain('Version 1 compared with version 2'))
@@ -449,7 +437,7 @@ describe('dashboard journeys', () => {
       expect(() => button(label), label).toThrow()
     expect(document.body.querySelector(`a[href$="/notes/${noteId}/edit"]`)).toBeNull()
     app.wrapper.unmount()
-    const edit = await open(`/vaults/personal/notes/${noteId}/edit`, server)
+    const edit = await open(`/notes/${noteId}/edit`, server)
     await vi.waitFor(() => expect(edit.wrapper.text()).toContain('Read-only: this note comes from the collection handbook.'))
     expect(() => button('Save changes')).toThrow()
   })
@@ -459,15 +447,15 @@ describe('dashboard journeys', () => {
       .on(`GET ${notePath}`, {
         note: note({ status: 'archived', superseded_by: '01JC0000000000000000000099' }),
       })
-      .on('GET /api/v1/vaults/personal/notes', { items: [], next_cursor: null })
-    const app = await open(`/vaults/personal/notes/${noteId}`, server)
+      .on('GET /api/v1/notes', { items: [], next_cursor: null })
+    const app = await open(`/notes/${noteId}`, server)
     expect(app.wrapper.text()).toContain('A newer note replaces this one.')
     expect(() => button('Unarchive')).toThrow()
   })
 
   it('draws the graph with its counts and legend, and opens a note from the list of graph nodes', async () => {
     const server = new FakeServer()
-      .on('GET /api/v1/vaults/personal/graph', {
+      .on('GET /api/v1/graph', {
         nodes: [
           {
             id: noteId,
@@ -502,9 +490,9 @@ describe('dashboard journeys', () => {
       .on(`GET ${notePath}`, {
         note: note(),
       })
-      .on('GET /api/v1/vaults/personal/notes', { items: [], next_cursor: null })
-    const app = await open('/vaults/personal/graph?unresolved=show&color=type', server)
-    expect(Object.fromEntries(server.callsTo('GET /api/v1/vaults/personal/graph')[0]!.query)).toEqual({ include_unresolved: 'true' })
+      .on('GET /api/v1/notes', { items: [], next_cursor: null })
+    const app = await open('/graph?unresolved=show&color=type', server)
+    expect(Object.fromEntries(server.callsTo('GET /api/v1/graph')[0]!.query)).toEqual({ include_unresolved: 'true' })
     expect(document.body.querySelector('canvas')!.getAttribute('aria-label')).toMatch(/^Graph of 2 notes, 2 links, 1 unresolved link target\./)
     const legend = document.body.querySelector<HTMLElement>('[aria-labelledby="graph-legend-title"]')!
     expect(legend.textContent).toMatch(/Note types\s*fact\s*1\s*decision\s*1\s*No such note yet\s*1/)
@@ -516,7 +504,7 @@ describe('dashboard journeys', () => {
     ].find(anchor => anchor.textContent?.includes('Primary store'))!
     expect(link.textContent).toContain('(2 links)')
     link.click()
-    await vi.waitFor(() => expect(app.router.currentRoute.value.fullPath).toBe(`/vaults/personal/notes/${noteId}`))
+    await vi.waitFor(() => expect(app.router.currentRoute.value.fullPath).toBe(`/notes/${noteId}`))
     await vi.waitFor(() => expect(pageText()).toContain('Durable Objects hold the vault.'))
   })
 
@@ -525,8 +513,8 @@ describe('dashboard journeys', () => {
       .on(`GET ${notePath}`, {
         note: note(),
       })
-      .on('GET /api/v1/vaults/personal/notes', { items: [], next_cursor: null })
-      .on('GET /api/v1/vaults/personal/graph', {
+      .on('GET /api/v1/notes', { items: [], next_cursor: null })
+      .on('GET /api/v1/graph', {
         nodes: [
           {
             id: noteId,
@@ -562,9 +550,9 @@ describe('dashboard journeys', () => {
         unresolved: [],
         truncated: false,
       })
-    const app = await open(`/vaults/personal/notes/${noteId}`, server)
+    const app = await open(`/notes/${noteId}`, server)
     document.body.querySelector<HTMLAnchorElement>('a[aria-label="Show in graph"]')!.click()
-    await vi.waitFor(() => expect(app.router.currentRoute.value.fullPath).toBe(`/vaults/personal/graph?focus=${noteId}`))
+    await vi.waitFor(() => expect(app.router.currentRoute.value.fullPath).toBe(`/graph?focus=${noteId}`))
     await vi.waitFor(() => expect(pageText()).toContain('Local graph'))
     expect(pageText()).toContain('2 notes, 1 link')
     expect(document.body.querySelector('nav[aria-label="Notes in the graph"]')!.textContent).not.toContain('Durable Objects')
@@ -573,32 +561,16 @@ describe('dashboard journeys', () => {
     await vi.waitFor(() => expect(pageText()).toContain('3 notes, 1 link'))
   })
 
-  it('shows the storage state of the current vault on the Health page', async () => {
-    const server = new FakeServer({
-      vaults: ['personal', 'work'],
-    })
+  it('shows the storage state of the vault on the Health page', async () => {
+    const server = new FakeServer()
       .on('GET /api/v1/health', {
         ok: false,
-        vaults: [
-          {
-            name: 'personal',
-            default: true,
-            fts: true,
-            trigram: true,
-            migrations: 9,
-            last_snapshot_at: '2026-11-26T18:00:00.000Z',
-          },
-          {
-            name: 'work',
-            default: false,
-            fts: true,
-            trigram: false,
-            migrations: 7,
-            last_snapshot_at: null,
-          },
-        ],
+        fts: true,
+        trigram: false,
+        migrations: 7,
+        last_snapshot_at: null,
       })
-      .on('GET /api/v1/vaults/work/drift', {
+      .on('GET /api/v1/drift', {
         checked_at: null,
         notes: 0,
         missing_vectors: [],
@@ -606,7 +578,7 @@ describe('dashboard journeys', () => {
         orphan_mirrors: [],
         repaired: 0,
       })
-    await open('/vaults/work/health', server)
+    await open('/health', server)
     const storage = document.body.querySelector('[aria-label="Vault storage"]')?.textContent?.replace(/\s+/g, ' ')
     expect(storage).toContain('Keyword indexes Missing: notes_fts_tri')
     expect(storage).toContain('Applied migrations 7')
@@ -614,110 +586,13 @@ describe('dashboard journeys', () => {
     expect(pageText()).toContain('No reconcile report exists yet.')
   })
 
-  it('creates a vault, makes it the default and then offers it first in the vault switcher', async () => {
-    const created = {
-      name: 'work',
-      description: '',
-      created_at: '2026-11-22T00:00:00.000Z',
-      default: false,
-    }
-    let registered = ['personal']
-    const server = new FakeServer()
-      .on('GET /api/v1/session', () => ({ ...session, vaults: registered }))
-      .on('GET /api/v1/vaults', {
-        vaults: [personal],
-      })
-      .on('GET /api/v1/vaults', {
-        vaults: [personal, created],
-      })
-      .on('GET /api/v1/vaults', {
-        vaults: [
-          { ...created, default: true },
-          { ...personal, default: false },
-        ],
-      })
-      .on('POST /api/v1/vaults', { vault: created }, 201)
-      .on('POST /api/v1/vaults/work/default', {
-        vaults: [
-          { ...created, default: true },
-          { ...personal, default: false },
-        ],
-      })
-    const app = await open('/settings/vaults', server)
-    expect(pageText()).toContain('You cannot delete a vault yet')
-
-    registered = ['personal', 'work']
-    await app.wrapper.find('input[placeholder="work"]').setValue('work')
-    await app.wrapper.find('form[aria-label="Create a vault"]').trigger('submit')
-    await vi.waitFor(() => expect(server.callsTo('POST /api/v1/vaults')[0]?.body).toEqual({ name: 'work' }))
-    await vi.waitFor(() => expect(app.wrapper.find('button[aria-label="Make work the default vault"]').exists()).toBe(true))
-
-    registered = ['work', 'personal']
-    await app.wrapper.find('button[aria-label="Make work the default vault"]').trigger('click')
-    await vi.waitFor(() => expect(server.callsTo('POST /api/v1/vaults/work/default')).toHaveLength(1))
-    await vi.waitFor(() => expect(app.wrapper.find('button[aria-label="Make personal the default vault"]').exists()).toBe(true))
-    await vi.waitFor(() => expect(document.body.innerHTML).toContain('aria-label="Vault work. Switch vault"'), { timeout: 3000 })
-  })
-
-  it('edits the description of a vault and shows the saved text', async () => {
-    const described = { ...personal, description: 'Personal facts and preferences.' }
-    const server = new FakeServer()
-      .on('GET /api/v1/vaults', {
-        vaults: [personal],
-      })
-      .on('GET /api/v1/vaults', {
-        vaults: [described],
-      })
-      .on('PATCH /api/v1/vaults/personal', { vault: described })
-    const app = await open('/settings/vaults', server)
-    await vi.waitFor(() => expect(pageText()).toContain('No description'))
-
-    await app.wrapper.find('button[aria-label="Edit the description of personal"]').trigger('click')
-    await app.wrapper.find('input[placeholder="Work notes for the Kioku project"]').setValue('Personal facts and preferences.')
-    await app.wrapper.find('form[aria-label="Description of personal"]').trigger('submit')
-    await vi.waitFor(() => expect(server.callsTo('PATCH /api/v1/vaults/personal')[0]?.body).toEqual({ description: 'Personal facts and preferences.' }))
-    await vi.waitFor(() => expect(pageText()).toContain('Personal facts and preferences.'))
-    expect(app.wrapper.find('form[aria-label="Description of personal"]').exists()).toBe(false)
-  })
-
-  it('offers the registered vaults for a new token and ticks only the default vault', async () => {
-    const record = {
-      id: 't2',
-      name: 'scoped',
-      scopes: ['memory:read'],
-      vaults: ['personal'],
-      createdAt: 1_790_000_000,
-      expiresAt: 1_797_776_000,
-      status: 'active' as const,
-      revokedAt: null,
-    }
-    const server = new FakeServer()
-      .on('GET /api/v1/vaults', {
-        vaults: [personal, work],
-      })
-      .on('GET /api/v1/tokens', { tokens: [] })
-      .on('POST /api/v1/tokens', { token: 'kioku_pat_scoped', record }, 201)
-    const app = await open('/settings/tokens', server)
-    await vi.waitFor(() => expect(pageText()).toContain('personal (default)'))
-    expect(pageText()).toContain('work')
-
-    await app.wrapper.find('input[placeholder="Claude Code on my laptop"]').setValue('scoped')
-    await app.wrapper.find('form[aria-label="Create a token"]').trigger('submit')
-    await vi.waitFor(() => expect(server.callsTo('POST /api/v1/tokens')).toHaveLength(1))
-    expect((server.callsTo('POST /api/v1/tokens')[0]!.body as { vaults: string[] }).vaults).toEqual(['personal'])
-  })
-
   it('lists active, expired and revoked tokens, and offers Revoke only for the active one', async () => {
     const base = {
       scopes: ['memory:read'],
-      vaults: ['personal'],
       createdAt: 1_790_000_000,
       expiresAt: 1_797_776_000,
     }
     const server = new FakeServer()
-      .on('GET /api/v1/vaults', {
-        vaults: [personal],
-      })
       .on('GET /api/v1/tokens', {
         tokens: [
           {
@@ -757,16 +632,12 @@ describe('dashboard journeys', () => {
       id: 't1',
       name: 'laptop',
       scopes: ['memory:read'],
-      vaults: ['personal'],
       createdAt: 1_790_000_000,
       expiresAt: 1_797_776_000,
       status: 'active' as const,
       revokedAt: null,
     }
     const server = new FakeServer()
-      .on('GET /api/v1/vaults', {
-        vaults: [personal],
-      })
       .on('GET /api/v1/tokens', { tokens: [] })
       .on('POST /api/v1/tokens', { error: 'rate_limited', message: 'Too many tokens. Wait a minute.' }, 429)
       .on('POST /api/v1/tokens', { token: 'kioku_pat_secret-value', record }, 201)
@@ -785,9 +656,9 @@ describe('dashboard journeys', () => {
 
   it('signs out from the user menu and then goes to the GitHub sign-in', async () => {
     const server = new FakeServer()
-      .on('GET /api/v1/vaults/personal/notes', { items: [], next_cursor: null })
+      .on('GET /api/v1/notes', { items: [], next_cursor: null })
       .on('POST /api/v1/session/sign-out', null, 204)
-    const app = await open('/vaults/personal/notes', server)
+    const app = await open('/notes', server)
 
     const menu = app.wrapper.find('button[aria-label="Signed in as owner. Account menu"]')
     await menu.trigger('keydown', { key: 'Enter' })
@@ -802,16 +673,12 @@ describe('dashboard journeys', () => {
       id: 't1',
       name: 'laptop',
       scopes: ['memory:read', 'memory:write'],
-      vaults: ['personal'],
       createdAt: 1_790_000_000,
       expiresAt: 1_797_776_000,
       status: 'active' as const,
       revokedAt: null,
     }
     const server = new FakeServer()
-      .on('GET /api/v1/vaults', {
-        vaults: [personal, work],
-      })
       .on('GET /api/v1/tokens', { tokens: [] })
       .on('GET /api/v1/tokens', {
         tokens: [record],
@@ -825,7 +692,6 @@ describe('dashboard journeys', () => {
     expect(server.callsTo('POST /api/v1/tokens')[0]!.body).toEqual({
       name: 'laptop',
       scopes: ['memory:read', 'memory:write'],
-      vaults: ['personal'],
       expires_in_days: 90,
     })
     expect(server.callsTo('POST /api/v1/tokens')[0]!.headers.get('X-Kioku-CSRF')).toBe('csrf-token-1')
@@ -836,9 +702,7 @@ describe('dashboard journeys', () => {
   })
   it('shows the note counts, the notes waiting for vectors and the collections on Health', async () => {
     const server = new FakeServer()
-      .on('GET /api/v1/vaults/personal/status', {
-        name: 'personal',
-        description: '',
+      .on('GET /api/v1/status', {
         notes: { active: 12, superseded: 2, archived: 1 },
         waiting_for_vectors: 3,
         collections: [
@@ -850,8 +714,8 @@ describe('dashboard journeys', () => {
           },
         ],
       })
-      .on('GET /api/v1/vaults/personal/drift', { error: 'not_found', message: 'No report yet.' }, 404)
-    await open('/vaults/personal/health', server)
+      .on('GET /api/v1/drift', { error: 'not_found', message: 'No report yet.' }, 404)
+    await open('/health', server)
 
     await vi.waitFor(() => expect(pageText()).toContain('12 active, 2 superseded and 1 archived notes.'))
     expect(pageText()).toContain('3 notes wait for vectors.')
@@ -864,15 +728,13 @@ describe('dashboard journeys', () => {
 
   it('says that no note waits for vectors and that the vault has no collections', async () => {
     const server = new FakeServer()
-      .on('GET /api/v1/vaults/personal/status', {
-        name: 'personal',
-        description: '',
+      .on('GET /api/v1/status', {
         notes: { active: 1, superseded: 0, archived: 0 },
         waiting_for_vectors: 0,
         collections: [],
       })
-      .on('GET /api/v1/vaults/personal/drift', { error: 'not_found', message: 'No report yet.' }, 404)
-    await open('/vaults/personal/health', server)
+      .on('GET /api/v1/drift', { error: 'not_found', message: 'No report yet.' }, 404)
+    await open('/health', server)
 
     await vi.waitFor(() => expect(pageText()).toContain('1 active, 0 superseded and 0 archived notes.'))
     expect(pageText()).not.toContain('wait for vectors')

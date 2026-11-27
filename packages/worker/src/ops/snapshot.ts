@@ -12,7 +12,6 @@ export const PART_BYTES = 8 * 1024 * 1024
 
 export interface SnapshotManifest {
   format: typeof SNAPSHOT_FORMAT
-  vault: string
   created_at: string
   migrations: number
   counts: Record<'notes' | SnapshotTable, number>
@@ -20,8 +19,8 @@ export interface SnapshotManifest {
 
 const encoder = new TextEncoder()
 
-export function snapshotKey(vault: string, day: Date): string {
-  return `${SNAPSHOT_PREFIX}${vault}/${day.toISOString().slice(0, 10)}.zip`
+export function snapshotKey(day: Date): string {
+  return `${SNAPSHOT_PREFIX}${day.toISOString().slice(0, 10)}.zip`
 }
 
 function concat(parts: Uint8Array[]): Uint8Array {
@@ -109,18 +108,17 @@ export async function uploadStream(bucket: R2Bucket, key: string, stream: Readab
   }
 }
 
-export async function writeSnapshot(env: Env, vault: string, day: Date): Promise<void> {
-  const stub = vaultStub(env, vault)
+export async function writeSnapshot(env: Env, day: Date): Promise<void> {
+  const stub = vaultStub(env)
   const { migrations } = await stub.health()
   const createdAt = new Date().toISOString()
   const manifest: SnapshotManifest = {
     format: SNAPSHOT_FORMAT,
-    vault,
     created_at: createdAt,
     migrations,
     counts: Object.fromEntries(['notes', ...snapshotTables].map(table => [table, 0])) as SnapshotManifest['counts'],
   }
-  await uploadStream(env.MIRROR, snapshotKey(vault, day), zipStream(snapshotEntries(stub, manifest)), {
+  await uploadStream(env.MIRROR, snapshotKey(day), zipStream(snapshotEntries(stub, manifest)), {
     httpMetadata: { contentType: 'application/zip' },
     customMetadata: {
       format: String(SNAPSHOT_FORMAT),

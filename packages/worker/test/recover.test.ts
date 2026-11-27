@@ -43,7 +43,7 @@ function address(): string {
 let lastAuditId = 0
 
 async function auditRows() {
-  const { items } = await vaultStub(env, 'personal').audit({ limit: 100 })
+  const { items } = await vaultStub(env).audit({ limit: 100 })
   return items
 }
 
@@ -134,7 +134,6 @@ describe('break-glass sign-in at /recover', () => {
     expect(await session.json()).toMatchObject({
       githubId: 1001,
       login: 'break-glass',
-      vaults: ['personal'],
     })
 
     expect(await breakGlassAudit()).toEqual([

@@ -120,7 +120,6 @@ export class VaultStore {
   constructor(
     private readonly db: Db,
     private readonly sql: SqlStorage,
-    readonly vault: string,
   ) {}
 
   byId(id: string): Note | undefined {
@@ -281,7 +280,6 @@ export class VaultStore {
 
   job(note: Note, previousPath?: string): IndexJob {
     return {
-      vault: this.vault,
       noteId: note.id,
       version: note.version,
       op: 'upsert',
@@ -424,7 +422,6 @@ export class VaultStore {
     ]
     return {
       job: {
-        vault: this.vault,
         noteId: note.id,
         version: note.version + 1,
         op: 'delete',

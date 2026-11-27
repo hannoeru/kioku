@@ -7,11 +7,6 @@ export interface DashboardLinks {
 
 export const settingsLinks = [
   {
-    label: 'Vaults',
-    icon: 'i-tabler-database',
-    to: { name: 'vaults' },
-  },
-  {
     label: 'Tokens',
     icon: 'i-tabler-key',
     to: { name: 'tokens' },
@@ -28,38 +23,37 @@ export const settingsLinks = [
   },
 ] satisfies NavigationMenuItem[]
 
-export function dashboardLinks(vault: string, onSelect: () => void): DashboardLinks {
-  const params = { vault }
+export function dashboardLinks(onSelect: () => void): DashboardLinks {
   return {
     main: [
       {
         label: 'Notes',
         icon: 'i-tabler-notebook',
-        to: { name: 'notes', params },
+        to: { name: 'notes' },
         onSelect,
       },
       {
         label: 'Search',
         icon: 'i-tabler-search',
-        to: { name: 'search', params },
+        to: { name: 'search' },
         onSelect,
       },
       {
         label: 'Graph',
         icon: 'i-tabler-chart-dots-3',
-        to: { name: 'graph', params },
+        to: { name: 'graph' },
         onSelect,
       },
       {
         label: 'Activity',
         icon: 'i-tabler-list-check',
-        to: { name: 'activity', params },
+        to: { name: 'activity' },
         onSelect,
       },
       {
         label: 'Health',
         icon: 'i-tabler-heart',
-        to: { name: 'health', params },
+        to: { name: 'health' },
         onSelect,
       },
     ],

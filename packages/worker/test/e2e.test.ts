@@ -21,7 +21,6 @@ async function runQueue(jobs: IndexJob[]) {
 describe('write through /mcp, index through the queue, read the links back', () => {
   it('mirrors the note to R2 with its frontmatter and shows the links that the indexer extracted', async () => {
     const connection = await patConnection(['memory:write'])
-    const vault = connection.vaults[0]!
     const target = await tool(connection, 'memory_write', { title: 'Cloudflare Queues', body: 'Message queue.', type: 'project' })
     const written = await tool(connection, 'memory_write', {
       title: 'Kioku primary store',
@@ -35,13 +34,11 @@ describe('write through /mcp, index through the queue, read the links back', () 
 
     const outcome = await runQueue([
       {
-        vault,
         noteId: target.structuredContent.id,
         version: 1,
         op: 'upsert',
       },
       {
-        vault,
         noteId: note.id,
         version: 1,
         op: 'upsert',
@@ -50,7 +47,7 @@ describe('write through /mcp, index through the queue, read the links back', () 
     expect(outcome.explicitAcks.sort()).toEqual(['m0', 'm1'])
     expect(outcome.retryMessages).toEqual([])
 
-    const object = await env.MIRROR.get(mirrorKey(vault, note.path))
+    const object = await env.MIRROR.get(mirrorKey(note.path))
     expect(object?.customMetadata).toEqual({ id: note.id, version: '1' })
     const file = parseNoteFile(await object!.text())
     expect(file).toMatchObject({
@@ -90,17 +87,15 @@ describe('write through /mcp, index through the queue, read the links back', () 
 
   it('removes the mirror after a hard delete through /mcp', async () => {
     const connection = await patConnection(['memory:admin'])
-    const vault = connection.vaults[0]!
     const written = (await tool(connection, 'memory_write', { title: 'Short-lived', body: 'x', type: 'note' })).structuredContent
     await runQueue([
       {
-        vault,
         noteId: written.id,
         version: 1,
         op: 'upsert',
       },
     ])
-    expect(await env.MIRROR.head(mirrorKey(vault, written.path))).not.toBeNull()
+    expect(await env.MIRROR.head(mirrorKey(written.path))).not.toBeNull()
 
     await tool(connection, 'memory_forget', {
       ids: [written.id],
@@ -110,13 +105,12 @@ describe('write through /mcp, index through the queue, read the links back', () 
     })
     await runQueue([
       {
-        vault,
         noteId: written.id,
         version: 2,
         op: 'delete',
         paths: [written.path],
       },
     ])
-    expect(await env.MIRROR.head(mirrorKey(vault, written.path))).toBeNull()
+    expect(await env.MIRROR.head(mirrorKey(written.path))).toBeNull()
   })
 })

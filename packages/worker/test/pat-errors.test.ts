@@ -3,7 +3,6 @@ import { env } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vitest'
 import { contextRoutes } from '../src/api/context'
 import { call, origin, patConnection, testEnv } from './fixtures/mcp'
-import { testVaultName } from './fixtures/vault'
 
 const routes: [method: string, path: string, scope: 'memory:read' | 'memory:write' | 'memory:admin'][] = [
   ['GET', '/api/context', 'memory:read'],
@@ -38,22 +37,16 @@ describe('pAT REST errors', () => {
     }
   })
 
-  it('answers a missing scope and a vault that the token lacks as JSON forbidden on every PAT route', async () => {
+  it('answers a missing scope as JSON forbidden on every PAT route', async () => {
     const { token: reader } = await patConnection(['memory:read'])
-    const { token: admin } = await patConnection(['memory:admin'])
     for (const [method, path, scope] of routes) {
-      if (scope !== 'memory:read') {
-        const missingScope = await call(`${origin}${path}`, {
-          method,
-          headers: { Authorization: `Bearer ${reader}` },
-        })
-        expect(await expectApiError(missingScope, 403, 'forbidden'), path).toBe(`This token does not have the ${scope} scope.`)
-      }
-      const otherVault = await call(`${origin}${path}?vault=someone-else`, {
+      if (scope === 'memory:read')
+        continue
+      const missingScope = await call(`${origin}${path}`, {
         method,
-        headers: { Authorization: `Bearer ${admin}` },
+        headers: { Authorization: `Bearer ${reader}` },
       })
-      expect(await expectApiError(otherVault, 403, 'forbidden'), path).toContain('Vault "someone-else" is not available to this token')
+      expect(await expectApiError(missingScope, 403, 'forbidden'), path).toBe(`This token does not have the ${scope} scope.`)
     }
   })
 
@@ -73,9 +66,7 @@ describe('pAT REST errors', () => {
 
   it('answers JSON internal when the MCP endpoint behind /api/context fails', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const { token } = await patConnection(['memory:read'], [
-      testVaultName(),
-    ])
+    const { token } = await patConnection(['memory:read'])
     const app = contextRoutes(origin, {
       fetch: async () => new Response('upstream broke', { status: 502 }),
     })

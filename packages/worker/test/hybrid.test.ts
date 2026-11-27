@@ -10,20 +10,20 @@ import { SIMILAR_MEANING_HINT_MIN, SIMILAR_MEANING_MIN } from '../src/vault/stor
 import { vaultStub } from '../src/vault/stub'
 import { patConnection, text, tool } from './fixtures/mcp'
 import { indexVectors, storeVectors, vectorOf, withAi } from './fixtures/semantic'
-import { actor, created, holdJobs, note, openVault, rejection, testVaultName } from './fixtures/vault'
+import { actor, created, holdJobs, note, openVault, rejection } from './fixtures/vault'
 
 // withAi changes env.AI for the whole isolate. A Queue consumer that indexed a write in the background at that time would call the
-// changed binding, and one that never answers hangs it. So each vault in this file holds its index jobs, and a test drains them itself.
-const held = new WeakMap<Connection, IndexJob[][]>()
+// changed binding, and one that never answers hangs it. So the vault holds its index jobs, and a test drains them itself.
+const held = new WeakMap<Connection, IndexJob[]>()
 
-async function writer(vaults?: string[]): Promise<Connection> {
-  const connection = await patConnection(['memory:write'], vaults)
-  held.set(connection, await Promise.all(connection.vaults.map(vault => holdJobs(vaultStub(env, vault)))))
+async function writer(): Promise<Connection> {
+  const connection = await patConnection(['memory:write'])
+  held.set(connection, await holdJobs(vaultStub(env)))
   return connection
 }
 
 async function drain(connection: Connection): Promise<void> {
-  const jobs = held.get(connection)!.flatMap(list => list.splice(0))
+  const jobs = held.get(connection)!.splice(0)
   const batch = createMessageBatch('kioku-index', jobs.map((body, i) => ({
     id: `m${i}`,
     timestamp: new Date(),
@@ -73,21 +73,20 @@ function recordingAi(): { ai: { run: (model: string, input: { text: string[] }) 
 const FILLER = 'Plain words fill this paragraph to reach the size. '.repeat(40).trim()
 
 // Stores the real chunks of the note body, each with the vector of one embedded text.
-async function indexChunks(vault: string, note: Written, embedded: string[]): Promise<void> {
-  const body = await runInDurableObject(vaultStub(env, vault), async (_instance, state) =>
+async function indexChunks(note: Written, embedded: string[]): Promise<void> {
+  const body = await runInDurableObject(vaultStub(env), async (_instance, state) =>
     state.storage.sql.exec<{ body: string }>('SELECT body FROM notes WHERE id = ?', note.id).one().body)
   const texts = chunkBody(body).map(chunk => chunk.text)
   expect(texts).toHaveLength(embedded.length)
-  await indexVectors(vault, note, embedded, texts)
+  await indexVectors(note, embedded, texts)
 }
 
 async function releaseNotes(connection: Connection) {
-  const vault = connection.vaults[0]!
   const both = await write(connection, 'Release steps for the CLI', 'Tag, build, publish.')
   const keywordOnly = await write(connection, 'Where the docs live', 'The release steps live in RELEASING.md.')
   const vectorOnly = await write(connection, 'Publishing a new version', `${FILLER}\n\n## Publishing\n\nBump the version, tag it and push the tag.\nThen write the notes.`)
-  await indexVectors(vault, both, ['Release steps for the CLI\nTag, build, publish.'])
-  await indexChunks(vault, vectorOnly, ['unrelated words', 'release steps'])
+  await indexVectors(both, ['Release steps for the CLI\nTag, build, publish.'])
+  await indexChunks(vectorOnly, ['unrelated words', 'release steps'])
   return { both, keywordOnly, vectorOnly }
 }
 
@@ -119,9 +118,8 @@ describe('memory_search with a plain query', () => {
 
   it('takes the line of a vector-only hit from the position of its chunk, also when an earlier section starts with the same heading', async () => {
     const connection = await writer()
-    const vault = connection.vaults[0]!
     const log = await write(connection, 'Work log', `### Decisions\n\n${FILLER}\n\n### Decisions\n\n- Ship the CLI first.`)
-    await indexChunks(vault, log, ['unrelated words', 'release order'])
+    await indexChunks(log, ['unrelated words', 'release order'])
     const result = await tool(connection, 'memory_search', {
       searches: [
         { type: 'vec', query: 'release order' },
@@ -138,11 +136,10 @@ describe('memory_search with a plain query', () => {
 
   it('uses the whole body when the best chunk of a vector-only hit has no text or is not in the body', async () => {
     const connection = await writer()
-    const vault = connection.vaults[0]!
     const empty = await write(connection, 'Publishing a new version', 'First body line.')
     const stale = await write(connection, 'Shipping a version', 'New first line.')
-    await indexVectors(vault, empty, ['release steps'], [''])
-    await indexVectors(vault, stale, ['release steps'], ['A line from an older version.'])
+    await indexVectors(empty, ['release steps'], [''])
+    await indexVectors(stale, ['release steps'], ['A line from an older version.'])
     const result = await tool(connection, 'memory_search', {
       searches: [
         { type: 'vec', query: 'release steps' },
@@ -219,14 +216,10 @@ describe('memory_search with typed searches', () => {
     expect(ids(result)).toEqual([vectorOnly.id, both.id])
   })
 
-  it('embeds every vec and hyde text in one Workers AI call, once for all vaults', async () => {
-    const connection = await writer([
-      testVaultName(),
-      testVaultName(),
-    ])
+  it('embeds every vec and hyde text in one Workers AI call', async () => {
+    const connection = await writer()
     const { ai, calls } = recordingAi()
     const result = await withAi(ai, () => tool(connection, 'memory_search', {
-      vaults: '*',
       searches: [
         { type: 'lex', query: 'release' },
         { type: 'vec', query: 'how do I ship a version' },
@@ -242,13 +235,12 @@ describe('memory_search with typed searches', () => {
 
   it('gives the lists of the first item double weight', async () => {
     const connection = await writer()
-    const vault = connection.vaults[0]!
     const alpha = await write(connection, 'Alpha', 'x')
     const beta = await write(connection, 'Beta', 'y')
-    await storeVectors(vault, alpha.id, [
+    await storeVectors(alpha.id, [
       vectorOf(1),
     ])
-    await storeVectors(vault, beta.id, [
+    await storeVectors(beta.id, [
       vectorOf(0, 1),
     ])
     const ai = {
@@ -336,7 +328,6 @@ describe('memory_search with typed searches', () => {
 describe('memory_search filters', () => {
   it('scores only the chunks of notes that pass type, status, path and tags filters', async () => {
     const connection = await writer()
-    const vault = connection.vaults[0]!
     const match = await write(connection, 'Spike result', 'x', {
       type: 'decision',
       path: 'projects/kioku/spikes/fts',
@@ -353,7 +344,7 @@ describe('memory_search filters', () => {
       tags: ['m2'],
     })
     for (const note of [match, otherFolder, noTag, otherType])
-      await indexVectors(vault, note, ['vector filters'])
+      await indexVectors(note, ['vector filters'])
     const result = await tool(connection, 'memory_search', {
       searches: [
         { type: 'vec', query: 'vector filters' },
@@ -370,12 +361,11 @@ describe('memory_search filters', () => {
 
   it('matches a long path_prefix on the full path', async () => {
     const connection = await writer()
-    const vault = connection.vaults[0]!
     const folder = `${'深'.repeat(30)}/`
     const inside = await write(connection, 'Deep note', 'x', { path: `${folder}deep` })
     const sibling = await write(connection, 'Sibling note', 'x', { path: `${'深'.repeat(29)}浅/deep` })
     for (const note of [inside, sibling])
-      await indexVectors(vault, note, ['deep folder'])
+      await indexVectors(note, ['deep folder'])
     const result = await tool(connection, 'memory_search', {
       searches: [
         { type: 'vec', query: 'deep folder' },
@@ -387,15 +377,14 @@ describe('memory_search filters', () => {
 
   it('keeps the best chunk of each note and drops chunks under the cosine floor', async () => {
     const connection = await writer()
-    const vault = connection.vaults[0]!
     const body = `## Other part\n\n${FILLER}\n\n## Best part\n\nMore words.`
     const close = await write(connection, 'Close note', body)
     const far = await write(connection, 'Far note', 'x')
-    await storeVectors(vault, close.id, [
+    await storeVectors(close.id, [
       vectorOf(0, 1),
       vectorOf(0.9, Math.sqrt(0.19)),
     ], chunkBody(body).map(chunk => chunk.text))
-    await storeVectors(vault, far.id, [
+    await storeVectors(far.id, [
       vectorOf(0.3, Math.sqrt(0.91)),
     ])
     const result = await withAi({
@@ -421,11 +410,10 @@ describe('memory_search filters', () => {
 
   it('shows a superseded note only when filters.status asks for it', async () => {
     const connection = await writer()
-    const vault = connection.vaults[0]!
     const old = await write(connection, 'Primary store is D1', 'D1.', { topic_key: 'kioku/store' })
     const current = await write(connection, 'Primary store is a Durable Object', 'DO.', { topic_key: 'kioku/store', supersede_topic: true })
-    await indexVectors(vault, current, ['where notes live'])
-    await indexVectors(vault, old, ['where notes live'])
+    await indexVectors(current, ['where notes live'])
+    await indexVectors(old, ['where notes live'])
     const active = await tool(connection, 'memory_search', {
       searches: [
         { type: 'vec', query: 'where notes live' },
@@ -447,25 +435,20 @@ describe('memory_search filters', () => {
 describe('memory_context topic', () => {
   it('finds topic notes by meaning', async () => {
     const connection = await writer()
-    const vault = connection.vaults[0]!
     const note = await write(connection, 'Publishing a new version', 'Bump, tag, push.')
-    await runInDurableObject(vaultStub(env, vault), async (_instance, state) => {
+    await runInDurableObject(vaultStub(env), async (_instance, state) => {
       state.storage.sql.exec(`UPDATE notes SET updated_at = '2020-01-01T00:00:00.000Z'`)
     })
-    await indexVectors(vault, note, ['release process'])
+    await indexVectors(note, ['release process'])
     const keyword = await withAi(failingAi, () => tool(connection, 'memory_context', { topic: 'release process', timeframe: '1h' }))
     expect(keyword.structuredContent.related).toEqual([])
     const hybrid = await tool(connection, 'memory_context', { topic: 'release process', timeframe: '1h' })
     expect(hybrid.structuredContent.related.map((item: { id: string }) => item.id)).toEqual([note.id])
   })
-  it('embeds the topic once for all vaults', async () => {
-    const connection = await writer([
-      testVaultName(),
-      testVaultName(),
-      testVaultName(),
-    ])
+  it('embeds the topic once', async () => {
+    const connection = await writer()
     const { ai, calls } = recordingAi()
-    const result = await withAi(ai, () => tool(connection, 'memory_context', { vaults: '*', topic: 'release process' }))
+    const result = await withAi(ai, () => tool(connection, 'memory_context', { topic: 'release process' }))
     expect(result.isError, text(result)).toBeFalsy()
     expect(calls).toEqual([
       ['release process'],
@@ -517,7 +500,7 @@ describe('memory_write dedup by meaning', () => {
     const connection = await writer()
     const result = await tool(connection, 'memory_write', { title: 'Office hours', body: 'Ten to six.', type: 'fact' })
     expect(result.structuredContent.status).toBe('created')
-    expect(result.structuredContent.message).toContain(`No note in ${connection.vaults[0]} has vectors yet, so only the keyword duplicate check ran.`)
+    expect(result.structuredContent.message).toContain('No note has vectors yet, so only the keyword duplicate check ran.')
     await drain(connection)
     const next = await tool(connection, 'memory_write', { title: 'Lunch break', body: 'Noon to one.', type: 'fact' })
     expect(next.structuredContent.message).not.toContain('duplicate check')
@@ -535,23 +518,22 @@ describe('memory_write dedup by meaning', () => {
 
 describe('vault write with a meaning vector', () => {
   it('returns an active note at or above SIMILAR_MEANING_MIN as similar_meaning and writes nothing, lists a note in the hint band as nearby_meaning, and ignores weaker or inactive ones', async () => {
-    const name = testVaultName()
-    const vault = openVault(name)
+    const vault = openVault()
     await holdJobs(vault)
     const strong = await created(vault, note('Alpha', 'a'))
     const nearby = await created(vault, note('Beta', 'b'))
     const weak = await created(vault, note('Epsilon', 'e'))
     const archived = await created(vault, note('Gamma', 'c'))
-    await storeVectors(name, strong.id, [
+    await storeVectors(strong.id, [
       vectorOf(0.8, 0.6),
     ])
-    await storeVectors(name, nearby.id, [
+    await storeVectors(nearby.id, [
       vectorOf(0.72, Math.sqrt(1 - 0.72 ** 2)),
     ])
-    await storeVectors(name, weak.id, [
+    await storeVectors(weak.id, [
       vectorOf(0.65, Math.sqrt(1 - 0.65 ** 2)),
     ])
-    await storeVectors(name, archived.id, [
+    await storeVectors(archived.id, [
       vectorOf(1),
     ])
     await vault.forget(actor, {
@@ -581,11 +563,10 @@ describe('vault write with a meaning vector', () => {
   })
 
   it('writes a note whose nearest note is in the hint band, and lists that note as nearby_meaning', async () => {
-    const name = testVaultName()
-    const vault = openVault(name)
+    const vault = openVault()
     await holdJobs(vault)
     const nearby = await created(vault, note('Beta', 'b'))
-    await storeVectors(name, nearby.id, [
+    await storeVectors(nearby.id, [
       vectorOf(0.72, Math.sqrt(1 - 0.72 ** 2)),
     ])
     const result = await vault.write(actor, {
@@ -604,11 +585,10 @@ describe('vault write with a meaning vector', () => {
   })
 
   it('keeps a keyword duplicate that blocks the write when the same note is also in the hint band', async () => {
-    const name = testVaultName()
-    const vault = openVault(name)
+    const vault = openVault()
     await holdJobs(vault)
     const similar = await created(vault, note('Office hours', 'Ten to six.'))
-    await storeVectors(name, similar.id, [
+    await storeVectors(similar.id, [
       vectorOf(0.72, Math.sqrt(1 - 0.72 ** 2)),
     ])
     const result = await vault.write(actor, {

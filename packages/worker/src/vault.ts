@@ -35,7 +35,6 @@ import { GLOB_NOTES_MAX, globMatcher, SKIPPED_PATHS_MAX, sliceBody } from './vau
 import { buildContext, listNotes, noteLinks, searchVault } from './vault/recall'
 import * as schema from './vault/schema'
 import { blocksWrite, VaultStore } from './vault/store'
-import { VAULT_NAME } from './vault/stub'
 import { byteLength, contentHash } from './vault/text'
 
 export type { ReadNote, ReadResult } from './vault/read'
@@ -183,11 +182,8 @@ export class VaultDurableObject extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
-    const name = ctx.id.name
-    if (name === undefined || !VAULT_NAME.test(name))
-      throw new Error(`a vault Durable Object needs a vault name that matches ${VAULT_NAME.source}`)
     const db = drizzle(ctx.storage, { schema })
-    this.store = new VaultStore(db, ctx.storage.sql, name)
+    this.store = new VaultStore(db, ctx.storage.sql)
     this.writer = {
       store: this.store,
       storage: ctx.storage,
@@ -627,16 +623,7 @@ export class VaultDurableObject extends DurableObject<Env> {
 
   private resolveRef(ref: string): Note | undefined {
     if (ref.startsWith(MEMORY_URL)) {
-      const rest = ref.slice(MEMORY_URL.length)
-      const slash = rest.indexOf('/')
-      const vault = slash < 0
-        ? rest
-        : rest.slice(0, slash)
-      if (vault !== this.store.vault)
-        throw new Error(`${ref} names vault ${vault}, but this is vault ${this.store.vault}`)
-      if (slash < 0)
-        return undefined
-      let path = rest.slice(slash + 1)
+      let path = ref.slice(MEMORY_URL.length)
       try {
         path = decodeURIComponent(path)
       }

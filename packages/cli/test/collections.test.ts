@@ -33,7 +33,7 @@ function write(root: string, path: string, content: string | Uint8Array): void {
 interface Request {
   method: string
   path: string
-  vault: string | null
+  search: string
   body: any
   bytes: number
 }
@@ -42,23 +42,8 @@ interface Request {
 function server(f: Fake, options: { refuse?: (path: string, content: string) => string | undefined } = {}) {
   const collections = new Map<string, { description: string, files: Map<string, string> }>()
   const requests: Request[] = []
-  f.http('/mcp', () => Response.json({
-    jsonrpc: '2.0',
-    id: 1,
-    result: {
-      content: [
-        { type: 'text', text: 'status' },
-      ],
-      structuredContent: {
-        vaults: [
-          { name: 'personal' },
-          { name: 'work' },
-        ],
-      },
-    },
-  }))
   f.http('/api/collections', (url, init) => {
-    const { pathname, searchParams } = new URL(url)
+    const { pathname, search } = new URL(url)
     const method = init?.method ?? 'GET'
     const text = typeof init?.body === 'string'
       ? init.body
@@ -67,7 +52,7 @@ function server(f: Fake, options: { refuse?: (path: string, content: string) => 
     requests.push({
       method,
       path: pathname,
-      vault: searchParams.get('vault'),
+      search,
       body,
       bytes: new TextEncoder().encode(text).byteLength,
     })
@@ -173,6 +158,26 @@ describe('readConfig', () => {
     expect(await readConfig(join(scratch(), 'none.json'))).toEqual({ collections: [] })
   })
 
+  it('reads a file from before Kioku had one vault and drops the vault field of each collection', async () => {
+    const dir = scratch()
+    const collection = {
+      name: 'notes',
+      origin: ORIGIN,
+      dir: join(dir, 'notes'),
+      glob: '**/*.md',
+      description: '',
+    }
+    writeFileSync(join(dir, 'old.json'), JSON.stringify({
+      collections: [
+        { ...collection, vault: 'personal' },
+      ],
+    }))
+
+    expect(await readConfig(join(dir, 'old.json'))).toEqual({
+      collections: [collection],
+    })
+  })
+
   it('refuses a file that is not JSON or does not match the schema, and names the file', async () => {
     const dir = scratch()
     writeFileSync(join(dir, 'bad.json'), '{')
@@ -180,7 +185,6 @@ describe('readConfig', () => {
       collections: [
         {
           name: 'Bad Name',
-          vault: 'personal',
           origin: ORIGIN,
           dir: 'relative',
           glob: '**/*.md',
@@ -195,7 +199,7 @@ describe('readConfig', () => {
 })
 
 describe('kioku collection', () => {
-  it('add writes the config with the first vault of the token, creates the collection and syncs it', async () => {
+  it('add writes the config, creates the collection and syncs it', async () => {
     const { f, cwd, run, file } = setup()
     const { requests, collections } = server(f)
     write(cwd, 'notes/a.md', '# A\n')
@@ -209,7 +213,6 @@ describe('kioku collection', () => {
       collections: [
         {
           name: 'notes',
-          vault: 'personal',
           origin: ORIGIN,
           dir: join(cwd, 'notes'),
           glob: '**/*.md',
@@ -217,11 +220,11 @@ describe('kioku collection', () => {
         },
       ],
     })
-    expect(requests.map(request => `${request.method} ${request.path}?vault=${request.vault}`)).toEqual([
-      'PUT /api/collections/notes?vault=personal',
-      'PUT /api/collections/notes?vault=personal',
-      'POST /api/collections/notes/plan?vault=personal',
-      'POST /api/collections/notes/files?vault=personal',
+    expect(requests.map(request => `${request.method} ${request.path}${request.search}`)).toEqual([
+      'PUT /api/collections/notes',
+      'PUT /api/collections/notes',
+      'POST /api/collections/notes/plan',
+      'POST /api/collections/notes/files',
     ])
     expect(requests[0]!.body).toEqual({ description: 'My notes' })
     expect(requests[2]!.body).toEqual({
@@ -268,8 +271,8 @@ describe('kioku collection', () => {
     for (let index = 0; index < 20; index++)
       write(cwd, `big/${index}.md`, 'x'.repeat(900 * 1024))
 
-    await run('add', 'many', '--name', 'many', '--vault', 'work')
-    await run('add', 'big', '--name', 'big', '--vault', 'work')
+    await run('add', 'many', '--name', 'many')
+    await run('add', 'big', '--name', 'big')
 
     const uploads = (name: string) => requests.filter(request => request.path === `/api/collections/${name}/files`)
     expect(uploads('many').map(request => request.body.files.length)).toEqual([50, 50, 20])
@@ -277,7 +280,7 @@ describe('kioku collection', () => {
     for (const request of uploads('big'))
       expect(request.bytes).toBeLessThanOrEqual(REQUEST_MAX_BYTES)
     expect(uploads('big').flatMap(request => request.body.files.map((file: { path: string }) => file.path))).toHaveLength(20)
-    expect(requests.every(request => request.vault === 'work')).toBe(true)
+    expect(requests.every(request => request.search === '')).toBe(true)
   })
 
   it('sync again changes nothing; after an edit and a delete it uploads one file and archives one', async () => {
@@ -355,7 +358,7 @@ describe('kioku collection', () => {
     await expect(run('sync', 'nope')).rejects.toThrow('No collection named nope')
   })
 
-  it('add again with the same name updates the folder, the glob and the description; another vault is refused', async () => {
+  it('add again with the same name updates the folder, the glob and the description; another origin is refused', async () => {
     const { f, cwd, run, file } = setup()
     server(f)
     write(cwd, 'one/a.md', 'a')
@@ -367,7 +370,6 @@ describe('kioku collection', () => {
     expect((await readConfig(file)).collections).toEqual([
       {
         name: 'notes',
-        vault: 'personal',
         origin: ORIGIN,
         dir: join(cwd, 'two'),
         glob: '**/*.md',
@@ -375,7 +377,7 @@ describe('kioku collection', () => {
       },
     ])
     expect(f.output).toContain('notes: created 1, updated 0, unchanged 0, refused 0, archived 1.')
-    await expect(run('add', 'two', '--name', 'notes', '--vault', 'work')).rejects.toThrow('exists for the vault personal')
+    await expect(run('add', 'two', '--name', 'notes', '--origin', 'https://other.example.com')).rejects.toThrow(`exists at ${ORIGIN}`)
   })
 
   it('list shows the local collections with their server file counts, and --json prints them', async () => {
@@ -386,7 +388,7 @@ describe('kioku collection', () => {
     f.output.length = 0
 
     await run('list')
-    expect(f.output).toEqual([`notes (vault personal at ${ORIGIN}): ${join(cwd, 'notes')}, glob **/*.md, 1 files, synced 2026-11-27T00:00:00.000Z\n  My notes`])
+    expect(f.output).toEqual([`notes (at ${ORIGIN}): ${join(cwd, 'notes')}, glob **/*.md, 1 files, synced 2026-11-27T00:00:00.000Z\n  My notes`])
 
     f.output.length = 0
     await run('list', '--json')
@@ -394,7 +396,6 @@ describe('kioku collection', () => {
       collections: [
         {
           name: 'notes',
-          vault: 'personal',
           origin: ORIGIN,
           dir: join(cwd, 'notes'),
           glob: '**/*.md',
@@ -415,7 +416,7 @@ describe('kioku collection', () => {
 
     await run('remove', 'notes')
 
-    expect(requests.map(request => `${request.method} ${request.path}?vault=${request.vault}`)).toEqual(['DELETE /api/collections/notes?vault=personal'])
+    expect(requests.map(request => `${request.method} ${request.path}${request.search}`)).toEqual(['DELETE /api/collections/notes'])
     expect(collections.has('notes')).toBe(false)
     expect(await readConfig(file)).toEqual({ collections: [] })
     expect(readFileSync(join(cwd, 'notes/a.md'), 'utf8')).toBe('a')
@@ -459,7 +460,7 @@ describe('kioku collection', () => {
     const { f, cwd, run, file } = setup()
     server(f)
     write(cwd, 'notes/a.md', 'a')
-    f.http('/api/collections/notes?', () => Response.json({ error: 'conflict', message: 'Active notes use the folder notes.' }, { status: 409 }))
+    f.http('/api/collections/notes', () => Response.json({ error: 'conflict', message: 'Active notes use the folder notes.' }, { status: 409 }))
 
     await expect(run('add', 'notes', '--name', 'notes')).rejects.toThrow('returned HTTP 409: Active notes use the folder notes.')
     expect(existsSync(file)).toBe(false)

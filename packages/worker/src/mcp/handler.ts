@@ -5,10 +5,10 @@ import { createMcpHandler, hostHeaderValidationResponse, localhostAllowedOrigins
 import { env as workerEnv } from 'cloudflare:workers'
 import { parseSignInConfig } from '../auth/config'
 import { defaultScopes, hasScopes } from '../auth/scopes'
+import { vaultStub } from '../vault/stub'
 import { callerFrom } from './access'
 import { serverInstructions } from './instructions'
 import { createKiokuServer } from './server'
-import { vaultOverviews } from './status'
 
 // The requests whose result carries the server instructions: initialize (2025 protocol) and server/discover (2026 protocol).
 const instructionMethods = new Set(['initialize', 'server/discover'])
@@ -25,14 +25,14 @@ async function wantsInstructions(request: Request): Promise<boolean> {
   }
 }
 
-// A failed registry or vault call must not stop the connection, so the client then gets the protocol without the vault lines.
-async function connectionInstructions(vaults: readonly string[]): Promise<string> {
+// A failed vault call must not stop the connection, so the client then gets the protocol without the status lines.
+async function connectionInstructions(): Promise<string> {
   try {
-    return serverInstructions(await vaultOverviews(workerEnv, vaults))
+    return serverInstructions(await vaultStub(workerEnv).status())
   }
   catch (error) {
-    console.error('server instructions without vault lines: the vault overview failed', { vaults, error })
-    return serverInstructions([])
+    console.error('server instructions without status lines: the vault status failed', { error })
+    return serverInstructions(undefined)
   }
 }
 
@@ -75,7 +75,7 @@ export function mcpApiHandler(publicOrigin: string) {
             scopes: [...auth.scope],
           }, props)
       const instructions = await wantsInstructions(request)
-        ? await connectionInstructions(props.vaults)
+        ? await connectionInstructions()
         : undefined
       return withCors(await createMcpHandler(() => createKiokuServer(caller, instructions)).fetch(request))
     },

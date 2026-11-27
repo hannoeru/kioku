@@ -7,7 +7,7 @@ import { mirrorKey } from '../src/indexer/mirror'
 import { parseNoteFile } from '../src/markdown/note'
 import { patConnection, text, tool } from './fixtures/mcp'
 import { api, dashboard } from './fixtures/session'
-import { actor, created, holdJobs, note, openVault, rejection, testVaultName } from './fixtures/vault'
+import { actor, created, holdJobs, note, openVault, rejection } from './fixtures/vault'
 
 async function drain(jobs: IndexJob[], deps: IndexerDeps = indexerDeps(env)) {
   const batch = createMessageBatch('kioku-index', jobs.splice(0).map((body, i) => ({
@@ -39,8 +39,7 @@ function auditOps(vault: ReturnType<typeof openVault>, id: string) {
 
 describe('vault unarchive', () => {
   it('makes an archived note active again as a new version, with an audit row and an upsert job that brings back its vectors and mirror', async () => {
-    const name = testVaultName()
-    const vault = openVault(name)
+    const vault = openVault()
     const jobs = await holdJobs(vault)
     const made = await created(vault, note('Unarchive me', 'The vault keeps notes in SQLite.', { path: 'plans/unarchive-me' }))
     await drain(jobs)
@@ -62,7 +61,6 @@ describe('vault unarchive', () => {
     })
     expect(jobs).toEqual([
       {
-        vault: name,
         noteId: made.id,
         version: 3,
         op: 'upsert',
@@ -77,7 +75,7 @@ describe('vault unarchive', () => {
     expect((await vault.indexNote(made.id))!.chunks).toEqual([
       expect.objectContaining({ idx: 0, embedded: true, embedded_version: 3 }),
     ])
-    const mirror = await env.MIRROR.get(mirrorKey(name, 'plans/unarchive-me'))
+    const mirror = await env.MIRROR.get(mirrorKey('plans/unarchive-me'))
     expect(parseNoteFile(await mirror!.text())).toMatchObject({ status: 'active', version: 3 })
   })
 
@@ -140,8 +138,8 @@ describe('vault unarchive', () => {
 describe('unarchive over REST', () => {
   it('answers 200 with the new version, 409 for a note that is not archived, and 404 for a missing note', async () => {
     const session = await dashboard()
-    const { id } = await archived(openVault('personal'), `REST ${crypto.randomUUID().slice(0, 8)}`)
-    const path = `/vaults/personal/notes/${id}/unarchive`
+    const { id } = await archived(openVault(), `REST ${crypto.randomUUID().slice(0, 8)}`)
+    const path = `/notes/${id}/unarchive`
 
     const done = await api(session, path, {
       method: 'POST',
@@ -149,7 +147,7 @@ describe('unarchive over REST', () => {
     })
     expect(done.status).toBe(200)
     expect(await done.json()).toMatchObject({ status: 'unarchived', id, version: 3 })
-    const audit = await (await api(session, `/vaults/personal/audit?note_id=${id}`)).json<{ items: { op: string, actor_client: string }[] }>()
+    const audit = await (await api(session, `/audit?note_id=${id}`)).json<{ items: { op: string, actor_client: string }[] }>()
     expect(audit.items[0]).toMatchObject({ op: 'unarchive', actor_client: 'dashboard' })
 
     const again = await api(session, path, {
@@ -162,7 +160,7 @@ describe('unarchive over REST', () => {
       message: expect.stringContaining('not archived'),
     })
 
-    const missing = await api(session, '/vaults/personal/notes/01J00000000000000000000000/unarchive', {
+    const missing = await api(session, '/notes/01J00000000000000000000000/unarchive', {
       method: 'POST',
       body: { if_version: 1 },
     })
@@ -174,7 +172,7 @@ describe('unarchive over REST', () => {
 describe('memory_forget mode unarchive', () => {
   it('makes archived notes active with memory:write and no confirm, and reports each note that cannot come back', async () => {
     const connection = await patConnection(['memory:write'])
-    const stub = openVault(connection.vaults[0])
+    const stub = openVault()
     const { id } = await archived(stub)
     const active = await created(stub, note('Still active', 'x'))
 
@@ -209,7 +207,7 @@ describe('memory_forget mode unarchive', () => {
 
   it('makes 25 archived notes active in one call', async () => {
     const connection = await patConnection(['memory:write'])
-    const stub = openVault(connection.vaults[0])
+    const stub = openVault()
     const ids: string[] = []
     for (let i = 0; i < 25; i++)
       ids.push((await created(stub, note(`Archived ${i}`, `Plan ${i}.`, { on_duplicate: 'create' }))).id)
@@ -227,9 +225,8 @@ describe('memory_forget mode unarchive', () => {
   })
 
   it('needs the memory:write scope', async () => {
-    const owner = await patConnection(['memory:write'])
-    const { id } = await archived(openVault(owner.vaults[0]))
-    const reader = await patConnection(['memory:read'], owner.vaults)
+    const { id } = await archived(openVault())
+    const reader = await patConnection(['memory:read'])
     const result = await tool(reader, 'memory_forget', {
       ids: [id],
       mode: 'unarchive',

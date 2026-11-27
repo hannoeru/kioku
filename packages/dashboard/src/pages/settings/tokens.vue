@@ -3,7 +3,7 @@ import type { CreateTokenBody, CreateTokenResponse, TokenSummary } from '../../a
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, shallowRef } from 'vue'
 import { useApi } from '../../api/client'
-import { keys, useVaults } from '../../api/queries'
+import { keys } from '../../api/queries'
 import ConfirmModal from '../../components/ConfirmModal.vue'
 import CopyButton from '../../components/CopyButton.vue'
 import QueryError from '../../components/QueryError.vue'
@@ -14,7 +14,6 @@ import { formatEpochSeconds } from '../../lib/format'
 const api = useApi()
 const toast = useToast()
 const queryClient = useQueryClient()
-const vaults = useVaults()
 
 const tokens = useQuery({ queryKey: keys.tokens, queryFn: () => api.tokens().then(response => response.tokens) })
 
@@ -91,8 +90,7 @@ function dismiss() {
   />
 
   <UPageCard title="Create a token" variant="subtle">
-    <TokenCreateForm v-if="vaults.data.value" :key="formKey" :vaults="vaults.data.value" :busy="create.isPending.value" @create="onCreate" />
-    <QueryError v-if="vaults.error.value" :error="vaults.error.value" @retry="vaults.refetch()" />
+    <TokenCreateForm :key="formKey" :busy="create.isPending.value" @create="onCreate" />
     <QueryError v-if="create.error.value" :error="create.error.value" />
   </UPageCard>
 
@@ -119,7 +117,7 @@ function dismiss() {
             <UBadge :label="statusBadge[token.status].label" :color="statusBadge[token.status].color" variant="subtle" size="sm" />
           </p>
           <p class="text-muted">
-            {{ token.scopes.join(', ') }} on {{ token.vaults.join(', ') }}
+            {{ token.scopes.join(', ') }}
           </p>
           <p class="text-muted tabular">
             {{ lifetime(token) }}

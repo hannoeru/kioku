@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { exportVault } from '../src/export.ts'
+import { exportNotes } from '../src/export.ts'
 import { fake } from './fakes.ts'
 
 const zip = new Uint8Array([
@@ -35,12 +35,12 @@ function zipResponse() {
   })
 }
 
-describe('exportVault', () => {
+describe('exportNotes', () => {
   it('downloads /api/export with the token and writes the zip under the server file name', async () => {
     const f = fake()
     f.http('/api/export', zipResponse)
     const cwd = scratch()
-    const path = await exportVault(f.session, { origin: 'https://kioku.example.com', token: 'kioku_pat_secret', cwd })
+    const path = await exportNotes(f.session, { origin: 'https://kioku.example.com', token: 'kioku_pat_secret', cwd })
     expect(path).toBe(join(cwd, 'kioku-personal-2026-11-21.zip'))
     expect(new Uint8Array(readFileSync(path))).toEqual(zip)
     expect(f.requests[0]!.url).toBe('https://kioku.example.com/api/export')
@@ -48,18 +48,17 @@ describe('exportVault', () => {
     expect(f.output.join('\n')).not.toContain('kioku_pat_secret')
   })
 
-  it('passes the vault and writes to --out', async () => {
+  it('writes to --out', async () => {
     const f = fake()
     f.http('/api/export', zipResponse)
     const cwd = scratch()
-    const path = await exportVault(f.session, {
+    const path = await exportNotes(f.session, {
       origin: 'https://kioku.example.com',
       token: 't',
-      vault: 'work',
       out: 'backup.zip',
       cwd,
     })
-    expect(f.requests[0]!.url).toBe('https://kioku.example.com/api/export?vault=work')
+    expect(f.requests[0]!.url).toBe('https://kioku.example.com/api/export')
     expect(path).toBe(join(cwd, 'backup.zip'))
   })
 
@@ -67,23 +66,22 @@ describe('exportVault', () => {
     const f = fake()
     f.http('/api/export', () => new Response('{"error":"invalid_token"}', { status: 401 }))
     const cwd = scratch()
-    await expect(exportVault(f.session, { origin: 'https://kioku.example.com', token: 't', cwd })).rejects.toThrow(/refused KIOKU_TOKEN \(401\).*memory:read.*https:\/\/kioku\.example\.com\/settings\/tokens/)
+    await expect(exportNotes(f.session, { origin: 'https://kioku.example.com', token: 't', cwd })).rejects.toThrow(/refused KIOKU_TOKEN \(401\).*memory:read.*https:\/\/kioku\.example\.com\/settings\/tokens/)
   })
 
   it('shows the message of a JSON error, not the raw body', async () => {
     const f = fake()
-    f.http('/api/export', () => Response.json({ error: 'forbidden', message: 'Vault "work" is not available to this token. Available vaults: personal.' }, { status: 403 }))
-    await expect(exportVault(f.session, {
+    f.http('/api/export', () => Response.json({ error: 'forbidden', message: 'This token does not have the memory:read scope.' }, { status: 403 }))
+    await expect(exportNotes(f.session, {
       origin: 'https://kioku.example.com',
       token: 't',
-      vault: 'work',
       cwd: scratch(),
-    })).rejects.toThrow('GET https://kioku.example.com/api/export?vault=work returned HTTP 403: Vault "work" is not available to this token. Available vaults: personal.')
+    })).rejects.toThrow('GET https://kioku.example.com/api/export returned HTTP 403: This token does not have the memory:read scope.')
   })
 
   it('needs KIOKU_TOKEN', async () => {
     const f = fake()
-    await expect(exportVault(f.session, {
+    await expect(exportNotes(f.session, {
       origin: 'https://kioku.example.com',
       token: undefined,
       cwd: tmpdir(),
@@ -96,7 +94,7 @@ describe('exportVault', () => {
     f.http('/api/export', zipResponse)
     const cwd = scratch()
     writeFileSync(join(cwd, 'backup.zip'), 'keep me')
-    await expect(exportVault(f.session, {
+    await expect(exportNotes(f.session, {
       origin: 'https://kioku.example.com',
       token: 't',
       out: 'backup.zip',
@@ -110,7 +108,7 @@ describe('exportVault', () => {
     f.http('/api/export', () => new Response('<html>', {
       headers: { 'content-type': 'text/html' },
     }))
-    await expect(exportVault(f.session, {
+    await expect(exportNotes(f.session, {
       origin: 'https://kioku.example.com',
       token: 't',
       cwd: tmpdir(),

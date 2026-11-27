@@ -11,15 +11,15 @@ import VersionChanges from '../../components/history/VersionChanges.vue'
 import QueryError from '../../components/QueryError.vue'
 import { formatDateTime } from '../../lib/format'
 
-const props = defineProps<{ note: Note, vault: string }>()
+const props = defineProps<{ note: Note }>()
 
 const api = useApi()
 const toast = useToast()
 const noteChanged = useNoteChanged()
 
 const versions = useQuery(() => ({
-  queryKey: [...keys.note(props.vault, props.note.id), 'versions'],
-  queryFn: () => api.versions(props.vault, props.note.id).then(response => response.versions),
+  queryKey: [...keys.note(props.note.id), 'versions'],
+  queryFn: () => api.versions(props.note.id).then(response => response.versions),
 }))
 
 const from = shallowRef<number>()
@@ -33,8 +33,8 @@ watch(() => versions.data.value, (list) => {
 
 function useVersion(version: () => number | undefined) {
   return useQuery(() => ({
-    queryKey: [...keys.note(props.vault, props.note.id), 'version', version()],
-    queryFn: () => api.version(props.vault, props.note.id, version()!).then(response => response.version),
+    queryKey: [...keys.note(props.note.id), 'version', version()],
+    queryFn: () => api.version(props.note.id, version()!).then(response => response.version),
     enabled: version() !== undefined,
     staleTime: Infinity,
   }))
@@ -47,7 +47,7 @@ const restoring = shallowRef<VersionSummary>()
 const outcome = shallowRef<RestoreNoteResponse>()
 
 const restore = useMutation({
-  mutationFn: (version: number) => api.restoreNote(props.vault, props.note.id, { version, if_version: props.note.version }),
+  mutationFn: (version: number) => api.restoreNote(props.note.id, { version, if_version: props.note.version }),
   onSuccess: async (result) => {
     outcome.value = result
     if (result.status === 'updated')
@@ -55,7 +55,7 @@ const restore = useMutation({
     else if (result.status === 'unchanged')
       toast.add({ title: 'That version already matches the note. Nothing changed.', icon: 'i-tabler-info-square-rounded' })
     if (result.status !== 'rejected')
-      await noteChanged(props.vault, props.note.id)
+      await noteChanged(props.note.id)
   },
 })
 

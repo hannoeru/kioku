@@ -235,7 +235,6 @@ export async function deploy(session: Session, cf: Cf, origin: string, secrets: 
 interface Health {
   ok?: boolean
   trigram?: boolean
-  vaults?: number
 }
 
 export async function checkDeploy(session: Session, origin: string, options: { intervalMs: number, limitMs: number }): Promise<void> {
@@ -251,7 +250,7 @@ export async function checkDeploy(session: Session, origin: string, options: { i
     try {
       const response = await session.fetch(healthUrl)
       const health = await response.json() as Health
-      if (response.ok && health.ok === true && health.trigram === true && (health.vaults ?? 0) > 0)
+      if (response.ok && health.ok === true && health.trigram === true)
         break
       last = `HTTP ${response.status} ${JSON.stringify(health)}`
     }
@@ -282,7 +281,7 @@ Next steps:
   - claude.ai: Settings, Connectors, Add custom connector, URL ${origin}/mcp
   - Claude Code and scripts: create a personal access token at ${origin}/settings/tokens, then follow docs/tokens.md
   - Local development can use the same GitHub App (callback ${LOCAL_CALLBACK}). Put its client ID and a new client secret from the app page in worker/.dev.vars.
-  - Keep a folder of Markdown files in a vault: KIOKU_TOKEN=<token> pnpm kioku collection add <folder> --name <name> --vault personal --origin ${origin} (docs/collections.md)
+  - Keep a folder of Markdown files in Kioku: KIOKU_TOKEN=<token> pnpm kioku collection add <folder> --name <name> --origin ${origin} (docs/collections.md)
   - Export your memory at any time: KIOKU_TOKEN=<token> pnpm kioku export --origin ${origin}`
 }
 

@@ -12,10 +12,10 @@ export function createDashboardRouter(api: Api, queryClient: QueryClient, histor
       {
         path: '/',
         name: 'home',
-        component: () => import('./pages/not-found.vue'),
+        redirect: { name: 'notes' },
       },
       {
-        path: '/vaults/:vault/notes',
+        path: '/notes',
         component: () => import('./pages/notes.vue'),
         children: [
           {
@@ -47,22 +47,22 @@ export function createDashboardRouter(api: Api, queryClient: QueryClient, histor
         ],
       },
       {
-        path: '/vaults/:vault/search',
+        path: '/search',
         name: 'search',
         component: () => import('./pages/search.vue'),
       },
       {
-        path: '/vaults/:vault/graph',
+        path: '/graph',
         name: 'graph',
         component: () => import('./pages/graph.vue'),
       },
       {
-        path: '/vaults/:vault/activity',
+        path: '/activity',
         name: 'activity',
         component: () => import('./pages/activity.vue'),
       },
       {
-        path: '/vaults/:vault/health',
+        path: '/health',
         name: 'health',
         component: () => import('./pages/health.vue'),
       },
@@ -72,12 +72,7 @@ export function createDashboardRouter(api: Api, queryClient: QueryClient, histor
         children: [
           {
             path: '',
-            redirect: { name: 'vaults' },
-          },
-          {
-            path: 'vaults',
-            name: 'vaults',
-            component: () => import('./pages/settings/vaults.vue'),
+            redirect: { name: 'tokens' },
           },
           {
             path: 'tokens',
@@ -104,31 +99,14 @@ export function createDashboardRouter(api: Api, queryClient: QueryClient, histor
     ],
   })
 
-  router.beforeEach(async (to) => {
-    let session
+  router.beforeEach(async () => {
     try {
-      session = await loadSession(queryClient, api)
+      await loadSession(queryClient, api)
     }
     catch (error) {
       if (error instanceof ApiFailure && error.status === 401)
         return false
       throw error
-    }
-    const [first] = session.vaults
-    if (to.name === 'home' && first) {
-      return {
-        name: 'notes',
-        params: { vault: first },
-      }
-    }
-    const vault = to.params.vault
-    if (typeof vault === 'string' && !session.vaults.includes(vault)) {
-      return {
-        name: 'not-found',
-        params: {
-          rest: to.path.slice(1).split('/'),
-        },
-      }
     }
     return true
   })

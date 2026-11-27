@@ -9,7 +9,6 @@ import { connect, failureMessage } from './connection.ts'
 export interface ExportOptions {
   origin: string | undefined
   token: string | undefined
-  vault?: string
   out?: string
   cwd: string
 }
@@ -21,19 +20,15 @@ function attachmentName(header: string | null): string | undefined {
     : undefined
 }
 
-export async function exportVault(session: Session, options: ExportOptions): Promise<string> {
+export async function exportNotes(session: Session, options: ExportOptions): Promise<string> {
   const { origin, token } = connect(session, options.origin, options.token)
   const url = new URL('/api/export', origin)
-  if (options.vault)
-    url.searchParams.set('vault', options.vault)
   session.say(`GET ${url}`)
   const response = await session.fetch(url, {
     headers: { authorization: `Bearer ${token}` },
   })
   if (response.status === 401) {
-    throw new Error(`${origin} refused KIOKU_TOKEN (401). Use a personal access token with the memory:read scope${options.vault
-      ? ` and the vault ${options.vault}`
-      : ''}. Create one at ${origin}/settings/tokens.`)
+    throw new Error(`${origin} refused KIOKU_TOKEN (401). Use a personal access token with the memory:read scope. Create one at ${origin}/settings/tokens.`)
   }
   if (!response.ok || !response.body)
     throw new Error(`GET ${url} returned HTTP ${response.status}: ${await failureMessage(response)}`)
@@ -41,7 +36,7 @@ export async function exportVault(session: Session, options: ExportOptions): Pro
   if (!type.startsWith('application/zip'))
     throw new Error(`GET ${url} returned ${type || 'no content type'}, not application/zip.`)
   const date = new Date().toISOString().slice(0, 10)
-  const path = resolve(options.cwd, options.out ?? attachmentName(response.headers.get('content-disposition')) ?? `kioku-${options.vault ?? 'export'}-${date}.zip`)
+  const path = resolve(options.cwd, options.out ?? attachmentName(response.headers.get('content-disposition')) ?? `kioku-${date}.zip`)
   try {
     await pipeline(Readable.fromWeb(response.body), createWriteStream(path, { flags: 'wx' }))
   }

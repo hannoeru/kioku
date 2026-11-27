@@ -3,13 +3,11 @@ import type { EditResult, ForgetResult, ReadNote, UnarchiveResult, WriteResult }
 import type { Collection } from '../../vault/collections'
 import type { Graph } from '../../vault/graph'
 import type { NoteSummary, SearchResult } from '../../vault/recall'
-import type { VaultInfo } from '../../vault/registry'
 import { z } from 'zod'
 import { memoryScopes } from '../../auth/scopes'
 import { expiryDays } from '../../tokens/store'
 import { editOpsSchema, forgetReasonSchema, listCursorSchema, listLimitSchema, pathPrefixSchema, searchLimitSchema, searchQuerySchema, searchTagsSchema, sinceSchema, versionSchema } from '../../vault/inputs'
 import { notePathSchema, noteStatusSchema, noteTypeSchema, tagsSchema, titleSchema, topicKeySchema } from '../../vault/model'
-import { VAULT_NAME } from '../../vault/stub'
 
 export const API_BASE = '/api/v1'
 export const CSRF_HEADER = 'X-Kioku-CSRF'
@@ -19,37 +17,16 @@ export interface ApiError {
   message: string
 }
 
-// GET /session. vaults lists every registered vault, the default first.
+// GET /session
 export interface SessionResponse {
   login: string
   githubId: number
-  vaults: string[]
   csrfToken: string
 }
 
 // POST /session/sign-out -> 204 and an expired __Host-kioku_session cookie.
 
-// GET /vaults, POST /vaults (201, 409 when the name exists), PATCH /vaults/:vault (the description), POST /vaults/:vault/default.
-// The list puts the default vault first.
-export type { VaultInfo }
-export interface VaultsResponse {
-  vaults: VaultInfo[]
-}
-export const createVaultBody = z.strictObject({
-  name: z.string().regex(VAULT_NAME, 'A vault name is 1 to 32 lowercase letters, digits or hyphens, and starts with a letter.'),
-})
-export interface CreateVaultResponse {
-  vault: VaultInfo
-}
-export const VAULT_DESCRIPTION_MAX = 200
-export const editVaultBody = z.strictObject({
-  description: z.string().trim().max(VAULT_DESCRIPTION_MAX).regex(/^[^\r\n]*$/u, 'A vault description is one line.'),
-})
-export interface EditVaultResponse {
-  vault: VaultInfo
-}
-
-// GET /vaults/:vault/notes
+// GET /notes
 export const listNotesQuery = z.strictObject({
   path_prefix: pathPrefixSchema.optional(),
   type: noteTypeSchema.optional(),
@@ -63,7 +40,7 @@ export interface ListNotesResponse {
   next_cursor: string | null
 }
 
-// GET /vaults/:vault/search
+// GET /search
 export const searchNotesQuery = z.strictObject({
   q: searchQuerySchema,
   type: noteTypeSchema.optional(),
@@ -78,7 +55,7 @@ export interface SearchNotesResponse {
   results: SearchResult[]
 }
 
-// GET /vaults/:vault/graph. The notes that match the filters (active by default) as nodes, and the links between them as edges,
+// GET /graph. The notes that match the filters (active by default) as nodes, and the links between them as edges,
 // without duplicates and self links. status is one status or a comma-separated list. Above GRAPH_NODES_MAX notes the most linked
 // stay and truncated is true. unresolved lists each link target without a note and the returned notes that link to it.
 export { GRAPH_NODES_MAX } from '../../vault/graph'
@@ -90,12 +67,12 @@ export const graphQuery = z.strictObject({
 })
 export type GraphResponse = Graph
 
-// GET /vaults/:vault/notes/:id. The whole note with its links; line ranges are an MCP read option only.
+// GET /notes/:id. The whole note with its links; line ranges are an MCP read option only.
 export interface NoteResponse {
   note: Omit<ReadNote, 'lines'>
 }
 
-// GET /vaults/:vault/notes/:id/versions
+// GET /notes/:id/versions
 export interface VersionSummary {
   version: number
   created_at: string
@@ -107,7 +84,7 @@ export interface VersionsResponse {
   versions: VersionSummary[]
 }
 
-// GET /vaults/:vault/notes/:id/versions/:version
+// GET /notes/:id/versions/:version
 export interface NoteVersionResponse {
   version: {
     version: number
@@ -122,7 +99,7 @@ export interface NoteVersionResponse {
   }
 }
 
-// POST /vaults/:vault/notes
+// POST /notes
 export const createNoteBody = z.strictObject({
   title: titleSchema,
   body: z.string(),
@@ -135,14 +112,14 @@ export const createNoteBody = z.strictObject({
 })
 export type CreateNoteResponse = WriteResult
 
-// PATCH /vaults/:vault/notes/:id
+// PATCH /notes/:id
 export const editNoteBody = z.strictObject({
   if_version: versionSchema,
   ops: editOpsSchema,
 })
 export type EditNoteResponse = EditResult
 
-// POST /vaults/:vault/notes/:id/restore
+// POST /notes/:id/restore
 // Makes a new version whose title, type, tags, path, topic_key and body equal the chosen old version.
 export const restoreNoteBody = z.strictObject({
   version: versionSchema,
@@ -150,14 +127,14 @@ export const restoreNoteBody = z.strictObject({
 })
 export type RestoreNoteResponse = EditResult
 
-// POST /vaults/:vault/notes/:id/forget
+// POST /notes/:id/forget
 export const forgetNoteBody = z.strictObject({
   mode: z.enum(['archive', 'delete']),
   reason: forgetReasonSchema,
 })
 export type ForgetNoteResponse = ForgetResult
 
-// POST /vaults/:vault/notes/:id/unarchive
+// POST /notes/:id/unarchive
 // Makes an archived note active again as a new version, at its own path. 409 for a note that is not archived or was superseded,
 // 404 for a hard-deleted note, and status conflict with the current note when if_version is not the current version.
 export const unarchiveNoteBody = z.strictObject({
@@ -165,7 +142,7 @@ export const unarchiveNoteBody = z.strictObject({
 })
 export type UnarchiveNoteResponse = UnarchiveResult
 
-// GET /vaults/:vault/audit
+// GET /audit
 export const auditQuery = z.strictObject({
   note_id: z.ulid().optional(),
   cursor: listCursorSchema.optional(),
@@ -191,7 +168,6 @@ export interface TokenSummary {
   id: string
   name: string
   scopes: string[]
-  vaults: string[]
   createdAt: number
   expiresAt: number
   status: 'active' | 'expired' | 'revoked'
@@ -203,7 +179,6 @@ export interface TokensResponse {
 export const createTokenBody = z.strictObject({
   name: z.string().trim().min(1).max(100),
   scopes: z.array(z.enum(memoryScopes)).min(1),
-  vaults: z.array(z.string().min(1)).min(1),
   expires_in_days: z.union(expiryDays.map(days => z.literal(days)) as [z.ZodLiteral<7>, z.ZodLiteral<30>, z.ZodLiteral<90>, z.ZodLiteral<365>]).default(90),
 })
 export interface CreateTokenResponse {
@@ -225,16 +200,14 @@ export interface ClientsResponse {
   clients: ClientSummary[]
 }
 
-// GET /vaults/:vault/status: the memory_status data of one vault, and updated_at for each collection (the last create, sync or description change).
-export interface VaultStatusResponse {
-  name: string
-  description: string
+// GET /status: the memory_status data, and updated_at for each collection (the last create, sync or description change).
+export interface StatusResponse {
   notes: Record<NoteStatus, number>
   waiting_for_vectors: number
   collections: Collection[]
 }
 
-// GET /vaults/:vault/drift (latest reconcile report)
+// GET /drift (latest reconcile report)
 export interface DriftReport {
   checked_at: string | null
   notes: number
@@ -244,23 +217,17 @@ export interface DriftReport {
   repaired: number
 }
 
-// GET /health: the state of each registered vault, the default first. GET /api/health (no sign-in) gives only ok, trigram and the vault count.
-export interface VaultHealthSummary {
-  name: string
-  default: boolean
+// GET /health: the state of the vault. GET /api/health (no sign-in) gives only ok and trigram.
+export interface HealthResponse {
+  ok: boolean
   fts: boolean
   trigram: boolean
   migrations: number
   last_snapshot_at: string | null
 }
 
-export interface HealthResponse {
-  ok: boolean
-  vaults: VaultHealthSummary[]
-}
-
-// GET /vaults/:vault/export: application/zip, the same file as the PAT endpoint /api/export.
-// POST /vaults/:vault/import (session) and POST /api/import?vault= (personal access token with memory:write).
+// GET /export: application/zip, the same file as the PAT endpoint /api/export.
+// POST /import (session) and POST /api/import (personal access token with memory:write).
 // A batch is at most IMPORT_BATCH_FILES files and IMPORT_REQUEST_MAX_BYTES of JSON. A file larger than IMPORT_FILE_MAX_BYTES is skipped as invalid.
 // The server detects the format of each file: Kioku note files, basic-memory notes or plain Obsidian notes.
 export const IMPORT_BATCH_FILES = 50

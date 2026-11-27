@@ -4,14 +4,13 @@ import type { ZipEntry } from './zip'
 import { Hono } from 'hono'
 import { mirrorKey } from '../indexer/mirror'
 import { vaultStub } from '../vault/stub'
-import { authenticatePat, noStore, refuseVault } from './pat'
+import { authenticatePat, noStore, refuseScope } from './pat'
 import { zipStream } from './zip'
 
 export const EXPORT_FORMAT = 1
 
 export interface ExportManifest {
   format: typeof EXPORT_FORMAT
-  vault: string
   exported_at: string
   notes: { id: string, path: string, version: number, status: NoteStatus }[]
 }
@@ -25,20 +24,16 @@ export function exportRoutes() {
     const access = await authenticatePat(c.env, c.req.header('Authorization'))
     if (access instanceof Response)
       return access
-    const vault = c.req.query('vault') ?? access.record.vaults[0]!
-    const refused = refuseVault(access.record, 'memory:read', vault)
-    if (refused)
-      return refused
-    return exportResponse(c.env, vault)
+    return refuseScope(access.record, 'memory:read') ?? exportResponse(c.env)
   })
 
   return app
 }
 
-export function exportResponse(env: Env, vault: string): Response {
+export function exportResponse(env: Env): Response {
   const exportedAt = new Date()
-  const filename = `kioku-${vault}-${exportedAt.toISOString().slice(0, 10)}.zip`
-  return new Response(zipStream(vaultEntries(env, vault, exportedAt)), {
+  const filename = `kioku-${exportedAt.toISOString().slice(0, 10)}.zip`
+  return new Response(zipStream(vaultEntries(env, exportedAt)), {
     headers: {
       ...noStore,
       'Content-Type': 'application/zip',
@@ -47,11 +42,10 @@ export function exportResponse(env: Env, vault: string): Response {
   })
 }
 
-async function* vaultEntries(env: Env, vault: string, exportedAt: Date): AsyncGenerator<ZipEntry> {
-  const stub = vaultStub(env, vault)
+async function* vaultEntries(env: Env, exportedAt: Date): AsyncGenerator<ZipEntry> {
+  const stub = vaultStub(env)
   const manifest: ExportManifest = {
     format: EXPORT_FORMAT,
-    vault,
     exported_at: exportedAt.toISOString(),
     notes: [],
   }
@@ -60,7 +54,7 @@ async function* vaultEntries(env: Env, vault: string, exportedAt: Date): AsyncGe
     const page = await stub.exportPage(after)
     for (const file of page.files) {
       yield {
-        name: mirrorKey(vault, file.path),
+        name: mirrorKey(file.path),
         data: file.data,
         modified: new Date(file.updated_at),
       }

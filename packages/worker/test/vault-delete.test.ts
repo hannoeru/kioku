@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { actor, captureJobs, created, note, openVault, testVaultName } from './fixtures/vault'
+import { actor, captureJobs, created, note, openVault } from './fixtures/vault'
 
 describe('hard delete and supersession', () => {
   it('makes the note that the deleted note superseded active again as a new version, and sends its index job', async () => {
-    const name = testVaultName()
-    const vault = openVault(name)
+    const vault = openVault()
     const old = await created(vault, note('Primary store is D1', 'D1 holds the notes.', { topic_key: 'kioku/store' }))
     const next = await created(vault, note('Primary store is a DO', 'One DO per vault.', { topic_key: 'kioku/store', supersede_topic: true }))
 
@@ -19,14 +18,12 @@ describe('hard delete and supersession', () => {
     })).notes[0]).toMatchObject({ status: 'active', superseded_by: null, version: 3 })
     expect(jobs).toEqual([
       {
-        vault: name,
         noteId: next.id,
         version: 2,
         op: 'delete',
         paths: [next.path],
       },
       {
-        vault: name,
         noteId: old.id,
         version: 3,
         op: 'upsert',

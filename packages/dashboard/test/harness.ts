@@ -27,9 +27,9 @@ export class FakeServer {
   readonly calls: Recorded[] = []
   private readonly routes = new Map<string, Route[]>()
 
-  constructor({ signedIn = true, vaults = session.vaults } = {}) {
+  constructor({ signedIn = true } = {}) {
     if (signedIn)
-      this.on('GET /api/v1/session', { ...session, vaults })
+      this.on('GET /api/v1/session', session)
     else
       this.on('GET /api/v1/session', { error: 'unauthorized', message: 'Sign in first.' }, 401)
   }

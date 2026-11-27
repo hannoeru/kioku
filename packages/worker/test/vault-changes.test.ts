@@ -3,7 +3,7 @@ import type { VaultDurableObject } from '../src/vault'
 import { runInDurableObject } from 'cloudflare:test'
 import { describe, expect, it, vi } from 'vitest'
 import { extractDerived } from '../src/markdown/derived'
-import { actor, captureJobs, created, note, openVault, rejection, testVaultName } from './fixtures/vault'
+import { actor, captureJobs, created, note, openVault, rejection } from './fixtures/vault'
 
 const SECRET_BODY = 'The launch code is pineapple-42.'
 
@@ -160,14 +160,12 @@ describe('audit', () => {
 
 describe('index jobs', () => {
   it('sends one job per committed change after the commit', async () => {
-    const name = testVaultName()
-    const vault = openVault(name)
+    const vault = openVault()
     const { result: first, sent } = await captureJobs(vault, instance => instance.write(actor, note('Jobs', 'Body.', { topic_key: 'jobs' })))
     const id = (first as { id: string }).id
     expect(sent).toEqual([
       {
         job: {
-          vault: name,
           noteId: id,
           version: 1,
           op: 'upsert',
@@ -180,13 +178,11 @@ describe('index jobs', () => {
     const nextId = (second as { id: string }).id
     expect(supersede).toEqual([
       {
-        vault: name,
         noteId: nextId,
         version: 1,
         op: 'upsert',
       },
       {
-        vault: name,
         noteId: id,
         version: 2,
         op: 'upsert',
@@ -203,7 +199,6 @@ describe('index jobs', () => {
     expect(rename).toEqual([
       {
         job: {
-          vault: name,
           noteId: nextId,
           version: 2,
           op: 'upsert',
@@ -221,7 +216,6 @@ describe('index jobs', () => {
     expect(deleted).toEqual([
       {
         job: {
-          vault: name,
           noteId: nextId,
           version: 3,
           op: 'delete',
@@ -231,7 +225,6 @@ describe('index jobs', () => {
       },
       {
         job: {
-          vault: name,
           noteId: id,
           version: 3,
           op: 'upsert',

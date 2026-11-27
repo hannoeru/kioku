@@ -8,7 +8,7 @@ const router = createRouter({
   history: createMemoryHistory(),
   routes: [
     {
-      path: '/vaults/:vault/notes/:id',
+      path: '/notes/:id',
       name: 'note',
       component: { template: '<div />' },
     },
@@ -17,7 +17,7 @@ const router = createRouter({
 
 function render(body: string, links: { rel: string, to_id: string | null, to_title: string, to_path: string | null, context: string | null }[] = []) {
   return mount(MarkdownBody, {
-    props: { body, vault: 'personal', links },
+    props: { body, links },
     global: {
       plugins: [router],
     },
@@ -66,7 +66,7 @@ describe('markdownBody', () => {
     ])
     const link = wrapper.find('a.wikilink')
     expect(link.text()).toBe('the design')
-    expect(link.attributes('href')).toBe(`/vaults/personal/notes/${otherId}`)
+    expect(link.attributes('href')).toBe(`/notes/${otherId}`)
     expect(wrapper.find('.wikilink-unresolved').text()).toBe('未作成のノート')
   })
 

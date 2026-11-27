@@ -22,10 +22,10 @@ const kioku = defineWorker({
   exports: {
     VaultDurableObject: exports.durableObject({ storage: 'sqlite' }),
     DailyLimits: exports.durableObject({ storage: 'sqlite' }),
-    VaultRegistry: exports.durableObject({ storage: 'sqlite' }),
-    // A tombstone: the code has no GitSync class, so the deploy deletes its namespace and data. A provisioned namespace
-    // without an entry fails the deploy (orphaned_provisioned_namespace). Remove the entry when the deploy lists it as safe to remove.
+    // Tombstones: the code has no GitSync or VaultRegistry class, so the deploy deletes their namespaces and data. A provisioned
+    // namespace without an entry fails the deploy (orphaned_provisioned_namespace). Remove an entry when the deploy lists it as safe to remove.
     GitSync: exports.durableObject({ state: 'deleted' }),
+    VaultRegistry: exports.durableObject({ state: 'deleted' }),
   },
   triggers: [
     triggers.queue({ name: 'kioku-index', maxBatchSize: 10, maxRetries: 5 }),
@@ -71,7 +71,6 @@ export default defineConfig(({ mode }) => {
         BREAK_GLASS_TOKEN: mode !== 'production' && bindings.secret(),
         VAULT: bindings.durableObject({ worker: kioku, exportName: 'VaultDurableObject' as const }),
         DAILY_LIMITS: bindings.durableObject({ worker: kioku, exportName: 'DailyLimits' as const }),
-        VAULT_REGISTRY: bindings.durableObject({ worker: kioku, exportName: 'VaultRegistry' as const }),
         BURST_LIMITER: bindings.rateLimit({
           namespace: '1001',
           simple: { limit: 10, period: 60 },

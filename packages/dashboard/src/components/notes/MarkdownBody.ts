@@ -11,7 +11,6 @@ export default defineComponent({
   name: 'MarkdownBody',
   props: {
     body: { type: String, required: true },
-    vault: { type: String, required: true },
     links: {
       type: Array as PropType<OutgoingLink[]>,
       default: () => [],
@@ -38,7 +37,7 @@ export default defineComponent({
               class: 'wikilink',
               to: {
                 name: 'note',
-                params: { vault: props.vault, id },
+                params: { id },
               },
             }, () => piece.label)
           : h('span', { class: 'wikilink wikilink-unresolved', title: `No note is named "${piece.target}"` }, piece.label)

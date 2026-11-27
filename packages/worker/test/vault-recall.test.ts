@@ -2,7 +2,7 @@ import type { VaultDurableObject } from '../src/vault'
 import { runInDurableObject } from 'cloudflare:test'
 import { describe, expect, it } from 'vitest'
 import { vectorOf } from './fixtures/semantic'
-import { actor, created, derive, note, openVault, rejection, testVaultName } from './fixtures/vault'
+import { actor, created, derive, note, openVault, rejection } from './fixtures/vault'
 
 async function setUpdatedAt(vault: DurableObjectStub<VaultDurableObject>, id: string, at: string): Promise<void> {
   await runInDurableObject(vault, (_instance, state) => {
@@ -12,14 +12,13 @@ async function setUpdatedAt(vault: DurableObjectStub<VaultDurableObject>, id: st
 
 describe('read', () => {
   it('reads a note by id, by path and by memory:// url', async () => {
-    const name = testVaultName()
-    const vault = openVault(name)
+    const vault = openVault()
     const { id, path } = await created(vault, note('東京の天気', '晴れ。'))
     for (const ref of [
       id,
       path,
-      `memory://${name}/${path}`,
-      `memory://${name}/${encodeURIComponent('fact')}/${encodeURIComponent('東京の天気')}`,
+      `memory://${path}`,
+      `memory://${encodeURIComponent('fact')}/${encodeURIComponent('東京の天気')}`,
     ]) {
       const { notes, missing } = await vault.read(actor, {
         refs: [ref],
@@ -29,7 +28,7 @@ describe('read', () => {
     }
   })
 
-  it('lists refs it cannot find and rejects a memory:// url for another vault', async () => {
+  it('lists refs it cannot find, also a memory:// url with a vault name in front of the path', async () => {
     const vault = openVault()
     expect(await vault.read(actor, {
       refs: ['nope/missing'],
@@ -39,9 +38,13 @@ describe('read', () => {
       skipped: [],
       skipped_total: 0,
     })
-    expect(await rejection(vault.read(actor, {
-      refs: ['memory://work/a'],
-    }))).toMatch(/names vault work/)
+    const { path } = await created(vault, note('Kioku', 'A memory server.'))
+    expect(await vault.read(actor, {
+      refs: [`memory://personal/${path}`],
+    })).toMatchObject({
+      notes: [],
+      missing: [`memory://personal/${path}`],
+    })
   })
 
   it('returns outgoing and incoming links, with unresolved targets as null', async () => {

@@ -181,7 +181,7 @@ describe('importNotes', () => {
     return root
   }
 
-  it('posts each batch to /api/import with the token, vault and on_duplicate and adds up the results', async () => {
+  it('posts each batch to /api/import with the token and on_duplicate and adds up the results', async () => {
     const f = fake()
     const bodies: { files: ImportFile[], on_duplicate: string }[] = []
     f.http('/api/import', (_url, init) => {
@@ -199,7 +199,6 @@ describe('importNotes', () => {
       origin: 'https://kioku.example.com',
       token: 'kioku_pat_secret',
       source: folder(),
-      vault: 'work',
       onDuplicate: 'create',
       dryRun: false,
       cwd: '/',
@@ -212,7 +211,7 @@ describe('importNotes', () => {
         { path: 'b.md', reason: 'duplicate', message: 'similar notes exist' },
       ],
     })
-    expect(f.requests[0]!.url).toBe('https://kioku.example.com/api/import?vault=work')
+    expect(f.requests[0]!.url).toBe('https://kioku.example.com/api/import')
     expect(new Headers(f.requests[0]!.init?.headers).get('authorization')).toBe('Bearer kioku_pat_secret')
     expect(bodies).toEqual([
       {

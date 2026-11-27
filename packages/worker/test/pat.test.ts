@@ -90,7 +90,6 @@ async function createPat(browser: Browser, { name = 'hooks', scopes = ['memory:r
     body: JSON.stringify({
       name,
       scopes,
-      vaults: ['personal'],
       expires_in_days,
     }),
   })
@@ -294,8 +293,8 @@ describe('token storage', () => {
     expect(key?.metadata).toMatchObject({
       name: 'claude-code hooks',
       scopes: ['memory:read', 'memory:write'],
-      vaults: ['personal'],
     })
+    expect(key?.metadata).not.toHaveProperty('vaults')
     const record = await env.OAUTH_KV.get<{ createdAt: number, expiresAt: number }>(key?.name ?? '', 'json')
     expect(record?.expiresAt).toBe((record?.createdAt ?? 0) + 30 * daySeconds)
     expect(key?.expiration).toBe(record?.expiresAt)
@@ -312,7 +311,7 @@ describe('token storage', () => {
 })
 
 describe('/mcp with a personal access token', () => {
-  it('runs memory_status with the token scopes, vaults, ID and name', async () => {
+  it('runs memory_status with the token scopes, ID and name', async () => {
     const token = await createPat(await signIn(), {
       name: 'Claude Code hook token',
       scopes: ['memory:write'],
@@ -324,10 +323,32 @@ describe('/mcp with a personal access token', () => {
       scopes: ['memory:write'],
       clientId: `pat:${key?.metadata?.id}`,
       clientName: 'Claude Code hook token',
-      vaults: [
-        expect.objectContaining({ name: 'personal' }),
-      ],
+      notes: { active: 0, superseded: 0, archived: 0 },
+      waiting_for_vectors: 0,
+      collections: [],
     })
+  })
+
+  it('accepts a token whose record is from before Kioku had one vault, with a vaults field', async () => {
+    const token = await createPat(await signIn(), {
+      scopes: ['memory:read'],
+    })
+    const [key] = await storedTokens()
+    const record = await env.OAUTH_KV.get<{ id: string, expiresAt: number }>(key!.name, 'json')
+    const old = {
+      ...record!,
+      vaults: ['personal'],
+    }
+    await env.OAUTH_KV.put(key!.name, JSON.stringify(old), { expiration: old.expiresAt, metadata: old })
+
+    expect(await memoryStatus(token)).toMatchObject({
+      clientId: `pat:${old.id}`,
+      scopes: ['memory:read'],
+    })
+    const context = await call(`${origin}/api/context`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    expect(context.status).toBe(200)
   })
 
   it.each([

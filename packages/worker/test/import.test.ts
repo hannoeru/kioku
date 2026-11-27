@@ -11,7 +11,7 @@ import { parseImportFile } from '../src/vault/import'
 import { slugify } from '../src/vault/text'
 import { call, origin, patConnection, testEnv } from './fixtures/mcp'
 import { api, dashboard } from './fixtures/session'
-import { actor, captureJobs, created, note, openVault, testVaultName } from './fixtures/vault'
+import { actor, captureJobs, created, emptyVault, note, openVault } from './fixtures/vault'
 import { readZip } from './fixtures/zip'
 
 const decoder = new TextDecoder()
@@ -70,11 +70,8 @@ function kiokuFile(overrides: Partial<Parameters<typeof renderNote>[0]> = {}): s
   })
 }
 
-async function postImport(token: string, body: unknown, vault?: string): Promise<Response> {
-  const url = new URL(`${origin}/api/import`)
-  if (vault)
-    url.searchParams.set('vault', vault)
-  return call(url.toString(), {
+async function postImport(token: string, body: unknown): Promise<Response> {
+  return call(`${origin}/api/import`, {
     method: 'POST',
     headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: typeof body === 'string'
@@ -83,22 +80,22 @@ async function postImport(token: string, body: unknown, vault?: string): Promise
   })
 }
 
-async function importOk(token: string, files: ImportFile[], extra: Record<string, unknown> = {}, vault?: string): Promise<ImportResult> {
-  const response = await postImport(token, { files, ...extra }, vault)
+async function importOk(token: string, files: ImportFile[], extra: Record<string, unknown> = {}): Promise<ImportResult> {
+  const response = await postImport(token, { files, ...extra })
   expect(response.status, await response.clone().text()).toBe(200)
   return response.json<ImportResult>()
 }
 
-async function exportZip(token: string, vault: string): Promise<ReadEntry[]> {
-  const response = await call(`${origin}/api/export?vault=${vault}`, {
+async function exportZip(token: string): Promise<ReadEntry[]> {
+  const response = await call(`${origin}/api/export`, {
     headers: { Authorization: `Bearer ${token}` },
   })
   expect(response.status).toBe(200)
   return readZip(new Uint8Array(await response.arrayBuffer()))
 }
 
-function auditRows(vault: string): Promise<{ op: string, note_id: string | null, summary: string }[]> {
-  return runInDurableObject(openVault(vault), (_instance, state) => state.storage.sql.exec<{ op: string, note_id: string | null, summary: string }>('SELECT op, note_id, summary FROM audit ORDER BY id').toArray())
+function auditRows(): Promise<{ op: string, note_id: string | null, summary: string }[]> {
+  return runInDurableObject(openVault(), (_instance, state) => state.storage.sql.exec<{ op: string, note_id: string | null, summary: string }>('SELECT op, note_id, summary FROM audit ORDER BY id').toArray())
 }
 
 describe('import file detection and mapping', () => {
@@ -196,8 +193,6 @@ describe('import endpoint', () => {
     expect((await postImport('kioku_pat_nope', { files })).status).toBe(401)
     const reader = await patConnection(['memory:read'])
     expect((await postImport(reader.token, { files })).status).toBe(403)
-    const writer = await patConnection(['memory:write'])
-    expect((await postImport(writer.token, { files }, 'other')).status).toBe(403)
   })
 
   it('refuses a batch with too many files, too many bytes or no JSON, and skips one oversized file as invalid', async () => {
@@ -227,13 +222,13 @@ describe('import endpoint', () => {
   })
 
   it('imports basic-memory and Obsidian notes through the normal write path', async () => {
-    const { token, vaults: [vault] } = await patConnection(['memory:write', 'memory:read'])
+    const { token } = await patConnection(['memory:write', 'memory:read'])
     const result = await importOk(token, [
       { path: 'coffee/Coffee Brewing Methods.md', content: basicMemoryNote },
       { path: 'Kitchen/Pour Over Recipe.md', content: obsidianNote },
     ])
     expect(result).toEqual({ created: 2, unchanged: 0, skipped: [] })
-    const { notes } = await openVault(vault).read(actor, {
+    const { notes } = await openVault().read(actor, {
       refs: ['coffee-brewing-methods', 'kitchen/pour-over-recipe'],
       include_links: false,
     })
@@ -253,12 +248,12 @@ describe('import endpoint', () => {
         },
       ],
     ])
-    expect((await auditRows(vault!)).map(row => row.op)).toEqual(['create', 'create'])
+    expect((await auditRows()).map(row => row.op)).toEqual(['create', 'create'])
   })
 
   it('reports secrets and tombstoned content per file and imports the rest', async () => {
-    const { token, vaults: [vault] } = await patConnection(['memory:write'])
-    const stub = openVault(vault)
+    const { token } = await patConnection(['memory:write'])
+    const stub = openVault()
     const gone = await created(stub, note('Old plan', 'We drop the plan.'))
     await stub.forget(actor, {
       ids: [gone.id],
@@ -310,7 +305,7 @@ describe('import endpoint', () => {
         message: expect.stringContaining('github-pat'),
       },
     ])
-    expect(JSON.stringify(await auditRows(vault!))).not.toContain(key)
+    expect(JSON.stringify(await auditRows())).not.toContain(key)
   })
 
   it('embeds the duplicate check texts of a batch in batches of at most 32 texts', async () => {
@@ -335,8 +330,8 @@ describe('import endpoint', () => {
   })
 
   it('skips a note with the title of an existing note unless on_duplicate is create', async () => {
-    const { token, vaults: [vault] } = await patConnection(['memory:write'])
-    const existing = await created(openVault(vault), note('Pour Over Recipe', 'Old recipe.'))
+    const { token } = await patConnection(['memory:write'])
+    const existing = await created(openVault(), note('Pour Over Recipe', 'Old recipe.'))
     const file = { path: 'Kitchen/Pour Over Recipe.md', content: obsidianNote }
 
     const first = await importOk(token, [file])
@@ -356,8 +351,7 @@ describe('import endpoint', () => {
   })
 
   it('keeps every field of a Kioku file, writes one version row with its version, audits import vN and sends an index job', async () => {
-    const vault = testVaultName()
-    const stub = openVault(vault)
+    const stub = openVault()
     const parsed = parseImportFile({
       path: 'x.md',
       content: kiokuFile(),
@@ -370,7 +364,6 @@ describe('import endpoint', () => {
     expect(result).toEqual({ status: 'created', id: parsed.note.id })
     expect(jobs).toEqual([
       {
-        vault,
         noteId: parsed.note.id,
         version: 3,
         op: 'upsert',
@@ -381,7 +374,7 @@ describe('import endpoint', () => {
     expect(versions).toEqual([
       { version: 3, created_at: '2026-11-21T05:00:00.000Z' },
     ])
-    expect(await auditRows(vault)).toEqual([
+    expect(await auditRows()).toEqual([
       { op: 'import', note_id: parsed.note.id, summary: 'import v3' },
     ])
     const { notes } = await stub.read(actor, {
@@ -433,10 +426,10 @@ describe('import endpoint', () => {
     })
   })
 
-  it('serves POST /api/v1/vaults/personal/import for a signed-in session with CSRF, as the dashboard actor', async () => {
+  it('serves POST /api/v1/import for a signed-in session with CSRF, as the dashboard actor', async () => {
     const session = await dashboard()
     const title = `Dashboard import ${crypto.randomUUID()}`
-    const ok = await api(session, '/vaults/personal/import', {
+    const ok = await api(session, '/import', {
       method: 'POST',
       body: {
         files: [
@@ -446,22 +439,22 @@ describe('import endpoint', () => {
     })
     expect(ok.status).toBe(200)
     expect(await ok.json()).toEqual({ created: 1, unchanged: 0, skipped: [] })
-    const { notes } = await openVault('personal').read(actor, {
+    const { notes } = await openVault().read(actor, {
       refs: [
         slugify(title),
       ],
       include_links: false,
     })
     expect(notes[0]?.source).toEqual({ import: 'obsidian', file: `${title}.md` })
-    const rows = await auditRows('personal')
+    const rows = await auditRows()
     expect(rows.findLast(row => row.note_id === notes[0]?.id)?.op).toBe('create')
-    const versions = await openVault('personal').versions(notes[0]!.id)
+    const versions = await openVault().versions(notes[0]!.id)
     expect(versions?.map(version => version.actor)).toEqual(['dashboard'])
 
-    const bad = await api(session, '/vaults/personal/import', { method: 'POST', body: {} })
+    const bad = await api(session, '/import', { method: 'POST', body: {} })
     expect(bad.status).toBe(400)
     expect(await bad.json()).toMatchObject({ error: 'invalid_request' })
-    const noCsrf = await api(session, '/vaults/personal/import', {
+    const noCsrf = await api(session, '/import', {
       method: 'POST',
       body: {
         files: [
@@ -476,9 +469,8 @@ describe('import endpoint', () => {
 
 describe('export and import round trip', () => {
   it('imports an export into an empty vault, and the next export has the same files, times and manifest except exported_at', async () => {
-    const source = await patConnection(['memory:read', 'memory:write'])
-    const [from] = source.vaults
-    const stub = openVault(from)
+    const connection = await patConnection(['memory:read', 'memory:write'])
+    const stub = openVault()
     const kept = await created(stub, note('Kioku primary store', 'Kioku keeps notes in one Durable Object per vault.', {
       type: 'decision',
       topic_key: 'kioku/primary-store',
@@ -499,34 +491,53 @@ describe('export and import round trip', () => {
         { op: 'append', text: '\n追記。' },
       ],
     })
-    await importOk(source.token, [
+    await importOk(connection.token, [
       { path: 'coffee/Coffee Brewing Methods.md', content: basicMemoryNote },
       { path: 'Kitchen/Pour Over Recipe.md', content: obsidianNote },
     ])
-    const first = await exportZip(source.token, from!)
+    const first = await exportZip(connection.token)
+    await emptyVault()
 
-    const target = await patConnection(['memory:read', 'memory:write'])
-    const [to] = target.vaults
     const files = first.filter(entry => entry.name.endsWith('.md')).map(entry => ({
       path: entry.name,
       content: decoder.decode(entry.data),
     }))
-    expect(await importOk(target.token, files.slice(0, 3), {}, to)).toMatchObject({ created: 3, skipped: [] })
-    expect(await importOk(target.token, files.slice(3), {}, to)).toMatchObject({ created: files.length - 3, skipped: [] })
-    const second = await exportZip(target.token, to!)
+    expect(await importOk(connection.token, files.slice(0, 3))).toMatchObject({ created: 3, skipped: [] })
+    expect(await importOk(connection.token, files.slice(3))).toMatchObject({ created: files.length - 3, skipped: [] })
+    const second = await exportZip(connection.token)
 
-    const comparable = (entries: ReadEntry[], vault: string) => entries.map((entry) => {
-      if (entry.name !== 'manifest.json') {
-        return {
-          ...entry,
-          name: entry.name.replace(`notes/${vault}/`, 'notes/<vault>/'),
-        }
-      }
-      const { exported_at: _at, vault: _vault, ...manifest } = JSON.parse(decoder.decode(entry.data)) as ExportManifest
+    const comparable = (entries: ReadEntry[]) => entries.map((entry) => {
+      if (entry.name !== 'manifest.json')
+        return entry
+      const { exported_at: _at, ...manifest } = JSON.parse(decoder.decode(entry.data)) as ExportManifest
       return { name: entry.name, manifest }
     })
     expect(files).toHaveLength(6)
-    expect(comparable(second, to!)).toEqual(comparable(first, from!))
-    expect(await importOk(target.token, files, {}, to)).toEqual({ created: 0, unchanged: 6, skipped: [] })
+    expect(comparable(second)).toEqual(comparable(first))
+    expect(await importOk(connection.token, files)).toEqual({ created: 0, unchanged: 6, skipped: [] })
+  })
+
+  it('imports an export from before Kioku had one vault (notes/personal/<path>.md) at the paths of the frontmatter', async () => {
+    const connection = await patConnection(['memory:read', 'memory:write'])
+    const stub = openVault()
+    await created(stub, note('Kioku primary store', 'One Durable Object.', { type: 'decision' }))
+    await created(stub, note('Mirror', 'A note at the top level.', { path: 'mirror' }))
+    await created(stub, note('Kioku mirror', 'A note under personal/.', { path: 'personal/mirror' }))
+    const first = await exportZip(connection.token)
+    await emptyVault()
+    const oldLayout = first.filter(entry => entry.name.endsWith('.md')).map(entry => ({
+      path: entry.name.replace(/^notes\//u, 'notes/personal/'),
+      content: decoder.decode(entry.data),
+    }))
+    expect(oldLayout.map(file => file.path).sort()).toEqual([
+      'notes/personal/decision/kioku-primary-store.md',
+      'notes/personal/mirror.md',
+      'notes/personal/personal/mirror.md',
+    ])
+
+    expect(await importOk(connection.token, oldLayout)).toEqual({ created: 3, unchanged: 0, skipped: [] })
+
+    const { items } = await openVault().list(actor, { sort: 'title' })
+    expect(items.map(item => item.path).sort()).toEqual(['decision/kioku-primary-store', 'mirror', 'personal/mirror'])
   })
 })

@@ -9,11 +9,10 @@ import { hasScopes } from '../auth/scopes'
 import { COLLECTION_REQUEST_MAX_BYTES, collectionFilesBody, collectionNameSchema, collectionPlanBody, collectionPutBody, collectionRemoveBody } from '../vault/collections'
 import { vaultStub } from '../vault/stub'
 import { readCapped } from './import'
-import { authenticatePat, noStore, patError, refuseVault } from './pat'
+import { authenticatePat, noStore, patError, refuseScope } from './pat'
 
 interface Access {
   record: TokenRecord
-  vault: string
   name: string
 }
 
@@ -26,8 +25,7 @@ async function access(env: Env, request: Request, scope: MemoryScope, name: stri
   if (authenticated instanceof Response)
     return authenticated
   const { record } = authenticated
-  const vault = new URL(request.url).searchParams.get('vault') ?? record.vaults[0]!
-  const refused = refuseVault(record, scope, vault)
+  const refused = refuseScope(record, scope)
   if (refused)
     return refused
   if (name !== undefined) {
@@ -35,7 +33,7 @@ async function access(env: Env, request: Request, scope: MemoryScope, name: stri
     if (!parsed.success)
       return patError('invalid_request', `Collection name ${JSON.stringify(name)}: ${parsed.error.issues[0]!.message}.`, 400)
   }
-  return { record, vault, name: name ?? '' }
+  return { record, name: name ?? '' }
 }
 
 async function readBody<T extends z.ZodType>(request: Request, schema: T): Promise<z.output<T> | Response> {
@@ -73,7 +71,7 @@ export function collectionRoutes() {
     const allowed = await access(c.env, c.req.raw, 'memory:read', undefined)
     if (allowed instanceof Response)
       return allowed
-    return c.json({ collections: await vaultStub(c.env, allowed.vault).collections() }, 200, noStore)
+    return c.json({ collections: await vaultStub(c.env).collections() }, 200, noStore)
   })
 
   app.put('/api/collections/:name', async (c) => {
@@ -83,7 +81,7 @@ export function collectionRoutes() {
     const body = await readBody(c.req.raw, collectionPutBody)
     if (body instanceof Response)
       return body
-    const result = await vaultStub(c.env, allowed.vault).putCollection({
+    const result = await vaultStub(c.env).putCollection({
       name: allowed.name,
       ...body,
       admin: hasScopes(allowed.record.scopes, ['memory:admin']),
@@ -102,7 +100,7 @@ export function collectionRoutes() {
     const body = await readBody(c.req.raw, collectionPlanBody)
     if (body instanceof Response)
       return body
-    const plan = await vaultStub(c.env, allowed.vault).planCollection({ name: allowed.name, ...body })
+    const plan = await vaultStub(c.env).planCollection({ name: allowed.name, ...body })
     return plan === null
       ? missing(allowed.name)
       : c.json(plan, 200, noStore)
@@ -115,7 +113,7 @@ export function collectionRoutes() {
     const body = await readBody(c.req.raw, collectionFilesBody)
     if (body instanceof Response)
       return body
-    const results = await vaultStub(c.env, allowed.vault).uploadCollectionFiles(patActor(allowed.record), { name: allowed.name, ...body })
+    const results = await vaultStub(c.env).uploadCollectionFiles(patActor(allowed.record), { name: allowed.name, ...body })
     return results === null
       ? missing(allowed.name)
       : c.json({ results }, 200, noStore)
@@ -128,7 +126,7 @@ export function collectionRoutes() {
     const body = await readBody(c.req.raw, collectionRemoveBody)
     if (body instanceof Response)
       return body
-    const removed = await vaultStub(c.env, allowed.vault).removeCollectionFiles(patActor(allowed.record), { name: allowed.name, ...body })
+    const removed = await vaultStub(c.env).removeCollectionFiles(patActor(allowed.record), { name: allowed.name, ...body })
     return removed === null
       ? missing(allowed.name)
       : c.json(removed, 200, noStore)
@@ -138,7 +136,7 @@ export function collectionRoutes() {
     const allowed = await access(c.env, c.req.raw, 'memory:write', c.req.param('name'))
     if (allowed instanceof Response)
       return allowed
-    const removed = await vaultStub(c.env, allowed.vault).deleteCollection(patActor(allowed.record), allowed.name)
+    const removed = await vaultStub(c.env).deleteCollection(patActor(allowed.record), allowed.name)
     return removed === null
       ? missing(allowed.name)
       : c.json(removed, 200, noStore)

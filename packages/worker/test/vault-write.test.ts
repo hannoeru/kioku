@@ -1,23 +1,7 @@
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
-import { env } from 'cloudflare:workers'
 import { assert, describe, expect, it } from 'vitest'
 import drizzleMigrations from '../drizzle/migrations.js'
-import { vaultStub } from '../src/vault/stub'
-import { actor, captureJobs, created, note, openVault, rejection, testVaultName } from './fixtures/vault'
-
-describe('vault stub', () => {
-  it('rejects a vault name outside ^[a-z][a-z0-9-]{0,31}$', () => {
-    for (const name of [
-      '',
-      'Personal',
-      '1vault',
-      'a'.repeat(33),
-      'my_vault',
-    ])
-      expect(() => vaultStub(env, name)).toThrow(/invalid vault name/)
-    expect(() => vaultStub(env, 'personal')).not.toThrow()
-  })
-})
+import { actor, captureJobs, created, note, openVault, rejection } from './fixtures/vault'
 
 describe('migrations', () => {
   it('creates every table and both fts tables on a fresh vault', async () => {
@@ -37,10 +21,9 @@ describe('migrations', () => {
   })
 
   it('runs each migration one time and keeps notes when the object restarts', async () => {
-    const name = testVaultName()
-    const { id } = await created(openVault(name), note('Restart survivor', 'Body.'))
-    await evictDurableObject(openVault(name))
-    const vault = openVault(name)
+    const { id } = await created(openVault(), note('Restart survivor', 'Body.'))
+    await evictDurableObject(openVault())
+    const vault = openVault()
     const migrations = await runInDurableObject(vault, (_instance, state) =>
       state.storage.sql.exec<{ count: number }>('SELECT count(*) AS count FROM __drizzle_migrations').one().count)
     expect(migrations).toBe(drizzleMigrations.journal.entries.length)

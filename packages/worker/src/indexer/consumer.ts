@@ -8,7 +8,6 @@ import { deleteOwnMirrorAt, writeMirror } from './mirror'
 import { syncVectors } from './vectors'
 
 const jobTarget = {
-  vault: z.string().min(1),
   noteId: z.string().min(1),
   version: z.int().positive(),
 }
@@ -35,7 +34,7 @@ export interface DerivedInput extends Derived {
 }
 
 export interface IndexerDeps extends VectorDeps {
-  applyDerived: (vault: string, input: DerivedInput) => Promise<ReturnType<VaultDurableObject['applyDerived']>>
+  applyDerived: (input: DerivedInput) => Promise<ReturnType<VaultDurableObject['applyDerived']>>
   bucket: R2Bucket
 }
 
@@ -43,9 +42,9 @@ export function indexerDeps(env: Env): IndexerDeps {
   return {
     bucket: env.MIRROR,
     ai: env.AI,
-    loadNote: (vault, id) => vaultStub(env, vault).indexNote(id),
-    applyDerived: (vault, input) => vaultStub(env, vault).applyDerived(input),
-    applyChunks: (vault, input) => vaultStub(env, vault).applyChunks(input),
+    loadNote: id => vaultStub(env).indexNote(id),
+    applyDerived: input => vaultStub(env).applyDerived(input),
+    applyChunks: input => vaultStub(env).applyChunks(input),
   }
 }
 
@@ -59,7 +58,6 @@ export function retryDelaySeconds(attempts: number): number {
 // The messages of one note run as one job, so that two quick edits of a note do not load, embed and mirror the same version
 // twice. A delete wins, because a later upsert of a deleted note has nothing to load.
 interface NoteWork {
-  vault: string
   noteId: string
   deletePaths: string[] | null
   previousPaths: string[]
@@ -76,15 +74,13 @@ function groupByNote(messages: readonly Message<unknown>[]): NoteWork[] {
       continue
     }
     const job = parsed.data
-    const key = `${job.vault}\0${job.noteId}`
-    const work = groups.get(key) ?? {
-      vault: job.vault,
+    const work = groups.get(job.noteId) ?? {
       noteId: job.noteId,
       deletePaths: null,
       previousPaths: [],
       messages: [],
     }
-    groups.set(key, work)
+    groups.set(job.noteId, work)
     work.messages.push({ message, job })
     if (job.op === 'delete') {
       work.deletePaths = [
@@ -142,29 +138,29 @@ function isRefusedInput(error: unknown): boolean {
   return error instanceof Error && error.message.startsWith('invalid input:')
 }
 
-async function runWork({ vault, noteId, deletePaths, previousPaths }: NoteWork, deps: IndexerDeps): Promise<void> {
+async function runWork({ noteId, deletePaths, previousPaths }: NoteWork, deps: IndexerDeps): Promise<void> {
   if (deletePaths !== null) {
     for (const path of deletePaths)
-      await deleteOwnMirrorAt(deps.bucket, vault, path, noteId)
+      await deleteOwnMirrorAt(deps.bucket, path, noteId)
     return
   }
-  const indexed = await deps.loadNote(vault, noteId)
+  const indexed = await deps.loadNote(noteId)
   if (!indexed)
     return
   const { note } = indexed
-  await writeMirror(deps.bucket, vault, note)
+  await writeMirror(deps.bucket, note)
   for (const path of previousPaths) {
     if (path !== note.path)
-      await deleteOwnMirrorAt(deps.bucket, vault, path, note.id)
+      await deleteOwnMirrorAt(deps.bucket, path, note.id)
   }
-  const derived = await deps.applyDerived(vault, {
+  const derived = await deps.applyDerived({
     noteId: note.id,
     version: note.version,
     ...extractDerived(note.body),
   })
   if (derived.status === 'not_found') {
-    await deleteOwnMirrorAt(deps.bucket, vault, note.path, note.id)
+    await deleteOwnMirrorAt(deps.bucket, note.path, note.id)
     return
   }
-  await syncVectors(vault, indexed, deps)
+  await syncVectors(indexed, deps)
 }

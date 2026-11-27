@@ -6,14 +6,13 @@ import { useApi } from './client'
 
 export const keys = {
   session: ['session'] as const,
-  vaults: ['vaults'] as const,
-  notes: (vault: string) => ['notes', vault] as const,
-  search: (vault: string) => ['search', vault] as const,
-  graph: (vault: string) => ['graph', vault] as const,
-  note: (vault: string, id: string) => ['note', vault, id] as const,
-  audit: (vault: string) => ['audit', vault] as const,
-  vaultStatus: (vault: string) => ['vault-status', vault] as const,
-  drift: (vault: string) => ['drift', vault] as const,
+  notes: ['notes'] as const,
+  search: ['search'] as const,
+  graph: ['graph'] as const,
+  note: (id: string) => ['note', id] as const,
+  audit: ['audit'] as const,
+  status: ['status'] as const,
+  drift: ['drift'] as const,
   health: ['health'] as const,
   tokens: ['tokens'] as const,
   clients: ['clients'] as const,
@@ -38,42 +37,23 @@ export function useSession() {
   })
 }
 
-export function useVaults() {
-  const api = useApi()
-  return useQuery({
-    queryKey: keys.vaults,
-    queryFn: () => api.vaults().then(response => response.vaults),
-  })
-}
-
-// The session lists the registered vaults for the router and the vault switcher, so a change to the
-// registry reloads it as well.
-export function useVaultsChanged() {
-  const api = useApi()
-  const queryClient = useQueryClient()
-  return async () => {
-    queryClient.setQueryData(keys.session, await api.session())
-    await queryClient.invalidateQueries({ queryKey: keys.vaults })
-  }
-}
-
 export function useNoteChanged() {
   const queryClient = useQueryClient()
-  return (vault: string, id: string) => Promise.all([
+  return (id: string) => Promise.all([
     queryClient.invalidateQueries({
-      queryKey: keys.note(vault, id),
+      queryKey: keys.note(id),
     }),
     queryClient.invalidateQueries({
-      queryKey: keys.notes(vault),
+      queryKey: keys.notes,
     }),
     queryClient.invalidateQueries({
-      queryKey: keys.search(vault),
+      queryKey: keys.search,
     }),
     queryClient.invalidateQueries({
-      queryKey: keys.audit(vault),
+      queryKey: keys.audit,
     }),
     queryClient.invalidateQueries({
-      queryKey: keys.graph(vault),
+      queryKey: keys.graph,
     }),
   ])
 }

@@ -7,7 +7,7 @@ import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, posix, resolve } from 'node:path'
 import { defineCommand } from 'citty'
 import { z } from 'zod'
-import { api, callTool, connect, HttpFailure } from './connection.ts'
+import { api, connect, HttpFailure } from './connection.ts'
 import { batches, markdownFiles } from './files.ts'
 import { originArg } from './memory.ts'
 
@@ -21,7 +21,6 @@ const descriptionSchema = z.string().max(200).regex(/^[^\r\n]*$/, 'use one line'
 
 const collectionSchema = z.object({
   name: collectionNameSchema,
-  vault: z.string().min(1),
   origin: z.string().min(1),
   dir: z.string().refine(isAbsolute, 'use an absolute path'),
   glob: z.string().min(1),
@@ -131,12 +130,12 @@ function route(collection: Collection, suffix = ''): string {
 }
 
 async function putCollection(session: Session, connection: Connection, collection: Collection): Promise<void> {
-  await api(session, connection, 'PUT', route(collection), { vault: collection.vault }, { description: collection.description })
+  await api(session, connection, 'PUT', route(collection), {}, { description: collection.description })
 }
 
 export async function syncCollection(session: Session, token: string | undefined, collection: Collection): Promise<SyncSummary> {
   const connection = connect(session, collection.origin, token)
-  const query = { vault: collection.vault }
+  const query = {}
   const { files, symlinks } = await localFiles(collection)
   if (files.length > PLAN_MAX_FILES)
     throw new Error(`${collection.dir} has ${files.length} files that match ${collection.glob}; a collection holds at most ${PLAN_MAX_FILES}. Pass a narrower --glob.`)
@@ -189,7 +188,6 @@ export async function syncCollection(session: Session, token: string | undefined
 export interface AddOptions {
   dir: string
   name: string
-  vault?: string
   description?: string
   glob?: string
   origin: string | undefined
@@ -207,10 +205,8 @@ export async function addCollection(deps: AgentDeps, options: AddOptions): Promi
   if (!(await stat(dir).catch(() => undefined))?.isDirectory())
     throw new Error(`${dir} is not a folder.`)
   const connection = connect(deps.session, options.origin, deps.env.KIOKU_TOKEN)
-  const vault = options.vault ?? firstVault(await callTool(deps.session, connection, 'memory_status', {}))
   const collection: Collection = {
     name: name.data,
-    vault,
     origin: connection.origin,
     dir,
     glob: options.glob ?? DEFAULT_GLOB,
@@ -218,8 +214,8 @@ export async function addCollection(deps: AgentDeps, options: AddOptions): Promi
   }
   const config = await readConfig(file)
   const existing = config.collections.find(entry => entry.name === collection.name)
-  if (existing && (existing.origin !== collection.origin || existing.vault !== collection.vault))
-    throw new Error(`The collection ${collection.name} exists for the vault ${existing.vault} at ${existing.origin}. Run kioku collection remove ${collection.name} first, or use another --name.`)
+  if (existing && existing.origin !== collection.origin)
+    throw new Error(`The collection ${collection.name} exists at ${existing.origin}. Run kioku collection remove ${collection.name} first, or use another --name.`)
   await putCollection(deps.session, connection, collection)
   await writeConfig(file, {
     collections: existing
@@ -230,15 +226,8 @@ export async function addCollection(deps: AgentDeps, options: AddOptions): Promi
   })
   deps.session.say(`${existing
     ? 'Updated'
-    : 'Added'} the collection ${collection.name} (vault ${vault}) in ${file}.`)
+    : 'Added'} the collection ${collection.name} in ${file}.`)
   return syncCollection(deps.session, deps.env.KIOKU_TOKEN, collection)
-}
-
-function firstVault(status: { structured: Record<string, unknown> }): string {
-  const vault = (status.structured.vaults as { name: string }[] | undefined)?.[0]?.name
-  if (!vault)
-    throw new Error('memory_status returned no vault for KIOKU_TOKEN. Pass --vault.')
-  return vault
 }
 
 function selected(config: CollectionsConfig, names: string[]): Collection[] {
@@ -266,7 +255,7 @@ export async function removeCollection(deps: AgentDeps, name: string): Promise<n
   const config = await readConfig(file)
   const [collection] = selected(config, [name])
   const connection = connect(deps.session, collection!.origin, deps.env.KIOKU_TOKEN)
-  const { archived } = await api<{ archived: number }>(deps.session, connection, 'DELETE', route(collection!), { vault: collection!.vault }).catch((error: unknown) => {
+  const { archived } = await api<{ archived: number }>(deps.session, connection, 'DELETE', route(collection!), {}).catch((error: unknown) => {
     if (error instanceof HttpFailure && error.status === 404)
       return { archived: 0 }
     throw error
@@ -274,7 +263,7 @@ export async function removeCollection(deps: AgentDeps, name: string): Promise<n
   await writeConfig(file, {
     collections: config.collections.filter(entry => entry.name !== name),
   })
-  deps.session.say(`Removed the collection ${name}: archived ${archived} notes in the vault ${collection!.vault}. The files in ${collection!.dir} stay as they are.`)
+  deps.session.say(`Removed the collection ${name}: archived ${archived} notes. The files in ${collection!.dir} stay as they are.`)
   return archived
 }
 
@@ -289,15 +278,14 @@ export async function listCollections(deps: AgentDeps, json: boolean): Promise<v
   const file = configFile(deps.env)
   const { collections } = await readConfig(file)
   const remote = new Map<string, RemoteCollection>()
-  for (const key of new Set(collections.map(entry => `${entry.origin} ${entry.vault}`))) {
-    const [origin, vault] = key.split(' ') as [string, string]
+  for (const origin of new Set(collections.map(entry => entry.origin))) {
     const connection = connect(deps.session, origin, deps.env.KIOKU_TOKEN)
-    const answer = await api<{ collections: RemoteCollection[] }>(deps.session, connection, 'GET', '/api/collections', { vault })
+    const answer = await api<{ collections: RemoteCollection[] }>(deps.session, connection, 'GET', '/api/collections', {})
     for (const entry of answer.collections)
-      remote.set(`${key} ${entry.name}`, entry)
+      remote.set(`${origin} ${entry.name}`, entry)
   }
   const rows = collections.map((entry) => {
-    const server = remote.get(`${entry.origin} ${entry.vault} ${entry.name}`)
+    const server = remote.get(`${entry.origin} ${entry.name}`)
     return {
       ...entry,
       files: server?.files ?? null,
@@ -313,7 +301,7 @@ export async function listCollections(deps: AgentDeps, json: boolean): Promise<v
     return
   }
   for (const row of rows) {
-    deps.session.say(`${row.name} (vault ${row.vault} at ${row.origin}): ${row.dir}, glob ${row.glob}, ${row.files === null
+    deps.session.say(`${row.name} (at ${row.origin}): ${row.dir}, glob ${row.glob}, ${row.files === null
       ? 'not on the server; run kioku collection sync'
       : `${row.files} files, synced ${row.updated_at}`}${row.description
       ? `\n  ${row.description}`
@@ -323,11 +311,10 @@ export async function listCollections(deps: AgentDeps, json: boolean): Promise<v
 
 export function collectionCommand(deps: AgentDeps) {
   const add = defineCommand({
-    meta: { name: 'add', description: 'Add a local folder of Markdown files as a read-only collection in a vault, and sync it. Reads the token from KIOKU_TOKEN.' },
+    meta: { name: 'add', description: 'Add a local folder of Markdown files as a read-only collection, and sync it. Reads the token from KIOKU_TOKEN.' },
     args: {
       dir: { type: 'positional', required: true, description: 'Folder of Markdown files.' },
       name: { type: 'string', required: true, description: 'Collection name: lowercase letters, digits and "-". Its notes get the path <name>/<file path without .md>.' },
-      vault: { type: 'string', description: 'Vault of the collection (default: the first vault of the token).' },
       description: { type: 'string', description: 'One line of at most 200 characters that tells agents what the collection holds.' },
       glob: { type: 'string', description: `Files to sync, relative to the folder (default: ${DEFAULT_GLOB}).` },
       origin: originArg,
@@ -336,7 +323,6 @@ export function collectionCommand(deps: AgentDeps) {
       await addCollection(deps, {
         dir: args.dir,
         name: args.name,
-        vault: args.vault,
         description: args.description,
         glob: args.glob,
         origin: args.origin ?? deps.env.KIOKU_ORIGIN,
@@ -371,7 +357,7 @@ export function collectionCommand(deps: AgentDeps) {
     },
   })
   return defineCommand({
-    meta: { name: 'collection', description: 'Keep local folders of Markdown files in step with read-only collections in a vault.' },
+    meta: { name: 'collection', description: 'Keep local folders of Markdown files in step with read-only collections.' },
     subCommands: { add, list, sync, remove },
   })
 }

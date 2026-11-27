@@ -8,17 +8,15 @@ import { keys, useNoteChanged } from '../api/queries'
 import NoteBadges from '../components/notes/NoteBadges.vue'
 import NoteForgetModal from '../components/notes/NoteForgetModal.vue'
 import QueryError from '../components/QueryError.vue'
-import { useVault } from '../composables/useVault'
 import { signInAgainAction } from '../lib/session'
 
 const api = useApi()
 const route = useRoute()
-const vault = useVault()
 const id = computed(() => String(route.params.id))
 
 const note = useQuery(() => ({
-  queryKey: keys.note(vault.value, id.value),
-  queryFn: () => api.note(vault.value, id.value).then(response => response.note),
+  queryKey: keys.note(id.value),
+  queryFn: () => api.note(id.value).then(response => response.note),
 }))
 
 const forgetOpen = shallowRef(false)
@@ -28,12 +26,12 @@ const toast = useToast()
 const noteChanged = useNoteChanged()
 const canUnarchive = computed(() => !readOnly.value && note.data.value?.status === 'archived' && !note.data.value.superseded_by)
 const unarchive = useMutation({
-  mutationFn: (version: number) => api.unarchiveNote(vault.value, id.value, { if_version: version }),
+  mutationFn: (version: number) => api.unarchiveNote(id.value, { if_version: version }),
   onSuccess: async (result) => {
     toast.add(result.status === 'unarchived'
       ? { title: 'Active again.', description: 'Search and agents see this note again.', color: 'success', icon: 'i-tabler-arrow-back-up' }
       : { title: 'This note changed. Check it and try again.', color: 'warning', icon: 'i-tabler-alert-square-rounded' })
-    await noteChanged(vault.value, id.value)
+    await noteChanged(id.value)
   },
   onError: (error) => {
     toast.add({
@@ -52,11 +50,11 @@ const tabs = computed<NavigationMenuItem[]>(() => [
   { label: 'History', icon: 'i-tabler-clock', name: 'note-history' },
 ].map(({ name, ...tab }) => ({
   ...tab,
-  to: { name, params: { vault: vault.value, id: id.value }, query: route.query },
+  to: { name, params: { id: id.value }, query: route.query },
   exact: true,
 })))
 
-const listLink = computed(() => ({ name: 'notes', params: { vault: vault.value }, query: route.query }))
+const listLink = computed(() => ({ name: 'notes', query: route.query }))
 </script>
 
 <template>
@@ -74,7 +72,7 @@ const listLink = computed(() => ({ name: 'notes', params: { vault: vault.value }
               icon="i-tabler-chart-dots-3"
               color="neutral"
               variant="ghost"
-              :to="{ name: 'graph', params: { vault }, query: { focus: id } }"
+              :to="{ name: 'graph', query: { focus: id } }"
               aria-label="Show in graph"
             />
           </UTooltip>
@@ -83,7 +81,7 @@ const listLink = computed(() => ({ name: 'notes', params: { vault: vault.value }
               icon="i-tabler-list-check"
               color="neutral"
               variant="ghost"
-              :to="{ name: 'activity', params: { vault }, query: { note_id: id } }"
+              :to="{ name: 'activity', query: { note_id: id } }"
               aria-label="Activity of this note"
             />
           </UTooltip>
@@ -132,7 +130,7 @@ const listLink = computed(() => ({ name: 'notes', params: { vault: vault.value }
             variant="subtle"
             icon="i-tabler-refresh"
             title="A newer note replaces this one."
-            :actions="[{ label: 'Open the newer note', color: 'warning', variant: 'outline', to: { name: 'note', params: { vault, id: note.data.value.superseded_by } } }]"
+            :actions="[{ label: 'Open the newer note', color: 'warning', variant: 'outline', to: { name: 'note', params: { id: note.data.value.superseded_by } } }]"
             orientation="horizontal"
           />
           <UAlert
@@ -145,9 +143,9 @@ const listLink = computed(() => ({ name: 'notes', params: { vault: vault.value }
           />
         </header>
         <RouterView v-slot="{ Component }">
-          <component :is="Component" :key="id" :note="note.data.value" :vault="vault" />
+          <component :is="Component" :key="id" :note="note.data.value" />
         </RouterView>
-        <NoteForgetModal v-model:open="forgetOpen" :note="note.data.value" :vault="vault" />
+        <NoteForgetModal v-model:open="forgetOpen" :note="note.data.value" />
       </template>
     </template>
   </UDashboardPanel>

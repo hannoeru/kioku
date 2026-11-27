@@ -14,7 +14,7 @@ import QueryError from '../../components/QueryError.vue'
 import { changedFields, editOps, fieldLabels, noteFields, rebaseDraft } from '../../lib/edit'
 import { parseTags } from '../../lib/format'
 
-const props = defineProps<{ note: Note, vault: string }>()
+const props = defineProps<{ note: Note }>()
 
 const api = useApi()
 const toast = useToast()
@@ -76,7 +76,7 @@ watch(() => props.note, (note) => {
 })
 
 const save = useMutation({
-  mutationFn: () => api.editNote(props.vault, props.note.id, { if_version: base.value.version, ops: ops.value }),
+  mutationFn: () => api.editNote(props.note.id, { if_version: base.value.version, ops: ops.value }),
   onSuccess: async (result) => {
     outcome.value = result
     if (result.status === 'conflict') {
@@ -92,7 +92,7 @@ const save = useMutation({
     else {
       toast.add({ title: 'The server already had this text. Nothing changed.', icon: 'i-tabler-info-square-rounded' })
     }
-    await noteChanged(props.vault, props.note.id)
+    await noteChanged(props.note.id)
   },
 })
 

@@ -9,7 +9,7 @@ import { dedupText, embedQueries } from '../search/semantic'
 import { parseImportFile } from '../vault/import'
 import { vaultStub } from '../vault/stub'
 import { byteLength } from '../vault/text'
-import { authenticatePat, noStore, patError, refuseVault } from './pat'
+import { authenticatePat, noStore, patError, refuseScope } from './pat'
 import { IMPORT_FILE_MAX_BYTES, IMPORT_REQUEST_MAX_BYTES, importBody } from './v1/contract'
 
 type ImportBody = z.output<typeof importBody>
@@ -65,21 +65,21 @@ export async function readImportBody(request: Request): Promise<ParsedBody> {
 
 // The duplicate check vectors of the texts, in as few Workers AI calls as the batch limits allow. A failed batch falls
 // back to the keyword check for its files.
-async function meaningVectors(env: Env, vault: string, texts: string[]): Promise<(number[] | undefined)[]> {
+async function meaningVectors(env: Env, texts: string[]): Promise<(number[] | undefined)[]> {
   const vectors: (number[] | undefined)[] = []
   for (const batch of embedBatches(texts)) {
     try {
       vectors.push(...await embedQueries(env.AI, batch))
     }
     catch (error) {
-      console.error('semantic duplicate check failed during import; using keyword only', { vault, error })
+      console.error('semantic duplicate check failed during import; using keyword only', { error })
       vectors.push(...batch.map(() => undefined))
     }
   }
   return vectors
 }
 
-export async function importFiles(env: Env, actor: Actor, vault: string, { files, on_duplicate }: ImportBody): Promise<ImportResult> {
+export async function importFiles(env: Env, actor: Actor, { files, on_duplicate }: ImportBody): Promise<ImportResult> {
   const result: ImportResult = { created: 0, unchanged: 0, skipped: [] }
   const candidates = files.map((file) => {
     const bytes = byteLength(file.content)
@@ -100,9 +100,9 @@ export async function importFiles(env: Env, actor: Actor, vault: string, { files
           text: dedupText(candidate.note.title, candidate.note.body),
         },
       ])
-  const found = await meaningVectors(env, vault, checked.map(entry => entry.text))
+  const found = await meaningVectors(env, checked.map(entry => entry.text))
   const vectors = new Map(checked.map((entry, at) => [entry.index, found[at]]))
-  const stub = vaultStub(env, vault)
+  const stub = vaultStub(env)
   for (const [index, candidate] of candidates.entries()) {
     const { path } = files[index]!
     if (candidate instanceof Error) {
@@ -138,8 +138,7 @@ export function importRoutes() {
     if (access instanceof Response)
       return access
     const { record } = access
-    const vault = c.req.query('vault') ?? record.vaults[0]!
-    const refused = refuseVault(record, 'memory:write', vault)
+    const refused = refuseScope(record, 'memory:write')
     if (refused)
       return refused
     const parsed = await readImportBody(c.req.raw)
@@ -151,7 +150,7 @@ export function importRoutes() {
       tokenId: record.id,
       githubId: record.githubId,
     }
-    return c.json(await importFiles(c.env, actor, vault, parsed.body), 200, noStore)
+    return c.json(await importFiles(c.env, actor, parsed.body), 200, noStore)
   })
 
   return app

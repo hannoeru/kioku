@@ -1,7 +1,7 @@
 import type { AuthBindings } from '../auth/routes'
 import { Hono } from 'hono'
 import { vaultStub } from '../vault/stub'
-import { authenticatePat, noStore, refuseVault } from './pat'
+import { authenticatePat, noStore, refuseScope } from './pat'
 
 export function reindexRoutes() {
   const app = new Hono<{ Bindings: AuthBindings }>()
@@ -10,13 +10,11 @@ export function reindexRoutes() {
     const access = await authenticatePat(c.env, c.req.header('Authorization'))
     if (access instanceof Response)
       return access
-    const { record } = access
-    const vault = c.req.query('vault') ?? record.vaults[0]!
-    const refused = refuseVault(record, 'memory:admin', vault)
+    const refused = refuseScope(access.record, 'memory:admin')
     if (refused)
       return refused
-    const { enqueued } = await vaultStub(c.env, vault).reindex()
-    return c.json({ vault, enqueued }, 200, noStore)
+    const { enqueued } = await vaultStub(c.env).reindex()
+    return c.json({ enqueued }, 200, noStore)
   })
 
   return app

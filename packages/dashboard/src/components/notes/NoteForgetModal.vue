@@ -10,7 +10,7 @@ import { useReturnFocus } from '../../composables/useReturnFocus'
 import { formatDate } from '../../lib/format'
 import QueryError from '../QueryError.vue'
 
-const props = defineProps<{ note: Note, vault: string }>()
+const props = defineProps<{ note: Note }>()
 
 const open = defineModel<boolean>('open', { required: true })
 const { content } = useReturnFocus(open)
@@ -39,20 +39,20 @@ const canDelete = computed(() => deleteSchema.safeParse(remove).success)
 const archived = computed(() => props.note.status === 'archived')
 
 const forget = useMutation({
-  mutationFn: (body: ForgetNoteBody) => api.forgetNote(props.vault, props.note.id, body),
+  mutationFn: (body: ForgetNoteBody) => api.forgetNote(props.note.id, body),
   onSuccess: async (result, body) => {
     if (body.mode === 'archive') {
       const outcome = result.results[0]?.result
       toast.add({ title: outcome === 'archived' ? 'Archived.' : 'This note was already archived.', color: 'success', icon: 'i-tabler-archive' })
       open.value = false
-      await noteChanged(props.vault, props.note.id)
+      await noteChanged(props.note.id)
       return
     }
     deleted.value = result.residual_copies
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: keys.notes(props.vault) }),
-      queryClient.invalidateQueries({ queryKey: keys.search(props.vault) }),
-      queryClient.invalidateQueries({ queryKey: keys.audit(props.vault) }),
+      queryClient.invalidateQueries({ queryKey: keys.notes }),
+      queryClient.invalidateQueries({ queryKey: keys.search }),
+      queryClient.invalidateQueries({ queryKey: keys.audit }),
     ])
   },
 })
@@ -61,8 +61,8 @@ async function onOpenChange(value: boolean) {
   open.value = value
   if (value || !deleted.value)
     return
-  await router.replace({ name: 'notes', params: { vault: props.vault }, query: route.query })
-  queryClient.removeQueries({ queryKey: keys.note(props.vault, props.note.id) })
+  await router.replace({ name: 'notes', query: route.query })
+  queryClient.removeQueries({ queryKey: keys.note(props.note.id) })
 }
 </script>
 
@@ -70,7 +70,7 @@ async function onOpenChange(value: boolean) {
   <UModal
     :open="open"
     :title="deleted ? 'Note deleted' : 'Archive or delete'"
-    :description="deleted ? `Kioku deleted “${props.note.title}” from the vault ${props.vault}.` : props.note.title"
+    :description="deleted ? `Kioku deleted “${props.note.title}”.` : props.note.title"
     :dismissible="!forget.isPending.value"
     :content="content"
     @update:open="onOpenChange"

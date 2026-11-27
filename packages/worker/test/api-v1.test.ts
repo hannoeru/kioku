@@ -2,15 +2,13 @@ import type { Dashboard } from './fixtures/session'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import { isClientRevoked } from '../src/auth/revoked'
-import { vaultRegistry } from '../src/vault/registry'
 import { vaultStub } from '../src/vault/stub'
 import { call, oauthConnection, origin, owner, patConnection, rpc, tool } from './fixtures/mcp'
 import { indexVectors, storeVectors, vectorOf } from './fixtures/semantic'
 import { api, dashboard, sessionBrowser } from './fixtures/session'
-import { actor, captureJobs, created, holdJobs, note, openVault, testVaultName } from './fixtures/vault'
+import { actor, captureJobs, created, holdJobs, note, openVault } from './fixtures/vault'
 import { readZip } from './fixtures/zip'
 
-const vault = 'personal'
 const zeroId = '01J00000000000000000000000'
 
 function unique(): string {
@@ -22,7 +20,7 @@ function hex64(): string {
 }
 
 async function createNote(session: Dashboard, title: string, body: string, extra: Record<string, unknown> = {}): Promise<{ id: string, version: number, path: string }> {
-  const response = await api(session, `/vaults/${vault}/notes`, {
+  const response = await api(session, `/notes`, {
     method: 'POST',
     body: {
       title,
@@ -38,7 +36,7 @@ async function createNote(session: Dashboard, title: string, body: string, extra
 }
 
 async function edit(session: Dashboard, id: string, ifVersion: number, text: string): Promise<any> {
-  const response = await api(session, `/vaults/${vault}/notes/${id}`, {
+  const response = await api(session, `/notes/${id}`, {
     method: 'PATCH',
     body: {
       if_version: ifVersion,
@@ -63,27 +61,27 @@ async function apiError(response: Response, status: number, error: string): Prom
 const id = zeroId
 const readRoutes = [
   '/session',
-  `/vaults/${vault}/notes`,
-  `/vaults/${vault}/search?q=anything`,
-  `/vaults/${vault}/graph`,
-  `/vaults/${vault}/notes/${id}`,
-  `/vaults/${vault}/notes/${id}/versions`,
-  `/vaults/${vault}/notes/${id}/versions/1`,
-  `/vaults/${vault}/audit`,
-  `/vaults/${vault}/status`,
-  `/vaults/${vault}/export`,
+  `/notes`,
+  `/search?q=anything`,
+  `/graph`,
+  `/notes/${id}`,
+  `/notes/${id}/versions`,
+  `/notes/${id}/versions/1`,
+  `/audit`,
+  `/status`,
+  `/export`,
   '/tokens',
   '/clients',
 ]
 const writeRoutes: [string, string, unknown][] = [
   [
     'POST',
-    `/vaults/${vault}/notes`,
+    `/notes`,
     { title: 'A', body: 'B', type: 'fact' },
   ],
   [
     'PATCH',
-    `/vaults/${vault}/notes/${id}`,
+    `/notes/${id}`,
     {
       if_version: 1,
       ops: [
@@ -93,17 +91,17 @@ const writeRoutes: [string, string, unknown][] = [
   ],
   [
     'POST',
-    `/vaults/${vault}/notes/${id}/restore`,
+    `/notes/${id}/restore`,
     { version: 1, if_version: 1 },
   ],
   [
     'POST',
-    `/vaults/${vault}/notes/${id}/unarchive`,
+    `/notes/${id}/unarchive`,
     { if_version: 1 },
   ],
   [
     'POST',
-    `/vaults/${vault}/notes/${id}/forget`,
+    `/notes/${id}/forget`,
     { mode: 'archive', reason: 'test' },
   ],
   [
@@ -112,7 +110,6 @@ const writeRoutes: [string, string, unknown][] = [
     {
       name: 'n',
       scopes: ['memory:read'],
-      vaults: [vault],
     },
   ],
   ['DELETE', `/tokens/${crypto.randomUUID()}`, undefined],
@@ -140,7 +137,7 @@ describe('session auth', () => {
     await apiError(await browser.fetch(`${origin}/api/v1/session`), 401, 'unauthorized')
   })
 
-  it('returns the signed-in owner, the vaults and a CSRF token bound to the session', async () => {
+  it('returns the signed-in owner and a CSRF token bound to the session', async () => {
     const browser = await sessionBrowser()
     const response = await browser.fetch(`${origin}/api/v1/session`)
     expect(response.status).toBe(200)
@@ -149,7 +146,6 @@ describe('session auth', () => {
     expect(session).toEqual({
       login: owner.login,
       githubId: owner.githubId,
-      vaults: [vault],
       csrfToken: expect.stringMatching(/^[\w-]{43}$/),
     })
     const other = await dashboard()
@@ -189,14 +185,6 @@ describe('session auth', () => {
     }
   })
 
-  it('answers not_found for a vault that is not in the registry on every vault route', async () => {
-    const session = await dashboard()
-    for (const path of readRoutes.filter(path => path.startsWith('/vaults/')))
-      await apiError(await api(session, path.replace(`/${vault}/`, '/work/')), 404, 'not_found')
-    for (const [method, path, body] of writeRoutes.filter(([, path]) => path.startsWith('/vaults/')))
-      await apiError(await api(session, path.replace(`/${vault}/`, '/work/'), { method, body }), 404, 'not_found')
-  })
-
   it('answers 404 ApiError for an unknown API route', async () => {
     await apiError(await api(await dashboard(), '/nothing-here'), 404, 'not_found')
   })
@@ -211,7 +199,7 @@ describe('notes', () => {
       tags: ['ui'],
     })
 
-    const read = await (await api(session, `/vaults/${vault}/notes/${written.id}`)).json<any>()
+    const read = await (await api(session, `/notes/${written.id}`)).json<any>()
     expect(read.note).toMatchObject({
       id: written.id,
       title: `Dashboard note ${word}`,
@@ -221,21 +209,21 @@ describe('notes', () => {
       links: { outgoing: [], incoming: [] },
     })
 
-    const list = await (await api(session, `/vaults/${vault}/notes?path_prefix=dash/${word}/&limit=5`)).json<any>()
+    const list = await (await api(session, `/notes?path_prefix=dash/${word}/&limit=5`)).json<any>()
     expect(list.items.map((item: { id: string }) => item.id)).toEqual([written.id])
     expect(list.next_cursor).toBeNull()
 
-    const found = await (await api(session, `/vaults/${vault}/search?q=${word}&tags=ui`)).json<any>()
-    expect(found.notice, 'the note has no vectors, and other tests share the vault').toMatch(/^\d+ notes? ha(?:s|ve) no vectors yet, so search by meaning can miss/u)
+    const found = await (await api(session, `/search?q=${word}&tags=ui`)).json<any>()
+    expect(found.notice, 'the note has no vectors').toBe('1 note has no vectors yet, so search by meaning can miss it.')
     expect(found.results.map((hit: { id: string }) => hit.id)).toEqual([written.id])
-    expect((await api(session, `/vaults/${vault}/search?q=${word}&mode=keyword`)).status).toBe(400)
+    expect((await api(session, `/search?q=${word}&mode=keyword`)).status).toBe(400)
   })
 
   it('returns duplicates instead of writing when on_duplicate is "return"', async () => {
     const session = await dashboard()
     const title = `Duplicate check ${unique()}`
     await createNote(session, title, 'First.')
-    const response = await api(session, `/vaults/${vault}/notes`, {
+    const response = await api(session, `/notes`, {
       method: 'POST',
       body: { title, body: 'Second.', type: 'fact' },
     })
@@ -246,7 +234,7 @@ describe('notes', () => {
 
   it('returns status rejected for a body with a secret', async () => {
     const session = await dashboard()
-    const response = await api(session, `/vaults/${vault}/notes`, {
+    const response = await api(session, `/notes`, {
       method: 'POST',
       body: { title: `Key ${unique()}`, body: `aws configure set aws_access_key_id AKIA${'Q7RT2MXK4WZP3HNB'}`, type: 'fact' },
     })
@@ -269,8 +257,8 @@ describe('notes', () => {
 
   it('answers 404 for a note that does not exist, and 400 for an ID that is not a ULID', async () => {
     const session = await dashboard()
-    await apiError(await api(session, `/vaults/${vault}/notes/${zeroId}`), 404, 'not_found')
-    await apiError(await api(session, `/vaults/${vault}/notes/${zeroId}`, {
+    await apiError(await api(session, `/notes/${zeroId}`), 404, 'not_found')
+    await apiError(await api(session, `/notes/${zeroId}`, {
       method: 'PATCH',
       body: {
         if_version: 1,
@@ -279,7 +267,7 @@ describe('notes', () => {
         ],
       },
     }), 404, 'not_found')
-    await apiError(await api(session, `/vaults/${vault}/notes/not-a-ulid`), 400, 'invalid_request')
+    await apiError(await api(session, `/notes/not-a-ulid`), 400, 'invalid_request')
   })
 
   it('answers 409 when an edit moves a note to a path in use', async () => {
@@ -287,7 +275,7 @@ describe('notes', () => {
     const word = unique()
     const first = await createNote(session, `First ${word}`, 'One.', { path: `dash/${word}/first` })
     const second = await createNote(session, `Second ${word}`, 'Two.', { path: `dash/${word}/second` })
-    const response = await api(session, `/vaults/${vault}/notes/${second.id}`, {
+    const response = await api(session, `/notes/${second.id}`, {
       method: 'PATCH',
       body: {
         if_version: 1,
@@ -301,7 +289,7 @@ describe('notes', () => {
 
   it('answers 400 invalid_request for invalid bodies and queries', async () => {
     const session = await dashboard()
-    const notes = `/vaults/${vault}/notes`
+    const notes = `/notes`
     expect(await apiError(await api(session, notes, {
       method: 'POST',
       body: { title: '', body: 'x', type: 'fact' },
@@ -332,9 +320,9 @@ describe('notes', () => {
     }), 400, 'invalid_request')
     await apiError(await api(session, `${notes}?limit=500`), 400, 'invalid_request')
     await apiError(await api(session, `${notes}?cursor=bogus`), 400, 'invalid_request')
-    await apiError(await api(session, `/vaults/${vault}/search`), 400, 'invalid_request')
-    await apiError(await api(session, `/vaults/${vault}/audit?cursor=abc`), 400, 'invalid_request')
-    await apiError(await api(session, `/vaults/${vault}/notes/${zeroId}/versions/0`), 400, 'invalid_request')
+    await apiError(await api(session, `/search`), 400, 'invalid_request')
+    await apiError(await api(session, `/audit?cursor=abc`), 400, 'invalid_request')
+    await apiError(await api(session, `/notes/${zeroId}/versions/0`), 400, 'invalid_request')
   })
 })
 
@@ -346,7 +334,7 @@ describe('history and restore', () => {
     })
     await edit(session, written.id, 1, 'Second text.')
 
-    const { versions } = await (await api(session, `/vaults/${vault}/notes/${written.id}/versions`)).json<any>()
+    const { versions } = await (await api(session, `/notes/${written.id}/versions`)).json<any>()
     expect(versions).toEqual([
       {
         version: 2,
@@ -364,7 +352,7 @@ describe('history and restore', () => {
       },
     ])
 
-    const old = await (await api(session, `/vaults/${vault}/notes/${written.id}/versions/1`)).json<any>()
+    const old = await (await api(session, `/notes/${written.id}/versions/1`)).json<any>()
     expect(old.version).toEqual({
       version: 1,
       created_at: versions[1].created_at,
@@ -376,8 +364,8 @@ describe('history and restore', () => {
       topic_key: null,
       body: 'First text.',
     })
-    await apiError(await api(session, `/vaults/${vault}/notes/${written.id}/versions/9`), 404, 'not_found')
-    await apiError(await api(session, `/vaults/${vault}/notes/${zeroId}/versions`), 404, 'not_found')
+    await apiError(await api(session, `/notes/${written.id}/versions/9`), 404, 'not_found')
+    await apiError(await api(session, `/notes/${zeroId}/versions`), 404, 'not_found')
   })
 
   it('restores an old version as a new version, records audit and keeps the history', async () => {
@@ -387,7 +375,7 @@ describe('history and restore', () => {
       tags: ['old'],
       path: `dash/${word}/original`,
     })
-    await api(session, `/vaults/${vault}/notes/${written.id}`, {
+    await api(session, `/notes/${written.id}`, {
       method: 'PATCH',
       body: {
         if_version: 1,
@@ -403,7 +391,7 @@ describe('history and restore', () => {
       },
     })
 
-    const response = await api(session, `/vaults/${vault}/notes/${written.id}/restore`, {
+    const response = await api(session, `/notes/${written.id}/restore`, {
       method: 'POST',
       body: { version: 1, if_version: 2 },
     })
@@ -415,7 +403,7 @@ describe('history and restore', () => {
       path: `dash/${word}/original`,
     })
 
-    const { note } = await (await api(session, `/vaults/${vault}/notes/${written.id}`)).json<any>()
+    const { note } = await (await api(session, `/notes/${written.id}`)).json<any>()
     expect(note).toMatchObject({
       version: 3,
       title: `Restore ${word}`,
@@ -423,11 +411,11 @@ describe('history and restore', () => {
       tags: ['old'],
       path: `dash/${word}/original`,
     })
-    const { versions } = await (await api(session, `/vaults/${vault}/notes/${written.id}/versions`)).json<any>()
+    const { versions } = await (await api(session, `/notes/${written.id}/versions`)).json<any>()
     expect(versions.map((entry: { version: number }) => entry.version)).toEqual([3, 2, 1])
     expect(versions[0].summary).toBe('restore v3: from v1; changed title,tags,path,body')
 
-    const audit = await (await api(session, `/vaults/${vault}/audit?note_id=${written.id}`)).json<any>()
+    const audit = await (await api(session, `/audit?note_id=${written.id}`)).json<any>()
     expect(audit.items.map((entry: { op: string }) => entry.op)).toEqual(['restore', 'edit', 'create'])
     expect(audit.items[0]).toMatchObject({
       actor_client: 'dashboard',
@@ -441,13 +429,13 @@ describe('history and restore', () => {
     const session = await dashboard()
     const written = await createNote(session, `Restore conflict ${unique()}`, 'A.')
     await edit(session, written.id, 1, 'B.')
-    const stale = await (await api(session, `/vaults/${vault}/notes/${written.id}/restore`, {
+    const stale = await (await api(session, `/notes/${written.id}/restore`, {
       method: 'POST',
       body: { version: 1, if_version: 1 },
     })).json<any>()
     expect(stale.status).toBe('conflict')
     expect(stale.current).toMatchObject({ version: 2, body: 'A.\nB.' })
-    const same = await (await api(session, `/vaults/${vault}/notes/${written.id}/restore`, {
+    const same = await (await api(session, `/notes/${written.id}/restore`, {
       method: 'POST',
       body: { version: 2, if_version: 2 },
     })).json<any>()
@@ -457,11 +445,11 @@ describe('history and restore', () => {
   it('says that a hard-deleted note cannot be restored', async () => {
     const session = await dashboard()
     const written = await createNote(session, `Deleted ${unique()}`, 'Gone.')
-    await api(session, `/vaults/${vault}/notes/${written.id}/forget`, {
+    await api(session, `/notes/${written.id}/forget`, {
       method: 'POST',
       body: { mode: 'delete', reason: 'test' },
     })
-    const message = await apiError(await api(session, `/vaults/${vault}/notes/${written.id}/restore`, {
+    const message = await apiError(await api(session, `/notes/${written.id}/restore`, {
       method: 'POST',
       body: { version: 1, if_version: 1 },
     }), 404, 'not_found')
@@ -469,7 +457,7 @@ describe('history and restore', () => {
   })
 
   it('sends one mirror job for the restored version, after the commit', async () => {
-    const stub = vaultStub(env, vault)
+    const stub = vaultStub(env)
     const written = await stub.write(actor, {
       title: `Mirror restore ${unique()}`,
       body: 'One.',
@@ -490,7 +478,6 @@ describe('history and restore', () => {
     expect(sent).toEqual([
       {
         job: {
-          vault,
           noteId: written.id,
           version: 3,
           op: 'upsert',
@@ -505,18 +492,18 @@ describe('forget', () => {
   it('archives without a confirm field, and hard delete reports residual copies', async () => {
     const session = await dashboard()
     const archived = await createNote(session, `Archive ${unique()}`, 'Keep readable.')
-    const archive = await (await api(session, `/vaults/${vault}/notes/${archived.id}/forget`, {
+    const archive = await (await api(session, `/notes/${archived.id}/forget`, {
       method: 'POST',
       body: { mode: 'archive', reason: 'old' },
     })).json<any>()
     expect(archive.results).toEqual([
       { id: archived.id, result: 'archived' },
     ])
-    const { note } = await (await api(session, `/vaults/${vault}/notes/${archived.id}`)).json<any>()
+    const { note } = await (await api(session, `/notes/${archived.id}`)).json<any>()
     expect(note.status).toBe('archived')
 
     const deleted = await createNote(session, `Delete ${unique()}`, 'Remove.')
-    const response = await api(session, `/vaults/${vault}/notes/${deleted.id}/forget`, {
+    const response = await api(session, `/notes/${deleted.id}/forget`, {
       method: 'POST',
       body: { mode: 'delete', reason: 'mistake' },
     })
@@ -528,12 +515,12 @@ describe('forget', () => {
       do_point_in_time_recovery_until: expect.any(String),
       r2_snapshots_until: expect.any(String),
     })
-    await apiError(await api(session, `/vaults/${vault}/notes/${deleted.id}`), 404, 'not_found')
-    await apiError(await api(session, `/vaults/${vault}/notes/${deleted.id}/forget`, {
+    await apiError(await api(session, `/notes/${deleted.id}`), 404, 'not_found')
+    await apiError(await api(session, `/notes/${deleted.id}/forget`, {
       method: 'POST',
       body: { mode: 'delete', reason: 'again' },
     }), 404, 'not_found')
-    await apiError(await api(session, `/vaults/${vault}/notes/${deleted.id}/forget`, {
+    await apiError(await api(session, `/notes/${deleted.id}/forget`, {
       method: 'POST',
       body: { mode: 'delete', reason: 'x', confirm: true },
     }), 400, 'invalid_request')
@@ -546,10 +533,10 @@ describe('audit', () => {
     const written = await createNote(session, `Audit ${unique()}`, 'One.')
     await edit(session, written.id, 1, 'Two.')
     await edit(session, written.id, 2, 'Three.')
-    const first = await (await api(session, `/vaults/${vault}/audit?note_id=${written.id}&limit=2`)).json<any>()
+    const first = await (await api(session, `/audit?note_id=${written.id}&limit=2`)).json<any>()
     expect(first.items.map((entry: { summary: string }) => entry.summary)).toEqual(['edit v3: append; changed body', 'edit v2: append; changed body'])
     expect(first.next_cursor).toBe(String(first.items[1].id))
-    const second = await (await api(session, `/vaults/${vault}/audit?note_id=${written.id}&limit=2&cursor=${first.next_cursor}`)).json<any>()
+    const second = await (await api(session, `/audit?note_id=${written.id}&limit=2&cursor=${first.next_cursor}`)).json<any>()
     expect(second.items.map((entry: { op: string }) => entry.op)).toEqual(['create'])
     expect(second.next_cursor).toBeNull()
   })
@@ -562,11 +549,11 @@ describe('hybrid search through REST and MCP', () => {
     const both = await createNote(session, `Release steps ${word}`, 'Tag, build, publish.')
     await createNote(session, `Docs ${word}`, `The release steps ${word} live in RELEASING.md.`)
     const vectorOnly = await createNote(session, `Publishing a new version`, 'Bump, tag, push.')
-    await indexVectors(vault, both, [`release steps ${word}`])
-    await indexVectors(vault, vectorOnly, [`release steps ${word}`], ['Bump the version, tag it and push the tag.'])
+    await indexVectors(both, [`release steps ${word}`])
+    await indexVectors(vectorOnly, [`release steps ${word}`], ['Bump the version, tag it and push the tag.'])
 
-    const rest = await (await api(session, `/vaults/${vault}/search?q=${encodeURIComponent(`release steps ${word}`)}&limit=5`)).json<any>()
-    const mcp = await tool(await patConnection(['memory:read'], [vault]), 'memory_search', { query: `release steps ${word}`, limit: 5 })
+    const rest = await (await api(session, `/search?q=${encodeURIComponent(`release steps ${word}`)}&limit=5`)).json<any>()
+    const mcp = await tool(await patConnection(['memory:read']), 'memory_search', { query: `release steps ${word}`, limit: 5 })
     expect(rest.notice).toMatch(/^\d+ notes? ha(?:s|ve) no vectors yet/u)
     expect(mcp.structuredContent.notice).toBe(rest.notice)
     expect(rest.results.map((hit: { id: string }) => hit.id)).toEqual(mcp.structuredContent.results.map((hit: { id: string }) => hit.id))
@@ -579,14 +566,14 @@ describe('export', () => {
   it('downloads the same zip layout as /api/export for the session owner', async () => {
     const session = await dashboard()
     const written = await createNote(session, `Export ${unique()}`, 'Exported.')
-    const response = await api(session, `/vaults/${vault}/export`)
+    const response = await api(session, `/export`)
     expect(response.status).toBe(200)
     expect(response.headers.get('Content-Type')).toBe('application/zip')
-    expect(response.headers.get('Content-Disposition')).toMatch(/^attachment; filename="kioku-personal-\d{4}-\d{2}-\d{2}\.zip"$/)
+    expect(response.headers.get('Content-Disposition')).toMatch(/^attachment; filename="kioku-\d{4}-\d{2}-\d{2}\.zip"$/)
     const entries = readZip(new Uint8Array(await response.arrayBuffer()))
-    expect(entries.map(entry => entry.name)).toContain(`notes/personal/${written.path}.md`)
+    expect(entries.map(entry => entry.name)).toContain(`notes/${written.path}.md`)
     const manifest = JSON.parse(new TextDecoder().decode(entries.find(entry => entry.name === 'manifest.json')!.data))
-    expect(manifest).toMatchObject({ format: 1, vault })
+    expect(manifest).toMatchObject({ format: 1 })
     expect(manifest.notes).toContainEqual({
       id: written.id,
       path: written.path,
@@ -605,7 +592,6 @@ describe('tokens', () => {
       body: {
         name,
         scopes: ['memory:read'],
-        vaults: [vault],
         expires_in_days: 7,
       },
     })
@@ -616,7 +602,6 @@ describe('tokens', () => {
       id: expect.any(String),
       name,
       scopes: ['memory:read'],
-      vaults: [vault],
       createdAt: expect.any(Number),
       expiresAt: created.record.createdAt + 7 * 86400,
       status: 'active',
@@ -646,7 +631,7 @@ describe('tokens', () => {
     })
   })
 
-  it('keeps an expired token in the list with the status expired, and refuses to revoke it', async () => {
+  it('keeps an expired token in the list with the status expired, and refuses to revoke it; the vaults field of an old record is dropped', async () => {
     const session = await dashboard()
     const id = crypto.randomUUID()
     const expiresAt = Math.floor(Date.now() / 1000) - 60
@@ -654,7 +639,7 @@ describe('tokens', () => {
       id,
       name: `Old ${unique()}`,
       scopes: ['memory:read'],
-      vaults: [vault],
+      vaults: ['personal'],
       githubId: 1,
       login: 'owner',
       createdAt: expiresAt - 7 * 86_400,
@@ -669,7 +654,6 @@ describe('tokens', () => {
       id,
       name: history.name,
       scopes: history.scopes,
-      vaults: history.vaults,
       createdAt: history.createdAt,
       expiresAt,
       status: 'expired',
@@ -678,7 +662,7 @@ describe('tokens', () => {
     await apiError(await api(session, `/tokens/${id}`, { method: 'DELETE' }), 404, 'not_found')
   })
 
-  it('lists a token that was created before the token history existed, and keeps it after a revoke', async () => {
+  it('lists a token that was created before the token history existed, and keeps it after a revoke; the vaults field of an old record is dropped', async () => {
     const session = await dashboard()
     const id = crypto.randomUUID()
     const createdAt = Math.floor(Date.now() / 1000)
@@ -686,7 +670,7 @@ describe('tokens', () => {
       id,
       name: `Legacy ${unique()}`,
       scopes: ['memory:read'],
-      vaults: [vault],
+      vaults: ['personal'],
       githubId: 1,
       login: 'owner',
       createdAt,
@@ -700,7 +684,6 @@ describe('tokens', () => {
       id,
       name: record.name,
       scopes: record.scopes,
-      vaults: record.vaults,
       createdAt,
       expiresAt: record.expiresAt,
       status: 'active',
@@ -713,14 +696,14 @@ describe('tokens', () => {
     expect(after.tokens.find((token: { id: string }) => token.id === id)?.status).toBe('revoked')
   })
 
-  it('rejects vaults that are not in the registry, invalid scopes and an invalid expiry', async () => {
+  it('rejects invalid scopes, an invalid expiry and a vaults field', async () => {
     const session = await dashboard()
     await apiError(await api(session, '/tokens', {
       method: 'POST',
       body: {
         name: 'x',
         scopes: ['memory:read'],
-        vaults: ['work'],
+        vaults: ['personal'],
       },
     }), 400, 'invalid_request')
     await apiError(await api(session, '/tokens', {
@@ -728,7 +711,6 @@ describe('tokens', () => {
       body: {
         name: 'x',
         scopes: ['memory:everything'],
-        vaults: [vault],
       },
     }), 400, 'invalid_request')
     await apiError(await api(session, '/tokens', {
@@ -736,7 +718,6 @@ describe('tokens', () => {
       body: {
         name: 'x',
         scopes: ['memory:read'],
-        vaults: [vault],
         expires_in_days: 3,
       },
     }), 400, 'invalid_request')
@@ -745,13 +726,10 @@ describe('tokens', () => {
 
 describe('vault status', () => {
   it('returns the memory_status data of the vault, with the files and the last change of each collection', async () => {
-    const name = testVaultName()
-    const stub = openVault(name)
-    await vaultRegistry(env).create(name)
-    await vaultRegistry(env).describe(name, 'Work facts.')
+    const stub = openVault()
     await holdJobs(stub)
     const embedded = await created(stub, note('Embedded', 'Has a vector.'))
-    await storeVectors(name, embedded.id, [
+    await storeVectors(embedded.id, [
       vectorOf(1),
     ])
     await created(stub, note('Waiting', 'No vector yet.'))
@@ -764,11 +742,9 @@ describe('vault status', () => {
       ],
     })
 
-    const response = await api(await dashboard(), `/vaults/${name}/status`)
+    const response = await api(await dashboard(), `/status`)
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({
-      name,
-      description: 'Work facts.',
       notes: { active: 4, superseded: 0, archived: 0 },
       waiting_for_vectors: 3,
       collections: [
@@ -786,7 +762,7 @@ describe('vault status', () => {
 describe('clients', () => {
   it('lists OAuth grants grouped by client, and revoking a client ends its access and records it', async () => {
     const session = await dashboard()
-    const connection = await oauthConnection(['memory:read'], [vault])
+    const connection = await oauthConnection(['memory:read'])
     expect((await rpc(connection, 'tools/list')).tools.length).toBeGreaterThan(0)
 
     const { clients } = await (await api(session, '/clients')).json<any>()

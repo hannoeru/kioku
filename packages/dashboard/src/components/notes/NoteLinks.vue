@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Note } from '../../api/types'
 
-const props = defineProps<{ vault: string, links: NonNullable<Note['links']> }>()
+const props = defineProps<{ links: NonNullable<Note['links']> }>()
 </script>
 
 <template>
@@ -13,7 +13,7 @@ const props = defineProps<{ vault: string, links: NonNullable<Note['links']> }>(
       <ul v-if="props.links.outgoing.length" class="grid gap-2">
         <li v-for="(link, index) in props.links.outgoing" :key="index">
           <span class="block text-xs text-muted">{{ link.rel.replaceAll('_', ' ') }}</span>
-          <ULink v-if="link.to_id" :to="{ name: 'note', params: { vault: props.vault, id: link.to_id } }" class="text-primary underline underline-offset-4">
+          <ULink v-if="link.to_id" :to="{ name: 'note', params: { id: link.to_id } }" class="text-primary underline underline-offset-4">
             {{ link.to_title }}
           </ULink>
           <span v-else class="text-muted">{{ link.to_title }} <span class="text-dimmed">(no such note yet)</span></span>
@@ -30,7 +30,7 @@ const props = defineProps<{ vault: string, links: NonNullable<Note['links']> }>(
       <ul v-if="props.links.incoming.length" class="grid gap-2">
         <li v-for="(link, index) in props.links.incoming" :key="index">
           <span class="block text-xs text-muted">{{ link.rel.replaceAll('_', ' ') }}</span>
-          <ULink :to="{ name: 'note', params: { vault: props.vault, id: link.from_id } }" class="text-primary underline underline-offset-4">
+          <ULink :to="{ name: 'note', params: { id: link.from_id } }" class="text-primary underline underline-offset-4">
             {{ link.from_title }}
           </ULink>
         </li>

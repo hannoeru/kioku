@@ -4,16 +4,14 @@ import { renderNote } from '../markdown/note'
 const CAS_ATTEMPTS = 5
 const LIST_PAGE = 1000
 
-export function mirrorPrefix(vault: string): string {
-  return `notes/${vault}/`
+export const MIRROR_PREFIX = 'notes/'
+
+export function mirrorKey(path: string): string {
+  return `${MIRROR_PREFIX}${path}.md`
 }
 
-export function mirrorKey(vault: string, path: string): string {
-  return `${mirrorPrefix(vault)}${path}.md`
-}
-
-export async function writeMirror(bucket: R2Bucket, vault: string, note: MirrorNote): Promise<'written' | 'current'> {
-  const key = mirrorKey(vault, note.path)
+export async function writeMirror(bucket: R2Bucket, note: MirrorNote): Promise<'written' | 'current'> {
+  const key = mirrorKey(note.path)
   for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
     const existing = await bucket.head(key)
     if (existing?.customMetadata?.id === note.id && Number(existing.customMetadata.version) >= note.version)
@@ -34,8 +32,8 @@ export async function writeMirror(bucket: R2Bucket, vault: string, note: MirrorN
   throw new Error(`mirror write to ${key} lost ${CAS_ATTEMPTS} races in a row`)
 }
 
-export async function deleteOwnMirrorAt(bucket: R2Bucket, vault: string, path: string, noteId: string): Promise<void> {
-  const key = mirrorKey(vault, path)
+export async function deleteOwnMirrorAt(bucket: R2Bucket, path: string, noteId: string): Promise<void> {
+  const key = mirrorKey(path)
   const existing = await bucket.head(key)
   if (existing?.customMetadata?.id === noteId)
     await bucket.delete(key)
@@ -47,12 +45,12 @@ export interface MirrorObject {
   etag: string
 }
 
-export async function listMirrors(bucket: R2Bucket, vault: string): Promise<Map<string, MirrorObject>> {
+export async function listMirrors(bucket: R2Bucket): Promise<Map<string, MirrorObject>> {
   const found = new Map<string, MirrorObject>()
   let cursor: string | undefined
   do {
     const page = await bucket.list({
-      prefix: mirrorPrefix(vault),
+      prefix: MIRROR_PREFIX,
       cursor,
       limit: LIST_PAGE,
       include: ['customMetadata'],

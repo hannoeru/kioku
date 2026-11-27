@@ -1,9 +1,8 @@
 import type { VaultDurableObject } from '../vault'
 
-export const VAULT_NAME = /^[a-z][a-z0-9-]{0,31}$/u
+// The storage name of the live vault data: a Durable Object with another name is an empty vault.
+const VAULT_STORAGE_NAME = 'personal'
 
-export function vaultStub(env: Env, name: string): DurableObjectStub<VaultDurableObject> {
-  if (!VAULT_NAME.test(name))
-    throw new Error(`invalid vault name ${JSON.stringify(name)}: use ${VAULT_NAME.source}`)
-  return env.VAULT.getByName(name, { locationHint: 'apac' })
+export function vaultStub(env: Env): DurableObjectStub<VaultDurableObject> {
+  return env.VAULT.getByName(VAULT_STORAGE_NAME, { locationHint: 'apac' })
 }
