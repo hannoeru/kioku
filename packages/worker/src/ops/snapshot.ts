@@ -39,7 +39,7 @@ export function snapshotKey(day: Date): string {
   return `${SNAPSHOT_PREFIX}${day.toISOString().slice(0, 10)}.zip`
 }
 
-export function manualSnapshotKey(at: Date): string {
+function manualSnapshotKey(at: Date): string {
   const iso = at.toISOString()
   return `${SNAPSHOT_PREFIX}${iso.slice(0, 10)}T${iso.slice(11, 19).replaceAll(':', '')}Z.zip`
 }
@@ -195,7 +195,7 @@ export async function uploadStream(bucket: R2Bucket, key: string, stream: Readab
   }
 }
 
-export async function writeSnapshot(env: Env, key: string): Promise<SnapshotSummary> {
+async function writeSnapshot(env: Env, key: string): Promise<SnapshotSummary> {
   const stub = vaultStub(env)
   const { migrations } = await stub.health()
   const createdAt = new Date().toISOString()

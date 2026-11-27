@@ -1,20 +1,20 @@
 import { z } from 'zod'
 
-export const retentionChoices = [7, 30, 90, 365] as const
-export const DEFAULT_RETENTION_DAYS = 30
+const retentionChoices = [7, 30, 90, 365] as const
+const DEFAULT_RETENTION_DAYS = 30
 // null keeps every snapshot.
 export const snapshotRetentionSchema = z.literal(retentionChoices).nullable()
 export type SnapshotRetention = z.output<typeof snapshotRetentionSchema>
 
 // https://docs.github.com/en/repositories/creating-and-managing-repositories/repository-limits: an owner has at most 39
 // characters (letters, digits, hyphens), a repository name at most 100 (letters, digits, '.', '-', '_').
-export const githubRepositorySchema = z.string().regex(
+const githubRepositorySchema = z.string().regex(
   /^[a-z\d][a-z\d-]{0,38}\/(?!\.{1,2}$)[\w.-]{1,100}$/i,
   'Write the repository as <owner>/<name>, for example octocat/kioku-backup.',
 )
 
 // The rules of git check-ref-format for one branch name.
-export const githubBranchSchema = z.string().max(255).regex(
+const githubBranchSchema = z.string().max(255).regex(
   // eslint-disable-next-line no-control-regex -- git refuses control characters in a ref name
   /^(?!\/|-|.*(?:\/\/|\.\.|@\{|\/\.|\.lock\/|\/$|\.lock$|\.$))[^\s~^:?*[\\\u0000-\u001F\u007F]+$/,
   'This is not a valid branch name.',
@@ -66,7 +66,7 @@ const LOCK_KEY = 'backup:github_lock'
 const LAST_RUN_KEY = 'backup:github_last_run'
 const LAST_COMMIT_KEY = 'backup:github_last_commit'
 // A run that crashed without finishing leaves its lock; after this time the next run takes it.
-export const LOCK_TTL_MS = 15 * 60_000
+const LOCK_TTL_MS = 15 * 60_000
 
 interface SettingsRow extends Record<string, SqlStorageValue> {
   snapshot_retention_days: number | null

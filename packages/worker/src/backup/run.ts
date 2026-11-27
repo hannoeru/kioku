@@ -6,10 +6,10 @@ import { vaultStub } from '../vault/stub'
 import { branchHead, commitTree, createCommit, createFirstFile, createTree, gitBlobSha, githubApp, installationToken, parseRepository, readTree, updateRef } from './github'
 
 // Kioku owns only these two places in the backup repository. Other files stay as they are.
-export const NOTES_FOLDER = MIRROR_PREFIX.slice(0, -1)
+const NOTES_FOLDER = MIRROR_PREFIX.slice(0, -1)
 export const MANIFEST_PATH = 'kioku-manifest.json'
 // The new files go to GitHub in trees of at most this much text, so a run makes a few requests, not one for each note.
-export const TREE_BATCH_BYTES = 2 * 1024 * 1024
+const TREE_BATCH_BYTES = 2 * 1024 * 1024
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
