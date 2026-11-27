@@ -485,6 +485,33 @@ describe('memory_list', () => {
     expect(second.structuredContent.items.map((item: { title: string }) => item.title)).toEqual(['Two'])
     expect(second.structuredContent.next_cursor).toBeNull()
   })
+
+  it('lists what changed since a time, in several statuses', async () => {
+    const connection = await patConnection(['memory:write'])
+    vi.useFakeTimers({
+      toFake: ['Date'],
+    })
+    vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'))
+    await write(connection, 'Old note', 'before the run')
+    const archived = await write(connection, 'Archived after the run', 'written before the run')
+    vi.setSystemTime(new Date('2026-01-02T00:00:00.000Z'))
+    await write(connection, 'New note', 'after the run')
+    await tool(connection, 'memory_forget', {
+      ids: [archived.id],
+      reason: 'test',
+      confirm: true,
+    })
+    vi.useRealTimers()
+
+    const titles = async (args: Record<string, unknown>) => (await tool(connection, 'memory_list', args)).structuredContent.items.map((item: { title: string }) => item.title).sort()
+
+    expect(await titles({ since: '2026-01-01T12:00:00Z' })).toEqual(['New note'])
+    expect(await titles({
+      since: '2026-01-01T12:00:00Z',
+      status: ['active', 'archived'],
+    })).toEqual(['Archived after the run', 'New note'])
+    expect(await titles({ status: 'archived' })).toEqual(['Archived after the run'])
+  })
 })
 
 describe('memory_forget', () => {

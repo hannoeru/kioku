@@ -624,12 +624,13 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
 
   server.registerTool('memory_list', {
     title: 'List notes',
-    description: 'Browse notes by path prefix, type or status, sorted by update time, creation time or title, one page at a time. Use it to see what is in a folder or what changed lately. To find notes about a subject, use memory_search. Pass next_cursor back as cursor for the next page.',
+    description: 'Browse notes by path prefix, type, status or update time, sorted by update time, creation time or title, one page at a time. Use it to see what is in a folder, or what changed since a time (since, with status ["active", "superseded", "archived"] to also see notes that were replaced or archived). To find notes about a subject, use memory_search. Pass next_cursor back as cursor for the next page.',
     inputSchema: z.object({
       vault: vaultInput,
       path_prefix: pathPrefixSchema.optional().describe('Such as decision/ or projects/kioku/.'),
       type: noteTypeSchema.optional(),
-      status: noteStatusSchema.default('active'),
+      status: oneOrMany(noteStatusSchema).default('active').describe('One status or a list. Default: active.'),
+      since: sinceSchema.optional().describe('Only notes updated at or after this ISO time, such as 2026-11-27T09:00:00Z.'),
       sort: z.enum(listSorts).default('updated'),
       cursor: listCursorSchema.optional(),
       limit: listLimitSchema.default(20),
@@ -655,7 +656,7 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
     }))
     const lines = [
       items.length === 0
-        ? `No ${input.status} notes match in ${name}.`
+        ? `No ${[input.status].flat().join(' or ')} notes match in ${name}.`
         : `${items.length} notes in ${name}:`,
       ...items.map(item => `- ${item.title} [${item.type}] ${item.url} id ${item.id} v${item.version} updated ${item.updated_at}`),
       ...(page.next_cursor

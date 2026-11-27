@@ -2038,7 +2038,7 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
       "openWorldHint": false,
       "readOnlyHint": true,
     },
-    "description": "Browse notes by path prefix, type or status, sorted by update time, creation time or title, one page at a time. Use it to see what is in a folder or what changed lately. To find notes about a subject, use memory_search. Pass next_cursor back as cursor for the next page.",
+    "description": "Browse notes by path prefix, type, status or update time, sorted by update time, creation time or title, one page at a time. Use it to see what is in a folder, or what changed since a time (since, with status ["active", "superseded", "archived"] to also see notes that were replaced or archived). To find notes about a subject, use memory_search. Pass next_cursor back as cursor for the next page.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
@@ -2058,6 +2058,12 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
           "minLength": 1,
           "type": "string",
         },
+        "since": {
+          "description": "Only notes updated at or after this ISO time, such as 2026-11-27T09:00:00Z.",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+          "type": "string",
+        },
         "sort": {
           "default": "updated",
           "enum": [
@@ -2068,13 +2074,30 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
           "type": "string",
         },
         "status": {
-          "default": "active",
-          "enum": [
-            "active",
-            "superseded",
-            "archived",
+          "anyOf": [
+            {
+              "enum": [
+                "active",
+                "superseded",
+                "archived",
+              ],
+              "type": "string",
+            },
+            {
+              "items": {
+                "enum": [
+                  "active",
+                  "superseded",
+                  "archived",
+                ],
+                "type": "string",
+              },
+              "minItems": 1,
+              "type": "array",
+            },
           ],
-          "type": "string",
+          "default": "active",
+          "description": "One status or a list. Default: active.",
         },
         "type": {
           "enum": [

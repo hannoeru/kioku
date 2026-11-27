@@ -125,7 +125,8 @@ Changes part of a note. Annotations: not read-only, not destructive, idempotent 
 
 Lists notes one page at a time. Annotations: read-only, idempotent.
 
-- Arguments: `path_prefix`, `type`, `status` (default `active`), `sort` (`updated`, `created` or `title`, default `updated`), `cursor`, `limit` (1 to 100, default 20).
+- Arguments: `path_prefix`, `type`, `status` (one status or a list, default `active`), `since` (ISO time: only notes updated at or after it), `sort` (`updated`, `created` or `title`, default `updated`), `cursor`, `limit` (1 to 100, default 20).
+- What changed since the last run: pass `since` with the time of the last run and `status: ["active", "superseded", "archived"]`. An archive, an un-archive and a supersession each make a new version, so they change `updated_at`. A hard-deleted note is not in the list; only the audit log in the dashboard records it.
 - Output: `{ vault, items: [{ id, url, title, type, status, path, version, tags, pinned, created_at, updated_at }], next_cursor }`. Pass `next_cursor` as `cursor` with the same `sort` for the next page.
 
 ### `memory_forget`
