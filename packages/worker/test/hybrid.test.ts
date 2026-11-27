@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { handleIndexBatch, indexerDeps } from '../src/indexer/consumer'
 import { SEMANTIC_TIMEOUT_MS } from '../src/search/semantic'
 import { chunkBody } from '../src/semantic/chunk'
-import { SIMILAR_MEANING_MIN } from '../src/vault/store'
+import { SIMILAR_MEANING_HINT_MIN, SIMILAR_MEANING_MIN } from '../src/vault/store'
 import { vaultStub } from '../src/vault/stub'
 import { patConnection, text, tool } from './fixtures/mcp'
 import { indexVectors, storeVectors, vectorOf, withAi } from './fixtures/semantic'
@@ -534,18 +534,22 @@ describe('memory_write dedup by meaning', () => {
 })
 
 describe('vault write with a meaning vector', () => {
-  it('lists an active note whose chunk scores at or above the threshold, and ignores weaker or inactive ones', async () => {
+  it('returns an active note at or above SIMILAR_MEANING_MIN as similar_meaning and writes nothing, lists a note in the hint band as nearby_meaning, and ignores weaker or inactive ones', async () => {
     const name = testVaultName()
     const vault = openVault(name)
     await holdJobs(vault)
     const strong = await created(vault, note('Alpha', 'a'))
-    const weak = await created(vault, note('Beta', 'b'))
+    const nearby = await created(vault, note('Beta', 'b'))
+    const weak = await created(vault, note('Epsilon', 'e'))
     const archived = await created(vault, note('Gamma', 'c'))
     await storeVectors(name, strong.id, [
       vectorOf(0.8, 0.6),
     ])
+    await storeVectors(name, nearby.id, [
+      vectorOf(0.72, Math.sqrt(1 - 0.72 ** 2)),
+    ])
     await storeVectors(name, weak.id, [
-      vectorOf(0.7, Math.sqrt(0.51)),
+      vectorOf(0.65, Math.sqrt(1 - 0.65 ** 2)),
     ])
     await storeVectors(name, archived.id, [
       vectorOf(1),
@@ -562,13 +566,63 @@ describe('vault write with a meaning vector', () => {
       source: {},
       vector: vectorOf(1),
     })
-    expect(SIMILAR_MEANING_MIN).toBeGreaterThan(0.7)
+    expect(SIMILAR_MEANING_MIN).toBeGreaterThan(0.72)
     expect(SIMILAR_MEANING_MIN).toBeLessThanOrEqual(0.8)
+    expect(SIMILAR_MEANING_HINT_MIN).toBeGreaterThan(0.65)
+    expect(SIMILAR_MEANING_HINT_MIN).toBeLessThanOrEqual(0.72)
     expect(result).toEqual({
       status: 'duplicates',
       meaning_checked: true,
       duplicates: [
         expect.objectContaining({ id: strong.id, reason: 'similar_meaning', score: 0.8 }),
+        expect.objectContaining({ id: nearby.id, reason: 'nearby_meaning', score: 0.72 }),
+      ],
+    })
+  })
+
+  it('writes a note whose nearest note is in the hint band, and lists that note as nearby_meaning', async () => {
+    const name = testVaultName()
+    const vault = openVault(name)
+    await holdJobs(vault)
+    const nearby = await created(vault, note('Beta', 'b'))
+    await storeVectors(name, nearby.id, [
+      vectorOf(0.72, Math.sqrt(1 - 0.72 ** 2)),
+    ])
+    const result = await vault.write(actor, {
+      title: 'Delta',
+      body: 'd',
+      type: 'fact',
+      source: {},
+      vector: vectorOf(1),
+    })
+    expect(result).toMatchObject({
+      status: 'created',
+      duplicates: [
+        expect.objectContaining({ id: nearby.id, reason: 'nearby_meaning', score: 0.72 }),
+      ],
+    })
+  })
+
+  it('keeps a keyword duplicate that blocks the write when the same note is also in the hint band', async () => {
+    const name = testVaultName()
+    const vault = openVault(name)
+    await holdJobs(vault)
+    const similar = await created(vault, note('Office hours', 'Ten to six.'))
+    await storeVectors(name, similar.id, [
+      vectorOf(0.72, Math.sqrt(1 - 0.72 ** 2)),
+    ])
+    const result = await vault.write(actor, {
+      title: 'Office hours weekly',
+      body: 'd',
+      type: 'fact',
+      source: {},
+      vector: vectorOf(1),
+    })
+    expect(result).toEqual({
+      status: 'duplicates',
+      meaning_checked: true,
+      duplicates: [
+        expect.objectContaining({ id: similar.id, reason: 'similar_title', score: 0.63 }),
       ],
     })
   })

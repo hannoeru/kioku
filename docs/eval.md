@@ -9,13 +9,13 @@ The retrieval eval measures how well `memory_search` finds the notes that answer
 1. Write the corpus into a new vault through the vault Durable Object `write` method, with `on_duplicate: "create"`. This is the commit path with supersession. The Worker-side lookup for similar meaning does not run here, because every corpus note must be written.
 2. Run the real Queue consumer (`worker.queue`) on the index jobs that the writes sent. It cuts the notes into chunks, embeds them and writes the vectors.
 3. Send each query to the real `memory_search` tool over `/mcp` with a personal access token, four times: `keyword` (one `lex` item with the query text), `vector` (one `vec` item), `hybrid` (the plain `query`) and `typed` (the fixed `searches` of the query, see [Typed searches](#typed-searches)). Check that no result has a `notice`, so a fallback to keyword search cannot pass unseen. Take the paths of the first 10 results.
-4. For each dedup pair, embed `dedupText(title, body)` and run `nearestNotes` in the vault over the active notes, the same scan that `memory_write` makes, and record the score of the existing note. Then send the pair to `memory_write` with `on_duplicate: "return"` and check that it flags the existing note as `similar_meaning` exactly when that score is at least `SIMILAR_MEANING_MIN`.
+4. For each dedup pair, embed `dedupText(title, body)` and run `nearestNotes` in the vault over the active notes, the same scan that `memory_write` makes, and record the score of the existing note. Then send the pair to `memory_write` with `on_duplicate: "return"` and check that it flags the existing note as `similar_meaning` exactly when that score is at least `SIMILAR_MEANING_MIN`, and as `nearby_meaning` exactly when the score is from `SIMILAR_MEANING_HINT_MIN` to less than `SIMILAR_MEANING_MIN`.
 5. Compute the metrics and print the tables.
 6. Fail when one of these gates fails:
    - Hybrid recall@5 or hybrid MRR is lower than keyword-only, over all positive queries.
    - Hybrid recall@5 or hybrid MRR is lower than keyword-only on the `exact` or the `short_ja` queries, where keyword search is strong.
    - Typed recall@5 or typed MRR is lower than hybrid, over all positive queries or on the `exact` or the `short_ja` queries.
-   - A labeled non-duplicate reaches `SIMILAR_MEANING_MIN`.
+   - A labeled non-duplicate reaches `SIMILAR_MEANING_MIN` or `SIMILAR_MEANING_HINT_MIN`.
    - A recall@5 or an MRR of a mode, over all positive queries or for one kind, is lower than its value in `baseline.json`. These floors catch a change that makes all modes worse together, which the comparisons between modes do not catch.
 
 The run takes about 10 seconds.
@@ -148,6 +148,8 @@ These numbers were measured with real bge-m3 vectors and an exact cosine ranking
 Each row is the best weight set for that floor. Kioku uses 0.4, the highest floor that costs no held-out recall. Negative queries still get results. A cosine floor cannot remove them without losing answers.
 
 **Dedup.** The highest labeled non-duplicate scores 0.662 (a farewell lunch for a person with a note of their own), and the lowest duplicate scores 0.665. A false positive stops a write, so the threshold leaves a margin above the highest non-duplicate. `SIMILAR_MEANING_MIN` is 0.75: precision 1.000, recall 0.600. At 0.80 the recall is 0.400, and at 0.70 it is 0.933 with a margin of only 0.04.
+
+**Dedup hint.** A note from 0.70 (`SIMILAR_MEANING_HINT_MIN`) to less than 0.75 comes back as `nearby_meaning` and does not stop the write. A false hint costs less than a false block, but the floor still stays above every labeled non-duplicate. At 0.70 the precision is 1.000 and the recall is 0.933 (14 of 15 restatements get a hint or a block). 0.67 gives the same recall with a margin of only 0.008 above the highest non-duplicate, so Kioku uses 0.70.
 
 ## Rerank experiment (M4)
 
@@ -286,6 +288,6 @@ qwen3 is better on cross-lingual queries and on typed recall. It is worse on the
 | 0.85 | 5 | 1.000 | 0.333 |
 | 0.90 | 0 | - | 0.000 |
 
-SIMILAR_MEANING_MIN is 0.75. Pair scores (duplicate, score): d01 dup 0.739, d02 dup 0.853, d03 dup 0.878, d04 dup 0.665, d05 dup 0.756, d06 dup 0.850, d07 dup 0.745, d08 dup 0.888, d09 dup 0.798, d10 dup 0.747, d11 dup 0.863, d12 dup 0.717, d13 dup 0.842, d14 dup 0.737, d15 dup 0.795, x01 not 0.447, x02 not 0.568, x03 not -, x04 not 0.567, x05 not 0.484, x06 not 0.662, x07 not 0.556, x08 not 0.618, x09 not 0.482, x10 not -, x11 not 0.491, x12 not -, x13 not 0.524, x14 not 0.566, x15 not 0.515.
+SIMILAR_MEANING_MIN is 0.75 and SIMILAR_MEANING_HINT_MIN is 0.7. Pair scores (duplicate, score): d01 dup 0.739, d02 dup 0.853, d03 dup 0.878, d04 dup 0.665, d05 dup 0.756, d06 dup 0.850, d07 dup 0.745, d08 dup 0.888, d09 dup 0.798, d10 dup 0.747, d11 dup 0.863, d12 dup 0.717, d13 dup 0.842, d14 dup 0.737, d15 dup 0.795, x01 not 0.447, x02 not 0.568, x03 not -, x04 not 0.567, x05 not 0.484, x06 not 0.662, x07 not 0.556, x08 not 0.618, x09 not 0.482, x10 not -, x11 not 0.491, x12 not -, x13 not 0.524, x14 not 0.566, x15 not 0.515.
 
 <!-- /eval:results -->

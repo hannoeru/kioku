@@ -1380,6 +1380,7 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
                   "title",
                   "similar_title",
                   "similar_meaning",
+                  "nearby_meaning",
                 ],
                 "type": "string",
               },
