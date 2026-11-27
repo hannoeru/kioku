@@ -14,6 +14,7 @@ export type Run = (command: string, args: string[], options?: RunOptions) => Pro
 
 export interface Io {
   info: (message: string) => void
+  warn: (message: string) => void
   ask: (question: string, fallback?: string) => Promise<string>
   confirm: (question: string, fallback: boolean) => Promise<boolean>
   secret: (question: string) => Promise<string>
@@ -47,6 +48,7 @@ export interface Session extends Deps {
   dryRun: boolean
   masker: Masker
   say: (message: string) => void
+  warn: (message: string) => void
 }
 
 export function createSession(deps: Deps, dryRun: boolean): Session {
@@ -56,6 +58,7 @@ export function createSession(deps: Deps, dryRun: boolean): Session {
     dryRun,
     masker,
     say: message => deps.io.info(masker.apply(message)),
+    warn: message => deps.io.warn(masker.apply(message)),
   }
 }
 

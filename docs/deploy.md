@@ -65,6 +65,23 @@ After the first deploy, you can connect the repository so that each push to `mai
 
 The same setup works from the terminal with `cf user tokens create`, `cf builds tokens create` and `cf builds workers create --body '<json>'`. Run `cf schema builds workers create` for the request shape. In the request, each build variable is an object, `{"value": "...", "is_secret": false}`.
 
+## Smoke check
+
+The workflow `.github/workflows/smoke.yml` checks production after each push to `main`, every 6 hours, and when you start it by hand. It reads the origin from the repository variable `KIOKU_ORIGIN` and needs no secret. Set the variable once:
+
+```sh
+gh variable set KIOKU_ORIGIN --body https://kioku.example.com
+```
+
+The workflow does these checks in sequence:
+
+1. On a push, it waits until the Workers Builds check of that commit is complete, and fails if the deploy did not succeed. The wait stops after 20 minutes.
+2. `GET <origin>/api/health` returns `"ok": true`. It tries again until the check passes, for at most 5 minutes.
+3. `POST <origin>/mcp` without a token returns `401`.
+4. `GET <origin>/.well-known/oauth-authorization-server` returns `<origin>` as the issuer.
+
+A failed run sends the GitHub notice for failed workflow runs.
+
 ## Durable Object classes
 
 `exports` in `packages/worker/cloudflare.config.ts` declares each Durable Object class, and each deploy reconciles it with the namespaces that exist ([Durable Object class exports](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/)). To delete a class, remove it from the code and its binding, and change its entry to `exports.durableObject({ state: 'deleted' })`. The next deploy deletes the namespace and all of its data, with no prompt. A namespace with no entry fails the deploy with `orphaned_provisioned_namespace`. When the deploy output lists the entry under "Safe to remove from `exports`", remove it.

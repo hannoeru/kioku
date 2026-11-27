@@ -86,6 +86,7 @@ function hidden(prompt: string): Promise<string> {
 export function terminalIo(yes: boolean): Io {
   return {
     info: message => process.stdout.write(`${message}\n`),
+    warn: message => process.stderr.write(`${message}\n`),
     async ask(prompt, fallback) {
       if (yes) {
         if (fallback === undefined)

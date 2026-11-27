@@ -141,44 +141,69 @@ export function searchCommand(deps: AgentDeps) {
   })
 }
 
+const NOT_FOUND = /^Not found in [^\n]+: [^\n]+$/
+
+// The vault of the targets when every target is a memory:// URL of the same vault.
+function vaultOfTargets(targets: Target[]): string | undefined {
+  const vaults = new Set(targets.map(target => vaultOfUrl(target.ref)))
+  const [vault] = vaults
+  return vaults.size === 1
+    ? vault
+    : undefined
+}
+
 export function getCommand(deps: AgentDeps) {
   return defineCommand({
-    meta: { name: 'get', description: 'Read a note by ID, path or memory:// URL, or the notes that match a glob (memory_read). Reads the token from KIOKU_TOKEN.' },
+    meta: { name: 'get', description: 'Read notes by ID, path or memory:// URL, or the notes that match a glob (memory_read). Reads the token from KIOKU_TOKEN.' },
     args: {
-      'target': { type: 'positional', required: false, description: '<id|path|memory://url>[:<from_line>[:<max_lines>]], such as fact/a:12:40.' },
+      'target': { type: 'positional', required: false, description: 'One or more <id|path|memory://url>. One target can have :<from_line>[:<max_lines>], such as fact/a:12:40.' },
       'glob': { type: 'string', description: 'Read every active note whose path matches this glob instead, such as projects/kioku/**.' },
       'max-bytes': { type: 'string', description: 'Glob reads: the byte budget for all bodies together (1000 to 1000000).' },
-      'version': { type: 'string', description: 'Read this version of the note instead of the current one.' },
-      'vault': { type: 'string', description: 'Vault to read (default: the vault of a memory:// URL, else the first vault of the token).' },
+      'version': { type: 'string', description: 'Read this version of each note instead of the current one.' },
+      'vault': { type: 'string', description: 'Vault to read (default: the vault of the memory:// URLs, else the first vault of the token).' },
       'json': jsonArg,
       'origin': originArg,
     },
     async run({ args }) {
-      if ((args.target === undefined) === (args.glob === undefined))
-        throw new Error('Pass a note (<id|path|memory://url>[:<from_line>[:<max_lines>]]) or --glob, not both and not neither.')
-      const target = args.target === undefined
-        ? undefined
-        : parseTarget(args.target)
-      const vault = args.vault ?? (target && vaultOfUrl(target.ref))
+      const targets = args._.map(parseTarget)
+      if ((targets.length === 0) === (args.glob === undefined))
+        throw new Error('Pass one or more notes (<id|path|memory://url>[:<from_line>[:<max_lines>]]) or --glob, not both and not neither.')
+      const [first] = targets
+      if (targets.length > 1 && targets.some(target => target.fromLine !== undefined))
+        throw new Error('A line range (:<from_line>[:<max_lines>]) needs exactly one note. Read the notes without a range, or one note at a time.')
+      const vault = args.vault ?? vaultOfTargets(targets)
       const maxBytes = positiveInt('max-bytes', args['max-bytes'])
       const version = positiveInt('version', args.version)
       const toolArgs = {
-        ...(target
+        ...(targets.length > 0
           ? {
-              ids: [target.ref],
+              ids: targets.map(target => target.ref),
             }
           : { glob: args.glob }),
         ...(vault !== undefined && { vault }),
-        ...(target?.fromLine !== undefined && { from_line: target.fromLine }),
-        ...(target?.maxLines !== undefined && { max_lines: target.maxLines }),
+        ...(first?.fromLine !== undefined && { from_line: first.fromLine }),
+        ...(first?.maxLines !== undefined && { max_lines: first.maxLines }),
         ...(maxBytes !== undefined && { max_bytes: maxBytes }),
         ...(version !== undefined && { version }),
       }
       const connection = connect(deps.session, args.origin ?? deps.env.KIOKU_ORIGIN, deps.env.KIOKU_TOKEN)
       const result = await callTool(deps.session, connection, 'memory_read', toolArgs)
-      if (target && (result.structured.notes as unknown[] | undefined)?.length === 0)
+      if (targets.length === 0) {
+        print(deps.session, args.json === true, result)
+        return
+      }
+      if ((result.structured.notes as unknown[] | undefined)?.length === 0)
         throw new Error(result.text)
-      print(deps.session, args.json === true, result)
+      const paragraphs = result.text.split('\n\n')
+      const notFound: string[] = []
+      while (paragraphs.length > 1 && NOT_FOUND.test(paragraphs.at(-1)!))
+        notFound.unshift(paragraphs.pop()!)
+      print(deps.session, args.json === true, {
+        text: paragraphs.join('\n\n'),
+        structured: result.structured,
+      })
+      for (const line of notFound)
+        deps.session.warn(line)
     },
   })
 }

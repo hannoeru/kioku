@@ -4,7 +4,7 @@ import type { AuthBindings } from '../../auth/routes'
 import type { TokenRecord } from '../../tokens/store'
 import type { Actor } from '../../vault/model'
 import type { VaultInfo } from '../../vault/registry'
-import type { ApiError, AuditResponse, ClientsResponse, CreateNoteResponse, CreateTokenResponse, CreateVaultResponse, DriftReport, EditNoteResponse, EditVaultResponse, ForgetNoteResponse, HealthResponse, ListNotesResponse, NoteResponse, NoteVersionResponse, RestoreNoteResponse, SearchNotesResponse, SessionResponse, TokensResponse, TokenSummary, UnarchiveNoteResponse, VaultsResponse, VersionsResponse } from './contract'
+import type { ApiError, AuditResponse, ClientsResponse, CreateNoteResponse, CreateTokenResponse, CreateVaultResponse, DriftReport, EditNoteResponse, EditVaultResponse, ForgetNoteResponse, HealthResponse, ListNotesResponse, NoteResponse, NoteVersionResponse, RestoreNoteResponse, SearchNotesResponse, SessionResponse, TokensResponse, TokenSummary, UnarchiveNoteResponse, VaultsResponse, VaultStatusResponse, VersionsResponse } from './contract'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { parseSignInConfig } from '../../auth/config'
@@ -254,6 +254,20 @@ export function apiV1Routes(publicOrigin: string) {
   })
 
   app.get('/health', async c => c.json(await vaultsHealth(c.env, c.get('vaults')) satisfies HealthResponse))
+  app.get('/vaults/:vault/status', async (c) => {
+    const name = vaultName(c)
+    const stub = vaultStub(c.env, name)
+    const [status, collections] = await Promise.all([
+      stub.status(),
+      stub.collections(),
+    ])
+    return c.json({
+      name,
+      description: c.get('vaults').find(vault => vault.name === name)!.description,
+      ...status,
+      collections,
+    } satisfies VaultStatusResponse)
+  })
 
   app.get('/vaults/:vault/drift', async c => c.json(await vaultStub(c.env, vaultName(c)).drift() satisfies DriftReport))
 

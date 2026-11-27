@@ -2,11 +2,12 @@ import type { Dashboard } from './fixtures/session'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import { isClientRevoked } from '../src/auth/revoked'
+import { vaultRegistry } from '../src/vault/registry'
 import { vaultStub } from '../src/vault/stub'
 import { call, oauthConnection, origin, owner, patConnection, rpc, tool } from './fixtures/mcp'
-import { indexVectors } from './fixtures/semantic'
+import { indexVectors, storeVectors, vectorOf } from './fixtures/semantic'
 import { api, dashboard, sessionBrowser } from './fixtures/session'
-import { actor, captureJobs } from './fixtures/vault'
+import { actor, captureJobs, created, holdJobs, note, openVault, testVaultName } from './fixtures/vault'
 import { readZip } from './fixtures/zip'
 
 const vault = 'personal'
@@ -64,6 +65,7 @@ const readRoutes = [
   `/vaults/${vault}/notes/${id}/versions`,
   `/vaults/${vault}/notes/${id}/versions/1`,
   `/vaults/${vault}/audit`,
+  `/vaults/${vault}/status`,
   `/vaults/${vault}/export`,
   '/tokens',
   '/clients',
@@ -657,6 +659,46 @@ describe('tokens', () => {
         expires_in_days: 3,
       },
     }), 400, 'invalid_request')
+  })
+})
+
+describe('vault status', () => {
+  it('returns the memory_status data of the vault, with the files and the last change of each collection', async () => {
+    const name = testVaultName()
+    const stub = openVault(name)
+    await vaultRegistry(env).create(name)
+    await vaultRegistry(env).describe(name, 'Work facts.')
+    await holdJobs(stub)
+    const embedded = await created(stub, note('Embedded', 'Has a vector.'))
+    await storeVectors(name, embedded.id, [
+      vectorOf(1),
+    ])
+    await created(stub, note('Waiting', 'No vector yet.'))
+    await stub.putCollection({ name: 'docs', description: 'Project docs', admin: true })
+    await stub.uploadCollectionFiles(actor, {
+      name: 'docs',
+      files: [
+        { path: 'a.md', content: 'Alpha.\n' },
+        { path: 'b.md', content: 'Beta.\n' },
+      ],
+    })
+
+    const response = await api(await dashboard(), `/vaults/${name}/status`)
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      name,
+      description: 'Work facts.',
+      notes: { active: 4, superseded: 0, archived: 0 },
+      waiting_for_vectors: 3,
+      collections: [
+        {
+          name: 'docs',
+          description: 'Project docs',
+          files: 2,
+          updated_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+        },
+      ],
+    })
   })
 })
 

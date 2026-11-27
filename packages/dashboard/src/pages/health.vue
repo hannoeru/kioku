@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/vue-query'
 import { computed } from 'vue'
 import { ApiFailure, useApi } from '../api/client'
 import { keys } from '../api/queries'
+import VaultStatus from '../components/health/VaultStatus.vue'
 import QueryError from '../components/QueryError.vue'
 import { useVault } from '../composables/useVault'
 import { formatDateTime } from '../lib/format'
@@ -45,6 +46,7 @@ const clean = computed(() => groups.value.every(group => group.ids.length === 0)
 
     <template #body>
       <div class="mx-auto grid w-full max-w-3xl gap-6">
+        <VaultStatus />
         <p class="text-sm text-muted">
           The state of the vault storage, and the drift report. Each night the reconcile job compares the vault with the search vectors and the Markdown copies in R2, and repairs what it can.
         </p>

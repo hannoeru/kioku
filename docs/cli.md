@@ -47,14 +47,15 @@ The output is the text of the tool: one line for each hit with its `memory://` U
 
 ```sh
 pnpm kioku get <id|path|memory://url>[:<from_line>[:<max_lines>]] [--version <n>] [--vault <v>] [--json]
+pnpm kioku get <id|path|memory://url>... [--version <n>] [--vault <v>] [--json]
 pnpm kioku get --glob <pattern> [--max-bytes <n>] [--vault <v>] [--json]
 ```
 
-`kioku get` calls the MCP tool `memory_read`. The note is a note ID, a path such as `decision/primary-store`, or a `memory://<vault>/<path>` URL. A suffix `:<from_line>` reads from that body line, and `:<max_lines>` reads at most that many lines, so `kioku get memory://personal/decision/primary-store:3:20` reads lines 3 to 22. A `memory://` URL reads from its vault; `--vault` sets the vault for an ID or a path. `--version` reads an older version.
+`kioku get` calls the MCP tool `memory_read` one time. Each note is a note ID, a path such as `decision/primary-store`, or a `memory://<vault>/<path>` URL. Give several notes to read them in one call, for example the lines of `kioku search --files` without their line suffix. A suffix `:<from_line>` reads from that body line, and `:<max_lines>` reads at most that many lines, so `kioku get memory://personal/decision/primary-store:3:20` reads lines 3 to 22. A line range is possible only with one note. When all notes are `memory://` URLs of one vault, the call reads from that vault; `--vault` sets the vault for IDs and paths. `--version` reads that version of each note.
 
 `--glob` reads every active note whose path matches the pattern, such as `projects/kioku/**`, in path order. `--max-bytes` sets the byte budget for all bodies together (1,000 to 1,000,000). The result lists the paths that did not fit.
 
-The output is the text of the tool, with each note between the markers of retrieved note text. `--json` prints the tool's `structuredContent`. If the note does not exist, the CLI exits with code 1. A glob that matches nothing is not an error.
+The output is the text of the tool, with each note between the markers of retrieved note text. `--json` prints the tool's `structuredContent`. If no note exists, the CLI exits with code 1. If only some notes exist, the CLI prints them, writes the line `Not found in <vault>: <refs>` to stderr and exits with code 0. A glob that matches nothing is not an error.
 
 ## kioku status
 
@@ -162,6 +163,27 @@ KIOKU_TOKEN=kioku_pat_... pnpm kioku export [--origin https://kioku.example.com]
 `kioku export` downloads `GET /api/export` with the personal access token in `KIOKU_TOKEN`. The token needs the `memory:read` scope. Without `--vault`, the server uses the first vault of the token. The CLI writes the zip with the file name that the server sends (`kioku-<vault>-<YYYY-MM-DD>.zip`) in the directory where you ran the command, or to `--out`. It does not overwrite a file. A `401` means that the server refused the token. Create a new one at `<origin>/settings/tokens`.
 
 The zip holds `notes/<vault>/<path>.md` for each note in the mirror format ([mirror-format.md](mirror-format.md)) and `manifest.json`.
+
+### Search an export offline with qmd
+
+[qmd](https://github.com/tobi/qmd) is a local search tool for folders of Markdown files. It can search a vault on a computer with no connection to Kioku. The copy does not change when the vault changes, so export again to get new notes.
+
+```sh
+KIOKU_TOKEN=kioku_pat_... pnpm kioku export --vault personal --out personal.zip
+rm -rf ~/kioku-offline/personal
+unzip -q personal.zip -d ~/kioku-offline/personal
+npx @tobilu/qmd collection add ~/kioku-offline/personal/notes/personal --name kioku-personal
+npx @tobilu/qmd search "durable object"
+npx @tobilu/qmd get qmd://kioku-personal/decision/primary-store.md
+```
+
+After the next export, remove the folder, unzip the new zip to the same folder and run `npx @tobilu/qmd update`. qmd then adds the new notes and removes the notes that are not in the export.
+
+`qmd search` is keyword search (BM25). It needs no model. `qmd query` and `qmd vsearch` search by meaning. They need `qmd embed` first, which downloads local models of several hundred MB.
+
+qmd keeps its index in `~/.cache/qmd/index.sqlite`, and its configuration in `~/.config/qmd/`.
+
+qmd 2.9.0 on Node 26 was tried with these steps: `collection add`, `search`, `get` and `update` after a note was removed. `qmd query`, `qmd vsearch` and `qmd embed` were not tried.
 
 ## kioku import
 

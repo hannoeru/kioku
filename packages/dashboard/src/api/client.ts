@@ -29,6 +29,7 @@ import type {
   UnarchiveNoteBody,
   UnarchiveNoteResponse,
   VaultsResponse,
+  VaultStatusResponse,
   VersionsResponse,
 } from './types'
 import { inject } from 'vue'
@@ -182,6 +183,8 @@ export function createApi(options: ApiOptions) {
       call<UnarchiveNoteResponse>('POST', `${notePath(vault, id)}/unarchive`, { body }),
     audit: (vault: string, query: AuditParams) =>
       call<AuditResponse>('GET', `${vaultPath(vault)}/audit`, { query }),
+    vaultStatus: (vault: string) =>
+      call<VaultStatusResponse>('GET', `${vaultPath(vault)}/status`),
     drift: (vault: string) =>
       call<DriftReport>('GET', `${vaultPath(vault)}/drift`),
     health: () => call<HealthResponse>('GET', '/health'),
