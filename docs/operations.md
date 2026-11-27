@@ -47,7 +47,7 @@ The pages are separate RPC calls, not one transaction. A write during the snapsh
 
 ### Retention
 
-Kioku keeps each snapshot for the retention that the owner sets on the Backups page: 7, 30, 90 or 365 days, or forever. The default is 30 days. After the snapshot, the nightly job deletes the older snapshots. [backups.md](backups.md#retention) explains it, and how to remove an R2 lifecycle rule on `snapshots/`, which must not exist next to the retention.
+Kioku keeps each snapshot for the retention that the owner sets on the Backups page: 7, 30, 90 or 365 days, or forever. The default is 30 days. After the snapshot, the nightly job deletes the older snapshots. [backups.md](backups.md#retention) explains it. Do not add an R2 lifecycle rule on `snapshots/`.
 
 ## Reconcile
 
@@ -92,10 +92,10 @@ The lists show what the job found before the repair. The repair of missing vecto
 `cf dev` serves the scheduled handler at `/cdn-cgi/local/scheduled`:
 
 ```sh
-curl 'http://localhost:8788/cdn-cgi/local/scheduled?cron=0+18+*+*+*&format=json'
+curl 'http://localhost:8788/cdn-cgi/local/scheduled?cron=*/15+*+*+*+*&format=json'
 ```
 
-The answer is `{"outcome":"ok"}` or `{"outcome":"exception"}`, and the log shows the failures. The reconcile makes no Workers AI call, so it runs locally too. The repair jobs embed with Workers AI. Locally the AI binding answers `Binding AI needs to be run remotely`, so the repair job of a note with missing vectors fails and the Queue retries it. The `verify-kioku` skill starts an isolated instance where you can do this.
+A tick runs the nightly job only when it is due. On a vault with no recorded run, set the backup time to 00:00 on the Backups page first, and the next tick runs it. The answer is `{"outcome":"ok"}` or `{"outcome":"exception"}`, and the log shows the failures. The reconcile makes no Workers AI call, so it runs locally too. The repair jobs embed with Workers AI. Locally the AI binding answers `Binding AI needs to be run remotely`, so the repair job of a note with missing vectors fails and the Queue retries it. The `verify-kioku` skill starts an isolated instance where you can do this.
 
 ## Recovery
 

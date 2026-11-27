@@ -14,10 +14,10 @@ The backup time is the local time of the nightly run, in steps of 15 minutes, in
 The cron trigger fires every 15 minutes. At each tick the vault decides if the nightly run is due: the local time is at or after the backup time, and the local date is later than the date of the last run. The vault records the date before the run starts, so one date gets one run, also when two ticks come at the same time.
 
 - When you change the time to a time that already passed today, and the run of today did not happen yet, it runs at the next tick, within 15 minutes. When the run of today already happened, the next run is tomorrow at the new time.
-- A run that fails keeps its date. It does not run again every 15 minutes. The next local date runs again. The Backups page and the Health page show the failure.
+- A run that fails keeps its date. It does not run again every 15 minutes. The next local date runs again. Workers Logs shows the failure ([operations.md](operations.md#schedule)). The Backups page shows a failed GitHub backup, and the Health page shows the time of the last snapshot.
 - On a day when daylight saving time skips the backup time (for example 02:30 in Europe/Berlin on the last Sunday of March), the run comes at the first tick after it (03:00). On a day when the backup time occurs twice (the last Sunday of October), only the first one runs.
 - When you change the time zone to the west, the local date there can be the date of the last run or earlier. Then the next run waits for a later local date, and one night can have no run.
-- A vault with no recorded run (a new deploy, or the first deploy of this schedule) runs at the first tick after the backup time on that day.
+- A vault with no recorded run runs at the first tick after the backup time on that day.
 
 ## Snapshots
 
@@ -46,25 +46,7 @@ Each night at the backup time, after the new snapshot, Kioku deletes each snapsh
 
 A hard delete with `memory_forget` tells the agent until when snapshots can keep the deleted content: the first nightly run at the current backup time after the retention ends, because the deletion runs then. With forever, there is no date.
 
-Kioku does the deletion. Do not also keep an R2 lifecycle rule that expires `snapshots/`, because the rule would delete snapshots that you chose to keep longer. [Remove the old rule](#remove-the-old-lifecycle-rule) once.
-
-### Remove the old lifecycle rule
-
-A bucket can have the rule `Expire snapshots after 30 days` on the prefix `snapshots/`. Run these commands in `packages/worker/` to remove it. `cf r2 buckets lifecycle update` replaces all the rules of the bucket, so first read the current rules:
-
-```sh
-pnpm exec cf r2 buckets lifecycle get kioku-mirror
-```
-
-Then write the rules again without the snapshot rule. A bucket that has only the default rule and the snapshot rule keeps only the default rule:
-
-```sh
-pnpm exec cf r2 buckets lifecycle update kioku-mirror --rules '[
-  {"id":"Default Multipart Abort Rule","enabled":true,"conditions":{},"abortMultipartUploadsTransition":{"condition":{"type":"Age","maxAge":604800}}}
-]' --force
-```
-
-If `get` showed other rules, add them to the array too. Run `get` again to make sure that the snapshot rule is gone.
+Kioku does the deletion. Do not add an R2 lifecycle rule that expires `snapshots/`, because the rule would delete snapshots that you chose to keep longer.
 
 ## GitHub backup
 

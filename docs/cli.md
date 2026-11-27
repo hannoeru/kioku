@@ -180,7 +180,7 @@ After the next export, remove the folder, unzip the new zip to the same folder a
 
 qmd keeps its index in `~/.cache/qmd/index.sqlite`, and its configuration in `~/.config/qmd/`.
 
-qmd 2.9.0 on Node 26 was tried with these steps: `collection add`, `search`, `get` and `update` after a note was removed. `qmd query`, `qmd vsearch` and `qmd embed` were not tried.
+These steps are tested with qmd 2.9.0 on Node 26: `collection add`, `search`, `get`, and `update` after a note is removed. `qmd query`, `qmd vsearch` and `qmd embed` are not tested.
 
 ## kioku import
 
@@ -210,7 +210,7 @@ At the end, the CLI prints the counts of created, unchanged and skipped notes, a
 
 `--dry-run` reads the files and prints each file with the format that it finds. It sends nothing, so it needs no token and no `--origin`. A file that the server cannot read, such as a file with broken YAML, appears only in the real import, as `invalid`.
 
-A Kioku note file gets the path in its frontmatter, not the path of the file in the folder or zip. So an export from before Kioku had one vault, with its files at `notes/personal/<path>.md`, imports at the same note paths as a new export.
+A Kioku note file gets the path in its frontmatter, not the path of the file in the folder or zip.
 
 An export imported into an empty vault gives the same export again. Each note file, its time in the zip and the manifest are the same, except `exported_at`.
 

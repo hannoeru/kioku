@@ -66,17 +66,17 @@ curl -s https://<your-host>/mcp \
 `GET /api/context` returns the same pinned, recent and related notes as the `memory_context` tool, as Markdown that a hook can print into the prompt. A Claude Code `SessionStart` hook adds the plain-text stdout of its command to Claude's context. Claude Code caps that text at 10,000 characters and saves a longer text to a file with only a preview in context ([Claude Code docs, "Hooks reference", sections "SessionStart", "Exit code 0" and "Add context for Claude"](https://code.claude.com/docs/en/hooks)).
 
 1. Create a token with only `memory:read`.
-2. Save this script as `~/.claude/hooks/kioku-context.sh`, put your host in `KIOKU_URL`, and run `chmod +x` on it:
+2. Save this script as `~/.claude/hooks/kioku-context.sh`, put your host in `KIOKU_ORIGIN`, and run `chmod +x` on it:
 
    ```sh
    #!/bin/sh
-   KIOKU_URL="${KIOKU_URL:-https://<your-host>}"
+   KIOKU_ORIGIN="${KIOKU_ORIGIN:-https://<your-host>}"
    [ -n "$KIOKU_TOKEN" ] || exit 0
    curl --fail --silent --max-time 5 --get \
      --header "Authorization: Bearer $KIOKU_TOKEN" \
      --data-urlencode "topic=$(basename "${CLAUDE_PROJECT_DIR:-}")" \
      --data-urlencode "budget_tokens=1500" \
-     "$KIOKU_URL/api/context"
+     "$KIOKU_ORIGIN/api/context"
    exit 0
    ```
 
@@ -139,7 +139,7 @@ The endpoint calls the `memory_context` tool inside the Worker, so the text and 
    curl --fail -O -J -H "Authorization: Bearer $KIOKU_TOKEN" https://<your-host>/api/export
    ```
 
-3. Unzip it: `unzip kioku-personal-2026-11-21.zip`.
+3. Unzip it: `unzip kioku-2026-11-21.zip`.
 
 The zip holds:
 
@@ -196,8 +196,8 @@ On the PAT routes (`/api/context`, `/api/export`, `/api/import`, `/api/reindex` 
 ## How Kioku stores tokens
 
 - Kioku stores only the SHA-256 hash of the token. The lookup key is `kioku-pat:<hash in hex>` in `OAUTH_KV`. It expires with the token, and a revoke deletes it.
-- The value and the key metadata hold `{ id, name, scopes, githubId, login, createdAt, expiresAt }`. Times are seconds since the Unix epoch. A record from before Kioku had one vault also has a `vaults` field. Kioku ignores it, and the token works.
-- Each token also has a history entry `kioku-pat-record:<id>` with no expiry. It holds the same fields plus the lookup key name and `revokedAt`. The token list (`GET /api/v1/tokens`) reads the history metadata from one KV list, so it never needs the token, and it gives each token a `status` (`active`, `expired` or `revoked`) and `revokedAt`. A token from before the history existed gets its history entry the first time the list or a revoke runs.
+- The value and the key metadata hold `{ id, name, scopes, githubId, login, createdAt, expiresAt }`. Times are seconds since the Unix epoch.
+- Each token also has a history entry `kioku-pat-record:<id>` with no expiry. It holds the same fields plus the lookup key name and `revokedAt`. The token list (`GET /api/v1/tokens`) reads the history metadata from one KV list, so it never needs the token, and it gives each token a `status` (`active`, `expired` or `revoked`) and `revokedAt`. A token with only a lookup key gets its history entry the first time the list or a revoke runs.
 - The KV entry expires at `expiresAt`. Kioku also checks `expiresAt` on each request.
 - A request with a token reads KV once and writes nothing.
 - Kioku checks the token in the `resolveExternalToken` hook of `OAuthProvider`. The hook runs only for bearer tokens that the provider did not issue. The `/mcp` handler gets the same props as for an OAuth token (`githubId`, `login`, `scopes`) plus `tokenId`. The `/mcp` handler checks the allowlist on every request, for OAuth tokens and personal access tokens in the same way.

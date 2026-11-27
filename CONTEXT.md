@@ -10,7 +10,7 @@
 - **Link** (relation): a body line `- relation [[Target]]`. A link with no matching note is an unresolved wikilink.
 - **Graph**: the dashboard page and the `GET /api/v1/graph` data that show notes as nodes and links as edges. It shows at most 5,000 notes, the most linked first.
 - **Local graph**: the graph of one note and the notes within 1 to 3 links of it.
-- **Chunk**: a part of a note body that gets one embedding (M2). The vault keeps the chunk vector in the `chunks` row.
+- **Chunk**: a part of a note body that gets one embedding. The vault keeps the chunk vector in the `chunks` row.
 - **Line range**: a part of a note body that `memory_read` returns, from `from_line` (1-based) for at most `max_lines` lines. The result gives the returned range and the line count of the whole body.
 - **Glob read**: a `memory_read` with `glob` instead of `ids`. It returns the active notes whose paths match, in path order, within a byte budget (`max_bytes`), and lists the paths it skipped.
 - **Waiting for vectors**: a note that gets chunk vectors (not a `task`, not archived) whose chunk vectors are missing or older than the note. Semantic search cannot find it yet.
@@ -25,11 +25,13 @@
 - **Memory status**: the `memory_status` tool. It gives the identity and scopes of a connection, the note counts by status, the notes waiting for vectors and the collections.
 - **Server instructions**: the text that an MCP client gets at `initialize` or `server/discover`: the memory protocol, then the active note count, and one line for each collection with its description.
 - **Mirror**: the Markdown copy of each note in R2. The Queue writes it after each commit.
+- **Nightly job**: the snapshot, the snapshot retention, the GitHub backup and the reconcile, in this order, once for each local date at the backup time.
+- **Reconcile**: the nightly step that compares the vault with the mirror and the chunk vectors, and puts repair jobs on the Queue. Its result is the drift report on the Health page.
 - **Backup time**: the local time (in steps of 15 minutes) and the IANA time zone of the nightly job, default 03:00 in Asia/Tokyo. The cron trigger fires every 15 minutes, and the vault claims each local date for one nightly run.
 - **Snapshot**: one zip of the whole vault in R2 under `snapshots/`: every note, every version and the other tables. The nightly job writes `<YYYY-MM-DD>.zip` with the local date of the run in the backup time zone; a snapshot taken now is `<YYYY-MM-DD>T<HHMMSS>Z.zip` in UTC.
 - **Snapshot retention**: how long Kioku keeps a snapshot: 7, 30, 90 or 365 days, or forever (default 30). The nightly job deletes older snapshots.
 - **GitHub backup**: the notes in the export layout (`notes/<path>.md` and `kioku-manifest.json`) committed to a GitHub repository and branch that the owner sets, through the sign-in GitHub App. One run makes at most one commit with only the changed files. A run is nightly or from Back up now, one at a time.
-- **Personal access token (PAT)**: a bearer token with the `kioku_pat_` prefix, stored hashed, with scopes.
+- **Personal access token (PAT)**: a bearer token with the `kioku_pat_` prefix, stored hashed, with scopes and an expiry. The token list keeps every token with its status: `active`, `expired` or `revoked`.
 - **Allowlist**: the numeric GitHub user IDs in `ALLOWED_GITHUB_IDS` that can sign in.
 - **Sign-in page**: a dashboard page that works without a dashboard session and shows no dashboard shell: the consent page, the break-glass sign-in and the sign-in error page.
 - **Consent page**: the sign-in page at `/authorize` where the owner allows or denies an OAuth client. It gets the consent request (the client, its trust level, the scopes and a consent handle) from `GET /oauth/consent` and sends the decision to `POST /oauth/consent`.

@@ -66,7 +66,7 @@ Open your Kioku address in a browser and sign in with GitHub.
 - **Archive or delete** a note from its panel.
 - **Settings.** Create and revoke tokens, disconnect an app such as Claude or ChatGPT, manage snapshots and the GitHub backup, and download all notes as a zip.
 
-The dashboard shows note text safely: it never runs HTML or scripts from a note and never loads images from one. It loads nothing from other sites.
+The dashboard shows note text safely: it never runs HTML or scripts from a note and never loads images from one. The only thing that it loads from another site is the DM Sans font from Google Fonts.
 
 ## Bring your notes and take them with you
 
@@ -95,6 +95,10 @@ The dashboard shows note text safely: it never runs HTML or scripts from a note 
 ## Contributing
 
 [CONTRIBUTING.md](CONTRIBUTING.md) shows how to run Kioku locally, how the parts fit together and how to work on the dashboard. Report security problems as [SECURITY.md](SECURITY.md) describes.
+
+## Credits
+
+The search and agent surface of Kioku follows [qmd](https://github.com/tobi/qmd) by Tobi Lütke (MIT): typed sub-queries (`lex`, `vec` and `hyde`) that the agent writes, collections of Markdown folders, line ranges and the agent CLI. qmd is also a good way to search a Kioku export offline ([docs/cli.md](docs/cli.md#search-an-export-offline-with-qmd)).
 
 ## License
 
