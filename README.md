@@ -58,6 +58,7 @@ Open your Kioku address in a browser and sign in with GitHub.
 
 - **Notes.** Filter by type, status and folder. Open a note to read it with its links, edit it, or see its history. If an agent changes a note while you edit it, the dashboard shows both versions and the differences, and you choose what to keep.
 - **Search** with ⌘K (Ctrl+K on Windows and Linux) from any page.
+- **Graph** shows each note as a dot and each link as a line. Drag the background to move, scroll or pinch to zoom, and drag a note to pin it. Point to a note to see its title and its neighbors, and click it to open it. Color the notes by type or by folder, filter them, and show unresolved links. "Show in graph" on a note opens its local graph: only the notes within 1 to 3 links of it.
 - **Activity** shows every change and which agent made it. **Health** shows the state of the vault storage, the note counts, the notes that wait for vectors, the collections with their file counts and last change, and the result of the nightly check of the search index.
 - **Archive or delete** a note from its panel.
 - **Settings.** Create vaults and choose the default one, create and revoke tokens, disconnect an app such as Claude or ChatGPT, and download a vault as a zip.

@@ -9,6 +9,8 @@
 - **Supersession**: a new note replaces an old one. The old note gets status `superseded` and stays readable. It happens only when the write asks for it (`supersedes` or `supersede_topic`).
 - **Observation**: a body line `- [category] text #tag`.
 - **Link** (relation): a body line `- relation [[Target]]`. A link with no matching note is an unresolved wikilink.
+- **Graph**: the dashboard page and the `GET /api/v1/vaults/<vault>/graph` data that show notes as nodes and links as edges. It shows at most 5,000 notes, the most linked first.
+- **Local graph**: the graph of one note and the notes within 1 to 3 links of it.
 - **Chunk**: a part of a note body that gets one embedding (M2). The vault keeps the chunk vector in the `chunks` row.
 - **Line range**: a part of a note body that `memory_read` returns, from `from_line` (1-based) for at most `max_lines` lines. The result gives the returned range and the line count of the whole body.
 - **Glob read**: a `memory_read` with `glob` instead of `ids`. It returns the active notes whose paths match, in path order, within a byte budget (`max_bytes`), and lists the paths it skipped.
