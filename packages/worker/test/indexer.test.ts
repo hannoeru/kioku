@@ -422,6 +422,96 @@ describe('handleIndexBatch delete', () => {
   })
 })
 
+describe('handleIndexBatch jobs of one note', () => {
+  it('loads, mirrors and applies a note once for its upserts in one batch, deletes the old key of each rename, and acks every message', async () => {
+    const vault = freshVault()
+    const current = note({ version: 3, path: 'decision/third' })
+    for (const path of ['decision/first', 'decision/second']) {
+      await env.MIRROR.put(mirrorKey(vault, path), 'old', {
+        customMetadata: { id: current.id, version: '1' },
+      })
+    }
+    const { deps, applied } = fakeVault([current])
+    const loadNote = vi.spyOn(deps, 'loadNote')
+
+    const result = await run([
+      {
+        vault,
+        noteId: current.id,
+        version: 2,
+        op: 'upsert',
+        previousPath: 'decision/first',
+      },
+      {
+        vault,
+        noteId: current.id,
+        version: 3,
+        op: 'upsert',
+        previousPath: 'decision/second',
+      },
+    ], deps)
+
+    expect(result.explicitAcks).toEqual(['m0', 'm1'])
+    expect(loadNote).toHaveBeenCalledTimes(1)
+    expect(applied).toHaveLength(1)
+    expect(await listKeys(vault)).toEqual([
+      mirrorKey(vault, current.path),
+    ])
+  })
+
+  it('runs only the delete when a batch has an upsert and a delete of one note', async () => {
+    const vault = freshVault()
+    const gone = note({ path: 'decision/gone' })
+    await env.MIRROR.put(mirrorKey(vault, gone.path), renderNote(gone), {
+      customMetadata: { id: gone.id, version: '1' },
+    })
+    const { deps } = fakeVault([gone])
+    const loadNote = vi.spyOn(deps, 'loadNote')
+
+    const result = await run([
+      {
+        vault,
+        noteId: gone.id,
+        version: 1,
+        op: 'upsert',
+      },
+      {
+        vault,
+        noteId: gone.id,
+        version: 2,
+        op: 'delete',
+        paths: [gone.path],
+      },
+    ], deps)
+
+    expect(result.explicitAcks).toEqual(['m0', 'm1'])
+    expect(loadNote).not.toHaveBeenCalled()
+    expect(await listKeys(vault)).toEqual([])
+  })
+
+  it('retries every message of a note when its job fails', async () => {
+    const vault = freshVault()
+    const n = note()
+    const result = await run([
+      {
+        vault,
+        noteId: n.id,
+        version: 1,
+        op: 'upsert',
+      },
+      {
+        vault,
+        noteId: n.id,
+        version: 1,
+        op: 'upsert',
+      },
+    ], fakeVault([n], { failApplyFor: n.id }).deps)
+
+    expect(result.explicitAcks).toEqual([])
+    expect(result.retryMessages.map(message => message.msgId)).toEqual(['m0', 'm1'])
+  })
+})
+
 describe('rebuild from the mirror', () => {
   it('recovers every note exactly from a listing of notes/<vault>/ and parseNoteFile', async () => {
     const vault = freshVault()
