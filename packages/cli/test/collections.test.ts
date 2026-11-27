@@ -38,7 +38,6 @@ interface Request {
   bytes: number
 }
 
-// An in-memory server that follows the collections contract.
 function server(f: Fake, options: { refuse?: (path: string, content: string) => string | undefined } = {}) {
   const collections = new Map<string, { description: string, files: Map<string, string> }>()
   const requests: Request[] = []

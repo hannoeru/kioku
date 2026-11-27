@@ -5,7 +5,6 @@ import { z } from 'zod'
 
 export const DIMENSIONS = 1024
 
-// `model` is the Workers AI model of the vectors. `pnpm eval` embeds the missing texts with it.
 const cacheSchema = z.object({
   model: z.string(),
   dimensions: z.literal(DIMENSIONS),

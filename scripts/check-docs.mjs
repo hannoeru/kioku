@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Checks the facts in the Markdown files that a script can compare with the code. Run: node scripts/check-docs.mjs
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -7,7 +6,6 @@ import process from 'node:process'
 
 const root = path.resolve(import.meta.dirname, '..')
 
-// Each entry accepts one exact text in one file. Keep the reason.
 const ignore = [
   { file: 'docs/collections.md', text: 'docs/guides/release', reason: 'a note path in a collection, not a repository path' },
   { file: 'docs/collections.md', text: '.github/workflows/kioku.yml', reason: 'a file that the reader adds to their own repository' },
@@ -49,8 +47,6 @@ const read = file => readFileSync(path.join(root, file), 'utf8')
 const sources = prefix => files.filter(file => file.startsWith(prefix) && /\.(?:ts|vue)$/.test(file) && !file.includes('/test/'))
 const allText = prefixes => prefixes.flatMap(sources).map(read).join('\n')
 
-// Code facts
-
 function registeredRoutes() {
   const workerFiles = sources('packages/worker/src/')
   const constants = new Map()
@@ -73,15 +69,23 @@ function registeredRoutes() {
       }
     }
   }
-  // OAuthProvider serves its endpoints and the metadata documents.
-  for (const [, route] of read('packages/worker/src/index.ts').matchAll(/\w+(?:Route|Endpoint): '([^']+)'/g))
-    routes.push({ method: '*', path: route })
-  routes.push({ method: 'GET', path: '/.well-known/oauth-authorization-server' })
-  routes.push({ method: 'GET', path: '/.well-known/oauth-protected-resource/mcp' })
-  return routes.map(route => ({
+  return [
+    ...routes,
+    ...oauthProviderRoutes(),
+  ].map(route => ({
     ...route,
     path: normalizeRoute(route.path),
   }))
+}
+
+function oauthProviderRoutes() {
+  return [
+    ...[
+      ...read('packages/worker/src/index.ts').matchAll(/\w+(?:Route|Endpoint): '([^']+)'/g),
+    ].map(([, route]) => ({ method: '*', path: route })),
+    { method: 'GET', path: '/.well-known/oauth-authorization-server' },
+    { method: 'GET', path: '/.well-known/oauth-protected-resource/mcp' },
+  ]
 }
 
 function normalizeRoute(route) {
@@ -128,8 +132,6 @@ const aliases = new Set([
   ...cliSource.matchAll(/alias: '([a-z])'/g),
 ].map(match => match[1]))
 
-// Markdown
-
 function slug(heading) {
   return heading
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
@@ -175,6 +177,8 @@ function anchors(file) {
   return anchorCache.get(file)
 }
 
+const SERVED_ORIGIN_PLACEHOLDER = '{{origin}}'
+
 const failures = []
 function fail(file, text, message) {
   if (!ignore.some(entry => entry.file === file && entry.text === text))
@@ -198,8 +202,7 @@ function checkPath(doc, span) {
 }
 
 function checkLink(doc, target) {
-  // The Worker fills {{origin}} when it serves docs/agents/setup*.md.
-  if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('<') || target.startsWith('{{origin}}'))
+  if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('<') || target.startsWith(SERVED_ORIGIN_PLACEHOLDER))
     return
   const [file, anchor] = target.split('#')
   const resolved = file
@@ -211,7 +214,6 @@ function checkLink(doc, target) {
     fail(doc, target, `anchor \`#${anchor}\` is not a heading in ${resolved}`)
 }
 
-// A route with a method must match exactly. A route without one may also be the prefix of a registered route.
 function checkRoute(doc, method, route) {
   if (/[^/]</.test(route))
     return
