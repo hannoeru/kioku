@@ -12,6 +12,7 @@ export type {
   EditNoteResponse,
   EditVaultResponse,
   ForgetNoteResponse,
+  GraphResponse,
   HealthResponse,
   ListNotesResponse,
   NoteResponse,
@@ -36,6 +37,7 @@ type QueryParams<Schema extends { _zod: { input: unknown } }> = Omit<Input<Schem
 export type ListNotesParams = QueryParams<typeof Contract.listNotesQuery>
 export type SearchNotesParams = Omit<QueryParams<typeof Contract.searchNotesQuery>, 'tags'> & { tags?: string[] }
 export type AuditParams = QueryParams<typeof Contract.auditQuery>
+export type GraphParams = Omit<Input<typeof Contract.graphQuery>, 'status' | 'include_unresolved'> & { status?: NoteStatus[], include_unresolved?: boolean }
 export type EditNoteBody = Input<typeof Contract.editNoteBody>
 export type RestoreNoteBody = Input<typeof Contract.restoreNoteBody>
 export type ForgetNoteBody = Input<typeof Contract.forgetNoteBody>
@@ -57,6 +59,7 @@ export type ExpiryDays = NonNullable<CreateTokenBody['expires_in_days']>
 export const API_BASE: typeof Contract.API_BASE = '/api/v1'
 export const VAULT_DESCRIPTION_MAX: typeof Contract.VAULT_DESCRIPTION_MAX = 200
 export const CSRF_HEADER: typeof Contract.CSRF_HEADER = 'X-Kioku-CSRF'
+export const GRAPH_NODES_MAX: typeof Contract.GRAPH_NODES_MAX = 5_000
 
 export const noteTypes = [
   'fact',

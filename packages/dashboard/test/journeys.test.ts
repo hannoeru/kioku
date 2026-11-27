@@ -465,6 +465,114 @@ describe('dashboard journeys', () => {
     expect(() => button('Unarchive')).toThrow()
   })
 
+  it('draws the graph with its counts and legend, and opens a note from the list of graph nodes', async () => {
+    const server = new FakeServer()
+      .on('GET /api/v1/vaults/personal/graph', {
+        nodes: [
+          {
+            id: noteId,
+            title: 'Primary store',
+            path: 'decisions/primary-store',
+            type: 'decision',
+            status: 'active',
+            collection: null,
+            degree: 1,
+          },
+          {
+            id: otherId,
+            title: 'Durable Objects',
+            path: 'facts/durable-objects',
+            type: 'fact',
+            status: 'active',
+            collection: null,
+            degree: 1,
+          },
+        ],
+        edges: [
+          { from: noteId, to: otherId },
+        ],
+        unresolved: [
+          {
+            title: 'Queues',
+            from: [noteId],
+          },
+        ],
+        truncated: false,
+      })
+      .on(`GET ${notePath}`, {
+        note: note(),
+      })
+      .on('GET /api/v1/vaults/personal/notes', { items: [], next_cursor: null })
+    const app = await open('/vaults/personal/graph?unresolved=show&color=type', server)
+    expect(Object.fromEntries(server.callsTo('GET /api/v1/vaults/personal/graph')[0]!.query)).toEqual({ include_unresolved: 'true' })
+    expect(document.body.querySelector('canvas')!.getAttribute('aria-label')).toMatch(/^Graph of 2 notes, 2 links, 1 unresolved link target\./)
+    const legend = document.body.querySelector<HTMLElement>('[aria-labelledby="graph-legend-title"]')!
+    expect(legend.textContent).toMatch(/Note types\s*fact\s*1\s*decision\s*1\s*No such note yet\s*1/)
+
+    const nodes = document.body.querySelector<HTMLElement>('nav[aria-label="Notes in the graph"]')!
+    expect(nodes.textContent).toContain('Queues (no such note yet)')
+    const link = [
+      ...nodes.querySelectorAll('a'),
+    ].find(anchor => anchor.textContent?.includes('Primary store'))!
+    expect(link.textContent).toContain('(2 links)')
+    link.click()
+    await vi.waitFor(() => expect(app.router.currentRoute.value.fullPath).toBe(`/vaults/personal/notes/${noteId}`))
+    await vi.waitFor(() => expect(pageText()).toContain('Durable Objects hold the vault.'))
+  })
+
+  it('opens the local graph of a note from its panel and shows only its neighborhood', async () => {
+    const server = new FakeServer()
+      .on(`GET ${notePath}`, {
+        note: note(),
+      })
+      .on('GET /api/v1/vaults/personal/notes', { items: [], next_cursor: null })
+      .on('GET /api/v1/vaults/personal/graph', {
+        nodes: [
+          {
+            id: noteId,
+            title: 'Primary store',
+            path: 'decisions/primary-store',
+            type: 'decision',
+            status: 'active',
+            collection: null,
+            degree: 1,
+          },
+          {
+            id: otherId,
+            title: 'Durable Objects',
+            path: 'facts/durable-objects',
+            type: 'fact',
+            status: 'active',
+            collection: null,
+            degree: 0,
+          },
+          {
+            id: '01JD0000000000000000000003',
+            title: 'Queues',
+            path: 'facts/queues',
+            type: 'fact',
+            status: 'active',
+            collection: null,
+            degree: 1,
+          },
+        ],
+        edges: [
+          { from: '01JD0000000000000000000003', to: noteId },
+        ],
+        unresolved: [],
+        truncated: false,
+      })
+    const app = await open(`/vaults/personal/notes/${noteId}`, server)
+    document.body.querySelector<HTMLAnchorElement>('a[aria-label="Show in graph"]')!.click()
+    await vi.waitFor(() => expect(app.router.currentRoute.value.fullPath).toBe(`/vaults/personal/graph?focus=${noteId}`))
+    await vi.waitFor(() => expect(pageText()).toContain('Local graph'))
+    expect(pageText()).toContain('2 notes, 1 link')
+    expect(document.body.querySelector('nav[aria-label="Notes in the graph"]')!.textContent).not.toContain('Durable Objects')
+
+    button('Show the full graph').click()
+    await vi.waitFor(() => expect(pageText()).toContain('3 notes, 1 link'))
+  })
+
   it('shows the storage state of the current vault on the Health page', async () => {
     const server = new FakeServer({
       vaults: ['personal', 'work'],

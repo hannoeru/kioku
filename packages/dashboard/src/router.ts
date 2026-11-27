@@ -52,6 +52,11 @@ export function createDashboardRouter(api: Api, queryClient: QueryClient, histor
         component: () => import('./pages/search.vue'),
       },
       {
+        path: '/vaults/:vault/graph',
+        name: 'graph',
+        component: () => import('./pages/graph.vue'),
+      },
+      {
         path: '/vaults/:vault/activity',
         name: 'activity',
         component: () => import('./pages/activity.vue'),

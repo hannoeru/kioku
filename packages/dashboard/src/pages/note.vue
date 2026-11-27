@@ -69,6 +69,15 @@ const listLink = computed(() => ({ name: 'notes', params: { vault: vault.value }
           </UTooltip>
         </template>
         <template #right>
+          <UTooltip text="Show in graph">
+            <UButton
+              icon="i-tabler-chart-dots-3"
+              color="neutral"
+              variant="ghost"
+              :to="{ name: 'graph', params: { vault }, query: { focus: id } }"
+              aria-label="Show in graph"
+            />
+          </UTooltip>
           <UTooltip text="Activity of this note">
             <UButton
               icon="i-tabler-list-check"

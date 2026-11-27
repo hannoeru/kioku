@@ -9,6 +9,7 @@ export const keys = {
   vaults: ['vaults'] as const,
   notes: (vault: string) => ['notes', vault] as const,
   search: (vault: string) => ['search', vault] as const,
+  graph: (vault: string) => ['graph', vault] as const,
   note: (vault: string, id: string) => ['note', vault, id] as const,
   audit: (vault: string) => ['audit', vault] as const,
   vaultStatus: (vault: string) => ['vault-status', vault] as const,
@@ -70,6 +71,9 @@ export function useNoteChanged() {
     }),
     queryClient.invalidateQueries({
       queryKey: keys.audit(vault),
+    }),
+    queryClient.invalidateQueries({
+      queryKey: keys.graph(vault),
     }),
   ])
 }

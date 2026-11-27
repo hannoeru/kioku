@@ -45,6 +45,12 @@ export function dashboardLinks(vault: string, onSelect: () => void): DashboardLi
         onSelect,
       },
       {
+        label: 'Graph',
+        icon: 'i-tabler-chart-dots-3',
+        to: { name: 'graph', params },
+        onSelect,
+      },
+      {
         label: 'Activity',
         icon: 'i-tabler-list-check',
         to: { name: 'activity', params },

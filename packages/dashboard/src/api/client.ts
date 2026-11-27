@@ -15,6 +15,8 @@ import type {
   EditVaultResponse,
   ForgetNoteBody,
   ForgetNoteResponse,
+  GraphParams,
+  GraphResponse,
   HealthResponse,
   ListNotesParams,
   ListNotesResponse,
@@ -49,7 +51,7 @@ export interface ApiOptions {
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
 
-type QueryValue = string | number | string[] | undefined
+type QueryValue = string | number | boolean | string[] | undefined
 
 interface Call {
   query?: Record<string, QueryValue>
@@ -167,6 +169,8 @@ export function createApi(options: ApiOptions) {
       call<ListNotesResponse>('GET', `${vaultPath(vault)}/notes`, { query }),
     searchNotes: (vault: string, query: SearchNotesParams) =>
       call<SearchNotesResponse>('GET', `${vaultPath(vault)}/search`, { query }),
+    graph: (vault: string, query: GraphParams) =>
+      call<GraphResponse>('GET', `${vaultPath(vault)}/graph`, { query }),
     note: (vault: string, id: string) =>
       call<NoteResponse>('GET', notePath(vault, id)),
     versions: (vault: string, id: string) =>
