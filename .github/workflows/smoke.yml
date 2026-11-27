@@ -1,0 +1,79 @@
+name: Smoke
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  checks: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  production:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ORIGIN: ${{ vars.KIOKU_ORIGIN }}
+    steps:
+      - name: Need the KIOKU_ORIGIN repository variable
+        run: |
+          if [ -z "$ORIGIN" ]; then
+            echo "::error::Set the repository variable KIOKU_ORIGIN to the public origin of Kioku, for example https://kioku.example.com."
+            exit 1
+          fi
+
+      - name: Wait for the Workers Builds deploy of this commit
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        timeout-minutes: 20
+        run: |
+          while true; do
+            run=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs" \
+              --jq '[.check_runs[] | select(.app.slug == "cloudflare-workers-and-pages")][0] // {} | [.status // "missing", .conclusion // ""] | @tsv')
+            status=${run%%$'\t'*}
+            conclusion=${run#*$'\t'}
+            echo "Workers Builds check: $status $conclusion"
+            if [ "$status" = completed ]; then
+              if [ "$conclusion" != success ]; then
+                echo "::error::The Workers Builds deploy of $GITHUB_SHA ended with $conclusion."
+                exit 1
+              fi
+              break
+            fi
+            sleep 15
+          done
+
+      - name: GET /api/health answers ok
+        timeout-minutes: 5
+        run: |
+          until body=$(curl --silent --show-error --fail-with-body "$ORIGIN/api/health") && [ "$(jq -r '.ok' <<<"$body")" = true ]; do
+            echo "Not healthy yet: ${body:-no answer}"
+            sleep 10
+          done
+          echo "$body"
+
+      - name: POST /mcp without a token answers 401
+        run: |
+          status=$(curl --silent --output /dev/null --write-out '%{http_code}' -X POST "$ORIGIN/mcp" \
+            -H 'Content-Type: application/json' \
+            -H 'Accept: application/json, text/event-stream' \
+            --data '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')
+          if [ "$status" != 401 ]; then
+            echo "::error::POST /mcp without a token answered $status, not 401."
+            exit 1
+          fi
+
+      - name: OAuth discovery answers with this origin as the issuer
+        run: |
+          issuer=$(curl --silent --show-error --fail-with-body "$ORIGIN/.well-known/oauth-authorization-server" | jq -r '.issuer')
+          if [ "${issuer%/}" != "${ORIGIN%/}" ]; then
+            echo "::error::/.well-known/oauth-authorization-server gives the issuer $issuer, not $ORIGIN."
+            exit 1
+          fi
