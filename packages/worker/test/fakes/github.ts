@@ -1,6 +1,3 @@
-// A fake of the GitHub REST API parts that the GitHub backup uses: App installations and tokens, and the Git Data API on one
-// repository. Tests put its fetch in place of globalThis.fetch, so no request reaches GitHub.
-
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 
@@ -58,7 +55,6 @@ interface Commit {
   message: string
 }
 
-// A tree object here is the flat list of its files (path -> blob SHA), so subtrees are derived on read.
 type Files = Map<string, string>
 
 export interface GitHubRequest {
@@ -79,14 +75,12 @@ export class FakeGitHub {
   readonly trees = new Map<string, Files>()
   readonly commits = new Map<string, Commit>()
   readonly refs = new Map<string, string>()
-  // Runs once, just before the next ref update, so a test can push a commit as another client would.
   beforeRefUpdate: (() => Promise<void>) | undefined
 
   private gate: Promise<void> | undefined
 
   constructor(private readonly key: AppKey) {}
 
-  // Holds every answer until the returned function runs.
   pause(): () => void {
     let release!: () => void
     this.gate = new Promise(resolve => release = resolve)
@@ -114,7 +108,6 @@ export class FakeGitHub {
     return sha
   }
 
-  // A commit made by someone else, as with git push.
   async push(branch: string, changes: Record<string, string | null>, message = 'Edit by hand'): Promise<string> {
     const head = this.refs.get(branch)
     const files: Files = new Map(head
@@ -138,7 +131,6 @@ export class FakeGitHub {
     return sha
   }
 
-  // The files at the head of a branch, path -> text.
   files(branch = 'main'): Map<string, string> {
     const head = this.refs.get(branch)
     if (!head)

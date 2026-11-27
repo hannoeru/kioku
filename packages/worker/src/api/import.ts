@@ -63,9 +63,7 @@ export async function readImportBody(request: Request): Promise<ParsedBody> {
       }
 }
 
-// The duplicate check vectors of the texts, in as few Workers AI calls as the batch limits allow. A failed batch falls
-// back to the keyword check for its files.
-async function meaningVectors(env: Env, texts: string[]): Promise<(number[] | undefined)[]> {
+async function duplicateCheckVectors(env: Env, texts: string[]): Promise<(number[] | undefined)[]> {
   const vectors: (number[] | undefined)[] = []
   for (const batch of embedBatches(texts)) {
     try {
@@ -100,7 +98,7 @@ export async function importFiles(env: Env, actor: Actor, { files, on_duplicate 
           text: dedupText(candidate.note.title, candidate.note.body),
         },
       ])
-  const found = await meaningVectors(env, checked.map(entry => entry.text))
+  const found = await duplicateCheckVectors(env, checked.map(entry => entry.text))
   const vectors = new Map(checked.map((entry, at) => [entry.index, found[at]]))
   const stub = vaultStub(env)
   for (const [index, candidate] of candidates.entries()) {

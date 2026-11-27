@@ -60,6 +60,12 @@ export interface SearchNotesResponse {
 
 export type { ConsentClient, ConsentRedirect, ConsentRequest, ConsentResponse, SignInErrorReason } from '../../auth/contract'
 export { CONSENT_PATH, consentDecisionBody, RECOVER_PATH, recoverBody, SIGN_IN_ERROR_PATH } from '../../auth/contract'
+
+export type { SnapshotKind, SnapshotSummary } from '../../ops/snapshot'
+
+// GET /graph. The notes that match the filters (active by default) as nodes, and the links between them as edges,
+// without duplicates and self links. status is one status or a comma-separated list. Above GRAPH_NODES_MAX notes the most linked
+// stay and truncated is true. unresolved lists each link target without a note and the returned notes that link to it.
 export const graphQuery = z.strictObject({
   status: z.string().transform(value => value.split(',').filter(Boolean)).pipe(z.array(noteStatusSchema).min(1)).optional(),
   type: noteTypeSchema.optional(),
@@ -247,14 +253,10 @@ export interface ImportResult {
   unchanged: number
   skipped: { path: string, reason: 'tombstoned' | 'rejected' | 'duplicate' | 'invalid', message: string }[]
 }
+
+export { GRAPH_NODES_MAX } from '../../vault/graph'
 // GET /snapshots: every snapshot in R2, newest first. A nightly snapshot is <YYYY-MM-DD>.zip, a snapshot taken from
 // POST /snapshots is <YYYY-MM-DD>T<HHMMSS>Z.zip.
-export type { SnapshotKind, SnapshotSummary } from '../../ops/snapshot'
-
-// GET /graph. The notes that match the filters (active by default) as nodes, and the links between them as edges,
-// without duplicates and self links. status is one status or a comma-separated list. Above GRAPH_NODES_MAX notes the most linked
-// stay and truncated is true. unresolved lists each link target without a note and the returned notes that link to it.
-export { GRAPH_NODES_MAX } from '../../vault/graph'
 export interface SnapshotsResponse {
   snapshots: SnapshotSummary[]
 }

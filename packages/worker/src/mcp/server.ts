@@ -28,7 +28,6 @@ const statusOutput = z.object({
   })).describe('Folders of Markdown files that the owner keeps outside Kioku. Their notes have paths "<name>/..." and are read-only.'),
 })
 
-// instructions is set only for a request that returns them (initialize, server/discover), because building them costs one vault call.
 export function createKiokuServer(caller: Caller | undefined, instructions: string | undefined): McpServer {
   const server = new McpServer({ name: 'kioku', version: '0.1.0' }, instructions === undefined
     ? {}

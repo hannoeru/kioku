@@ -43,7 +43,6 @@ export function exportResponse(env: Env): Response {
   })
 }
 
-// Every note in the export layout: `notes/<path>.md` in the mirror format, in note ID order.
 export async function* exportFiles(env: Env): AsyncGenerator<ExportFile & { name: string }> {
   const stub = vaultStub(env)
   let after: string | null = null

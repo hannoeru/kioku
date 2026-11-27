@@ -7,7 +7,6 @@ const kioku = defineWorker({
   compatibilityDate: '2026-11-20',
   compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public'],
   observability: { enabled: true },
-  // Runs the Worker near the vault Durable Object (location hint apac), because most requests make several calls to it.
   placement: { mode: 'smart' },
   assets: {
     notFoundHandling: 'single-page-application',
@@ -30,8 +29,6 @@ const kioku = defineWorker({
   },
   triggers: [
     triggers.queue({ name: 'kioku-index', maxBatchSize: 10, maxRetries: 5 }),
-    // Every 15 minutes. A tick runs the nightly job (snapshot, snapshot retention, GitHub backup, reconcile) only when the
-    // vault says that it is due at the backup time of the owner (src/ops/nightly.ts).
     triggers.scheduled({ schedule: '*/15 * * * *' }),
   ],
 })
@@ -69,9 +66,8 @@ export default defineConfig(({ mode }) => {
         GITHUB_CLIENT_SECRET: bindings.secret(),
         COOKIE_SECRET: bindings.secret(),
         ALLOWED_GITHUB_IDS: bindings.secret(),
-        // Optional, so production declares nothing: a declared secret must exist before cf deploy, and an undeclared one is not loaded from .dev.vars.
+        // Optional, so production declares none of these: a declared secret must exist before cf deploy, and an undeclared one is not loaded from .dev.vars.
         BREAK_GLASS_TOKEN: mode !== 'production' && bindings.secret(),
-        // Optional for the same reason: the GitHub App that backs up to GitHub (docs/backups.md).
         GITHUB_APP_ID: mode !== 'production' && bindings.secret(),
         GITHUB_APP_PRIVATE_KEY: mode !== 'production' && bindings.secret(),
         VAULT: bindings.durableObject({ worker: kioku, exportName: 'VaultDurableObject' as const }),
