@@ -36,7 +36,7 @@ The Worker uses the `cf` CLI and `packages/worker/cloudflare.config.ts`. Do not 
 - `integrations/`: the Claude Code plugin (`claude/`, listed in `.claude-plugin/marketplace.json`) and the Pi package (`pi/`). Both use the skill in `claude/skills/kioku-memory/`. `kioku plugin chatgpt` copies it into the ChatGPT plugin. `claude plugin validate integrations/claude` checks the Claude plugin.
 - `packages/eval/`: the retrieval eval and its embedding cache script (`pnpm eval`).
 
-Every pnpm workspace package is a folder in `packages/`.
+Every pnpm workspace package is a folder in `packages/`, except `integrations/pi`, which is a workspace package so that `pnpm typecheck` checks the Pi extension against the pinned Pi types.
 
 ## Conventions
 

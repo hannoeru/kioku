@@ -9,8 +9,11 @@ shellEmulator: true
 
 packages:
   - packages/*
+  - integrations/pi
 
 allowBuilds:
+  '@google/genai': false
   esbuild: true
+  protobufjs: false
   vue-demi: false
   workerd: true
