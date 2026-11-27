@@ -164,6 +164,27 @@ KIOKU_TOKEN=kioku_pat_... pnpm kioku export [--origin https://kioku.example.com]
 
 The zip holds `notes/<vault>/<path>.md` for each note in the mirror format ([mirror-format.md](mirror-format.md)) and `manifest.json`.
 
+### Search an export offline with qmd
+
+[qmd](https://github.com/tobi/qmd) is a local search tool for folders of Markdown files. It can search a vault on a computer with no connection to Kioku. The copy does not change when the vault changes, so export again to get new notes.
+
+```sh
+KIOKU_TOKEN=kioku_pat_... pnpm kioku export --vault personal --out personal.zip
+rm -rf ~/kioku-offline/personal
+unzip -q personal.zip -d ~/kioku-offline/personal
+npx @tobilu/qmd collection add ~/kioku-offline/personal/notes/personal --name kioku-personal
+npx @tobilu/qmd search "durable object"
+npx @tobilu/qmd get qmd://kioku-personal/decision/primary-store.md
+```
+
+After the next export, remove the folder, unzip the new zip to the same folder and run `npx @tobilu/qmd update`. qmd then adds the new notes and removes the notes that are not in the export.
+
+`qmd search` is keyword search (BM25). It needs no model. `qmd query` and `qmd vsearch` search by meaning. They need `qmd embed` first, which downloads local models of several hundred MB.
+
+qmd keeps its index in `~/.cache/qmd/index.sqlite`, and its configuration in `~/.config/qmd/`.
+
+qmd 2.9.0 on Node 26 was tried with these steps: `collection add`, `search`, `get` and `update` after a note was removed. `qmd query`, `qmd vsearch` and `qmd embed` were not tried.
+
 ## kioku import
 
 ```sh
