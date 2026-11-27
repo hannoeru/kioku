@@ -37,6 +37,7 @@ export interface Fake {
   session: Session
   calls: Call[]
   output: string[]
+  warnings: string[]
   requests: { url: string, init?: RequestInit }[]
   cf: (prefix: string, reply: Reply) => void
   command: (command: string, prefix: string, reply: Reply) => void
@@ -51,6 +52,7 @@ export function fake(options: { dryRun?: boolean } = {}): Fake {
   const httpRoutes: { match: string, respond: (url: string, init?: RequestInit) => Response | Promise<Response> }[] = []
   const calls: Call[] = []
   const output: string[] = []
+  const warnings: string[] = []
   const requests: { url: string, init?: RequestInit }[] = []
   const answers: Record<string, string | boolean> = {}
   let onInfo: ((message: string) => void) | undefined
@@ -63,6 +65,7 @@ export function fake(options: { dryRun?: boolean } = {}): Fake {
   }
 
   const io: Io = {
+    warn: message => warnings.push(message),
     info: (message) => {
       output.push(message)
       onInfo?.(message)
@@ -118,6 +121,7 @@ export function fake(options: { dryRun?: boolean } = {}): Fake {
     session,
     calls,
     output,
+    warnings,
     requests,
     answers,
     cf: (prefix, reply) => routes.push({ prefix, reply }),

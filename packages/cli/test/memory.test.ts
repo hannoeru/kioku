@@ -345,6 +345,75 @@ describe('kioku get', () => {
     })
     expect(f.output).toEqual(['No active notes in personal match "none/**".'])
   })
+  it('reads several notes in one call, in the vault of their memory:// URLs', async () => {
+    const f = fake()
+    const calls = mcp(f)
+
+    await runCommand(getCommand(deps(f)), {
+      rawArgs: ['memory://work/a', 'memory://work/b'],
+    })
+    await runCommand(getCommand(deps(f)), {
+      rawArgs: [
+        'memory://work/a',
+        'fact/b',
+        '--version',
+        '2',
+      ],
+    })
+
+    expect(calls.map(call => call.arguments)).toEqual([
+      {
+        ids: ['memory://work/a', 'memory://work/b'],
+        vault: 'work',
+      },
+      {
+        ids: ['memory://work/a', 'fact/b'],
+        version: 2,
+      },
+    ])
+  })
+
+  it('refuses a line range with more than one note', async () => {
+    const f = fake()
+    const calls = mcp(f)
+
+    await expect(runCommand(getCommand(deps(f)), {
+      rawArgs: ['fact/a', 'fact/b:3'],
+    })).rejects.toThrow('A line range (:<from_line>[:<max_lines>]) needs exactly one note.')
+    expect(calls).toEqual([])
+  })
+
+  it('prints the notes it found, writes the missing refs to stderr, and fails only when every note is missing', async () => {
+    const f = fake()
+    const read = {
+      vault: 'personal',
+      notes: [
+        { id: '01A', path: 'fact/a' },
+      ],
+      missing: ['fact/x', 'fact/y'],
+      skipped: [],
+      skipped_total: 0,
+    }
+    mcp(f, call => (call.arguments.ids as string[]).includes('fact/a')
+      ? toolResponse('# A\n\nAlpha.\n\nNot found in personal: fact/x, fact/y', read)
+      : toolResponse('Not found in personal: fact/x, fact/y', { ...read, notes: [] }))
+
+    await runCommand(getCommand(deps(f)), {
+      rawArgs: ['fact/a', 'fact/x', 'fact/y'],
+    })
+    expect(f.output).toEqual(['# A\n\nAlpha.'])
+    expect(f.warnings).toEqual(['Not found in personal: fact/x, fact/y'])
+
+    await runCommand(getCommand(deps(f)), {
+      rawArgs: ['fact/a', 'fact/x', 'fact/y', '--json'],
+    })
+    expect(JSON.parse(f.output[1]!)).toEqual(read)
+    expect(f.warnings).toHaveLength(2)
+
+    await expect(runCommand(getCommand(deps(f)), {
+      rawArgs: ['fact/x', 'fact/y'],
+    })).rejects.toThrow('Not found in personal: fact/x, fact/y')
+  })
 })
 
 describe('kioku status', () => {
