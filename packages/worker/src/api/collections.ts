@@ -1,15 +1,13 @@
 import type { AuthBindings } from '../auth/routes'
 import type { MemoryScope } from '../auth/scopes'
 import type { TokenRecord } from '../tokens/store'
-import type { Actor } from '../vault/model'
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { normalizeClientName } from '../auth/props'
 import { hasScopes } from '../auth/scopes'
 import { COLLECTION_REQUEST_MAX_BYTES, collectionFilesBody, collectionNameSchema, collectionPlanBody, collectionPutBody, collectionRemoveBody } from '../vault/collections'
 import { vaultStub } from '../vault/stub'
 import { readCapped } from './import'
-import { authenticatePat, noStore, patError, refuseScope } from './pat'
+import { authenticatePat, noStore, patActor, patError, refuseScope } from './pat'
 
 interface Access {
   record: TokenRecord
@@ -20,7 +18,7 @@ function missing(name: string): Response {
   return patError('not_found', `The collection ${name} does not exist. Create it with PUT /api/collections/${name}.`, 404)
 }
 
-async function access(env: Env, request: Request, scope: MemoryScope, name: string | undefined): Promise<Access | Response> {
+async function access(env: Env, request: Request, scope: MemoryScope, name: string): Promise<Access | Response> {
   const authenticated = await authenticatePat(env, request.headers.get('Authorization') ?? undefined)
   if (authenticated instanceof Response)
     return authenticated
@@ -28,12 +26,10 @@ async function access(env: Env, request: Request, scope: MemoryScope, name: stri
   const refused = refuseScope(record, scope)
   if (refused)
     return refused
-  if (name !== undefined) {
-    const parsed = collectionNameSchema.safeParse(name)
-    if (!parsed.success)
-      return patError('invalid_request', `Collection name ${JSON.stringify(name)}: ${parsed.error.issues[0]!.message}.`, 400)
-  }
-  return { record, name: name ?? '' }
+  const parsed = collectionNameSchema.safeParse(name)
+  if (!parsed.success)
+    return patError('invalid_request', `Collection name ${JSON.stringify(name)}: ${parsed.error.issues[0]!.message}.`, 400)
+  return { record, name }
 }
 
 async function readBody<T extends z.ZodType>(request: Request, schema: T): Promise<z.output<T> | Response> {
@@ -55,23 +51,14 @@ async function readBody<T extends z.ZodType>(request: Request, schema: T): Promi
     : patError('invalid_request', z.prettifyError(parsed.error), 400)
 }
 
-function patActor(record: TokenRecord): Actor {
-  return {
-    clientId: `pat:${record.id}`,
-    clientName: normalizeClientName(record.name) ?? `pat:${record.id}`,
-    tokenId: record.id,
-    githubId: record.githubId,
-  }
-}
-
 export function collectionRoutes() {
   const app = new Hono<{ Bindings: AuthBindings }>()
 
   app.get('/api/collections', async (c) => {
-    const allowed = await access(c.env, c.req.raw, 'memory:read', undefined)
-    if (allowed instanceof Response)
-      return allowed
-    return c.json({ collections: await vaultStub(c.env).collections() }, 200, noStore)
+    const authenticated = await authenticatePat(c.env, c.req.header('Authorization'))
+    if (authenticated instanceof Response)
+      return authenticated
+    return refuseScope(authenticated.record, 'memory:read') ?? c.json({ collections: await vaultStub(c.env).collections() }, 200, noStore)
   })
 
   app.put('/api/collections/:name', async (c) => {

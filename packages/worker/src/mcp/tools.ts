@@ -38,10 +38,6 @@ const readOnlySchema = z.object({
   file: z.string(),
 }).nullable().describe('Set for a note of a collection: agents cannot change it. To change it, the user edits this file of the collection and runs kioku collection sync.')
 
-function readOnlyText(readOnly: { collection: string, file: string }): string {
-  return `Read-only: from the file ${readOnly.file} of the collection ${readOnly.collection}. Ask the user to change that file and run kioku collection sync.`
-}
-
 const SEARCH_DESCRIPTION = [
   'Find notes and return snippets with IDs, scores, status and line (the body line where the snippet starts; read on with memory_read). Use it before you write, and to recall facts. Superseded and archived notes are left out unless filters.status asks for them. To browse a folder, use memory_list.',
   'Pass query, or searches: typed items { type, query }, strongest first.',
@@ -136,7 +132,7 @@ function renderNote(note: z.infer<typeof fullNoteSchema>): string {
       : ''}`,
     ...(note.read_only
       ? [
-          readOnlyText(note.read_only),
+          `Read-only: from the file ${note.read_only.file} of the collection ${note.read_only.collection}. Ask the user to change that file and run kioku collection sync.`,
         ]
       : []),
     ...(note.lines.from > 1 || note.lines.to < note.lines.total
@@ -238,9 +234,9 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
       ...hit,
       url: memoryUrl(hit.path),
     }))
-    const asked = query === undefined
-      ? `the ${searches!.length} searches`
-      : JSON.stringify(query)
+    const asked = searches === undefined
+      ? JSON.stringify(query)
+      : `the ${searches.length} searches`
     const lines = [
       ...(notice
         ? [notice]

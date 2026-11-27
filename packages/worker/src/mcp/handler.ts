@@ -25,7 +25,6 @@ async function wantsInstructions(request: Request): Promise<boolean> {
   }
 }
 
-// A failed vault call must not stop the connection, so the client then gets the protocol without the status lines.
 async function connectionInstructions(): Promise<string> {
   try {
     return serverInstructions(await vaultStub(workerEnv).status())
@@ -51,6 +50,10 @@ function withCors(response: Response): Response {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
 }
 
+function dnsRebindingRejection(request: Request, allowedHostnames: string[]): Response | undefined {
+  return hostHeaderValidationResponse(request, allowedHostnames) ?? originValidationResponse(request, localhostAllowedOrigins())
+}
+
 export function mcpApiHandler(publicOrigin: string) {
   const allowedHostnames = [new URL(publicOrigin).hostname]
 
@@ -63,8 +66,7 @@ export function mcpApiHandler(publicOrigin: string) {
         return insufficientScope(auth, ['memory:read'])
       if (new URL(request.url).pathname !== '/mcp')
         return withCors(new Response('Not Found', { status: 404 }))
-      // The DNS rebinding guard: a browser page can reach /mcp only from a localhost origin.
-      const rejection = hostHeaderValidationResponse(request, allowedHostnames) ?? originValidationResponse(request, localhostAllowedOrigins())
+      const rejection = dnsRebindingRejection(request, allowedHostnames)
       if (rejection)
         return withCors(rejection)
       const caller = auth.clientId === undefined

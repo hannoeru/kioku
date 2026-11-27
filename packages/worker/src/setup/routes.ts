@@ -3,12 +3,10 @@ import { Hono } from 'hono'
 
 const SETUP_PATH = '/setup'
 
-// Each Markdown file in docs/agents, bundled at build time. setup.md is served at /setup, setup-changelog.md at
-// /setup/changelog, README.md at /setup/agents, and every other file at /setup/<file name without .md>, so an agent can read every page without access to the repository.
 const pages = import.meta.glob<string>('../../../../docs/agents/*.md', { query: '?raw', import: 'default', eager: true })
 
 function slugOf(file: string): string {
-  const name = file.slice(file.lastIndexOf('/') + 1, -'.md'.length)
+  const name = file.slice(0, -'.md'.length)
   if (name === 'setup')
     return ''
   if (name === 'README')
@@ -24,16 +22,16 @@ function servedPath(slug: string): string {
     : `${SETUP_PATH}/${slug}`
 }
 
-const files = Object.entries(pages).map(([file, text]) => ({
-  slug: slugOf(file),
-  text,
-}))
-const slugs = new Map(Object.keys(pages).map(file => [
-  file.slice(file.lastIndexOf('/') + 1),
-  slugOf(file),
-]))
+const files = Object.entries(pages).map(([path, text]) => {
+  const file = path.slice(path.lastIndexOf('/') + 1)
+  return {
+    file,
+    slug: slugOf(file),
+    text,
+  }
+})
+const slugs = new Map(files.map(({ file, slug }) => [file, slug]))
 
-// A link to a sibling page (claude.md, README.md#anchor) points to its served path. Other links stay as they are.
 function servedLinks(markdown: string, origin: string): string {
   return markdown.replaceAll(/\]\(([\w.-]+\.md)(#[^)]*)?\)/g, (link, file: string, anchor = '') => {
     const slug = slugs.get(file)

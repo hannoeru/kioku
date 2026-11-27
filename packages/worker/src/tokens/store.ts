@@ -11,7 +11,6 @@ const historyPrefix = 'kioku-pat-record:'
 const tokenPattern = /^kioku_pat_[\w-]{43}$/
 const daySeconds = 24 * 60 * 60
 
-// A record from before Kioku had one vault also has a vaults field; the object schema strips it.
 const recordSchema = z.object({
   id: z.uuid(),
   name: z.string().min(1).max(100),
@@ -24,7 +23,6 @@ const recordSchema = z.object({
 
 export type TokenRecord = z.infer<typeof recordSchema>
 
-// The lookup key expires with the token and a revoke deletes it. The history entry stays, so the list keeps every token that was created.
 const historySchema = recordSchema.extend({
   lookupKey: z.string().startsWith(kvPrefix),
   revokedAt: z.number().int().nullable(),
@@ -89,7 +87,6 @@ export async function listTokens(kv: KVNamespace): Promise<TokenEntry[]> {
   return entries.sort((a, b) => b.createdAt - a.createdAt)
 }
 
-// Only an active token can be revoked. The history entry stays, with the time of the revoke.
 export async function revokeToken(kv: KVNamespace, id: string): Promise<boolean> {
   let history = await getHistory(kv, id)
   if (!history) {
@@ -126,7 +123,6 @@ async function putHistory(kv: KVNamespace, history: TokenHistory): Promise<void>
   await kv.put(historyPrefix + history.id, JSON.stringify(history), { metadata: history })
 }
 
-// Tokens created before the history existed have only a lookup key. Give each one a history entry, so the list shows it and keeps it after it ends.
 async function recordUntracked(kv: KVNamespace): Promise<void> {
   const now = Math.floor(Date.now() / 1000)
   const tracked = new Set((await listKeys(kv, historyPrefix)).map(key => key.name.slice(historyPrefix.length)))

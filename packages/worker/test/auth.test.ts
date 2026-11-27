@@ -137,7 +137,6 @@ async function submitConsent(browser: Browser, consent: ConsentRequest, decision
   })
 }
 
-// The consent API answers JSON with the next address, and the GitHub callback answers a 302.
 async function locationOf(response: Response): Promise<URL> {
   if (response.status === 302)
     return new URL(response.headers.get('Location') ?? '', origin)
