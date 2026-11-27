@@ -39,7 +39,7 @@ Kioku uses the [`cf` CLI](https://developers.cloudflare.com/cf/) and `packages/w
 
    Later deploys keep the secrets. To change one secret, run `pnpm exec cf workers secrets update <NAME> --worker kioku --type secret_text --text '<value>'`.
 
-5. **Check the deploy.** `<origin>/api/health` must return `"ok": true` with `"trigram": true` for each vault, which proves that the production SQLite has the trigram tokenizer. `POST <origin>/mcp` without a token must return `401`.
+5. **Check the deploy.** `<origin>/api/health` must return `"ok": true` with `"trigram": true`, which proves that the production SQLite has the trigram tokenizer. `POST <origin>/mcp` without a token must return `401`.
 
 If you add a custom domain, use only the host in `KIOKU_PUBLIC_ORIGIN`. Any other host, including the `workers.dev` URL, gets a different OAuth issuer, and `/mcp` refuses it.
 
@@ -81,7 +81,7 @@ Some OAuth endpoints write to KV before anyone signs in. The Workers Free plan a
 
 | Limit | Applies to | Value | Answer |
 | --- | --- | --- | --- |
-| Burst | `POST /oauth/register`, `/authorize`, `/login`, `/recover`, per client address and route | 10 requests in 60 seconds | `429` with `Retry-After: 60` |
+| Burst | `POST /oauth/register`, `/authorize`, `/login`, `/recover`, `GET /api/health`, per client address and route | 10 requests in 60 seconds | `429` with `Retry-After: 60` |
 | New clients | Dynamic Client Registration, all addresses together | 20 per UTC day | `429` with `{"error":"temporarily_unavailable"}` |
 | Sign-in starts | `/authorize` and `/login` without a valid session cookie, all addresses together | 100 per UTC day | `429` with `Retry-After` until 00:00 UTC |
 

@@ -15,6 +15,12 @@ const drift = useQuery(() => ({
   queryFn: () => api.drift(vault.value),
 }))
 
+const health = useQuery(() => ({
+  queryKey: keys.health,
+  queryFn: () => api.health(),
+}))
+const vaultHealth = computed(() => health.data.value?.vaults.find(entry => entry.name === vault.value))
+
 const notReady = computed(() => drift.error.value instanceof ApiFailure && drift.error.value.status === 404)
 const report = computed(() => drift.data.value)
 const groups = computed(() => report.value
@@ -40,8 +46,33 @@ const clean = computed(() => groups.value.every(group => group.ids.length === 0)
     <template #body>
       <div class="mx-auto grid w-full max-w-3xl gap-6">
         <p class="text-sm text-muted">
-          The drift report. Each night the reconcile job compares the vault with the search vectors and the Markdown copies in R2, and repairs what it can.
+          The state of the vault storage, and the drift report. Each night the reconcile job compares the vault with the search vectors and the Markdown copies in R2, and repairs what it can.
         </p>
+
+        <QueryError v-if="health.error.value" :error="health.error.value" @retry="health.refetch()" />
+        <UCard v-else-if="vaultHealth" variant="subtle" aria-label="Vault storage">
+          <dl class="grid gap-2 text-sm sm:grid-cols-[max-content_1fr] sm:gap-x-6">
+            <dt class="text-muted">
+              Keyword indexes
+            </dt>
+            <dd class="text-highlighted">
+              {{ vaultHealth.fts && vaultHealth.trigram ? 'Ready' : `Missing: ${[!vaultHealth.fts && 'notes_fts', !vaultHealth.trigram && 'notes_fts_tri'].filter(Boolean).join(', ')}` }}
+            </dd>
+            <dt class="text-muted">
+              Applied migrations
+            </dt>
+            <dd class="text-highlighted">
+              {{ vaultHealth.migrations }}
+            </dd>
+            <dt class="text-muted">
+              Last nightly snapshot
+            </dt>
+            <dd class="text-highlighted">
+              <time v-if="vaultHealth.last_snapshot_at" :datetime="vaultHealth.last_snapshot_at">{{ formatDateTime(vaultHealth.last_snapshot_at) }}</time>
+              <span v-else>None yet</span>
+            </dd>
+          </dl>
+        </UCard>
 
         <UEmpty
           v-if="notReady || (report && !report.checked_at)"

@@ -4,7 +4,7 @@ import type { AuthBindings } from '../../auth/routes'
 import type { TokenRecord } from '../../tokens/store'
 import type { Actor } from '../../vault/model'
 import type { VaultInfo } from '../../vault/registry'
-import type { ApiError, AuditResponse, ClientsResponse, CreateNoteResponse, CreateTokenResponse, CreateVaultResponse, DriftReport, EditNoteResponse, EditVaultResponse, ForgetNoteResponse, ListNotesResponse, NoteResponse, NoteVersionResponse, RestoreNoteResponse, SearchNotesResponse, SessionResponse, TokensResponse, TokenSummary, UnarchiveNoteResponse, VaultsResponse, VersionsResponse } from './contract'
+import type { ApiError, AuditResponse, ClientsResponse, CreateNoteResponse, CreateTokenResponse, CreateVaultResponse, DriftReport, EditNoteResponse, EditVaultResponse, ForgetNoteResponse, HealthResponse, ListNotesResponse, NoteResponse, NoteVersionResponse, RestoreNoteResponse, SearchNotesResponse, SessionResponse, TokensResponse, TokenSummary, UnarchiveNoteResponse, VaultsResponse, VersionsResponse } from './contract'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { parseSignInConfig } from '../../auth/config'
@@ -16,6 +16,7 @@ import { noteIdSchema, versionSchema } from '../../vault/inputs'
 import { registeredVaults, vaultNames, vaultRegistry } from '../../vault/registry'
 import { vaultStub } from '../../vault/stub'
 import { exportResponse } from '../export'
+import { vaultsHealth } from '../health'
 import { importFiles, readImportBody } from '../import'
 import { listClients, revokeClient } from './clients'
 import { auditQuery, createNoteBody, createTokenBody, createVaultBody, CSRF_HEADER, editNoteBody, editVaultBody, forgetNoteBody, listNotesQuery, restoreNoteBody, searchNotesQuery, unarchiveNoteBody } from './contract'
@@ -248,6 +249,8 @@ export function apiV1Routes(publicOrigin: string) {
       return c.json({ error: 'invalid_request', message: read.message } satisfies ApiError, read.status)
     return c.json(await importFiles(c.env, actorFor(c.get('session')), vaultName(c), read.body))
   })
+
+  app.get('/health', async c => c.json(await vaultsHealth(c.env, c.get('vaults')) satisfies HealthResponse))
 
   app.get('/vaults/:vault/drift', async c => c.json(await vaultStub(c.env, vaultName(c)).drift() satisfies DriftReport))
 

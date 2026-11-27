@@ -184,7 +184,9 @@ A vault or collection description is text that the owner writes through the dash
 
 ## Health
 
-`GET /api/health` needs no token. It returns `{ ok, vaults: [{ name, default, fts, trigram, migrations, last_snapshot_at }] }` with one item for each registered vault, the default first. `fts` and `trigram` tell whether `notes_fts` and `notes_fts_tri` exist in `sqlite_master`. The trigram table exists only if SQLite has the `trigram` tokenizer, so `trigram: true` after a deploy proves the tokenizer in production. `migrations` is the number of applied Drizzle migrations. `ok` is `true` when both tables exist in every vault.
+`GET /api/health` needs no token. It returns `{ ok, trigram, vaults }`: `ok` is `true` when `notes_fts` and `notes_fts_tri` exist in `sqlite_master` of every registered vault, `trigram` is `true` when `notes_fts_tri` exists in every vault, and `vaults` is the number of registered vaults. The trigram table exists only if SQLite has the `trigram` tokenizer, so `trigram: true` after a deploy proves the tokenizer in production. The answer has no vault names, because the owner chooses them and they can name a client or a project. Each request calls every vault, so the route has the burst limit of the sign-in routes: 10 requests a minute from one address.
+
+`GET /api/v1/health` needs a dashboard session. It returns `{ ok, vaults: [{ name, default, fts, trigram, migrations, last_snapshot_at }] }` with one item for each registered vault, the default first. `fts` and `trigram` tell whether each table exists. `migrations` is the number of applied Drizzle migrations. The Health page of the dashboard shows the item of its vault.
 
 ## Test with MCP Inspector
 

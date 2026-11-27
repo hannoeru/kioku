@@ -234,7 +234,8 @@ export async function deploy(session: Session, cf: Cf, origin: string, secrets: 
 
 interface Health {
   ok?: boolean
-  vaults?: { trigram?: boolean }[]
+  trigram?: boolean
+  vaults?: number
 }
 
 export async function checkDeploy(session: Session, origin: string, options: { intervalMs: number, limitMs: number }): Promise<void> {
@@ -250,7 +251,7 @@ export async function checkDeploy(session: Session, origin: string, options: { i
     try {
       const response = await session.fetch(healthUrl)
       const health = await response.json() as Health
-      if (response.ok && health.ok === true && health.vaults?.length && health.vaults.every(vault => vault.trigram === true))
+      if (response.ok && health.ok === true && health.trigram === true && (health.vaults ?? 0) > 0)
         break
       last = `HTTP ${response.status} ${JSON.stringify(health)}`
     }
@@ -286,7 +287,7 @@ Next steps:
 }
 
 export async function init(session: Session, options: InitOptions): Promise<void> {
-  const poll = { intervalMs: options.pollIntervalMs ?? 2000, limitMs: options.pollLimitMs ?? 180_000 }
+  const poll = { intervalMs: options.pollIntervalMs ?? 7000, limitMs: options.pollLimitMs ?? 180_000 }
   if (session.dryRun)
     session.io.info('Dry run: kioku init runs read-only commands, passes --dry-run to cf for each change, and changes nothing.')
 

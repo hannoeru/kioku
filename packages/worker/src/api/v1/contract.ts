@@ -219,6 +219,21 @@ export interface DriftReport {
   repaired: number
 }
 
+// GET /health: the state of each registered vault, the default first. GET /api/health (no sign-in) gives only ok, trigram and the vault count.
+export interface VaultHealthSummary {
+  name: string
+  default: boolean
+  fts: boolean
+  trigram: boolean
+  migrations: number
+  last_snapshot_at: string | null
+}
+
+export interface HealthResponse {
+  ok: boolean
+  vaults: VaultHealthSummary[]
+}
+
 // GET /vaults/:vault/export: application/zip, the same file as the PAT endpoint /api/export.
 // POST /vaults/:vault/import (session) and POST /api/import?vault= (personal access token with memory:write).
 // A batch is at most IMPORT_BATCH_FILES files and IMPORT_REQUEST_MAX_BYTES of JSON. A file larger than IMPORT_FILE_MAX_BYTES is skipped as invalid.

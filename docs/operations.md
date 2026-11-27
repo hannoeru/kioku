@@ -103,7 +103,7 @@ The lists show what the job found before the repair. The repair of missing vecto
 
 ## Health
 
-`GET /api/health` includes `last_snapshot_at` for each vault in `vaults`: the `created_at` of the last snapshot of that vault, or `null`. The snapshot job writes it into the vault Durable Object, so the health check does not call R2.
+`GET /api/v1/health` (dashboard session; the Health page shows it) includes `last_snapshot_at` for each vault in `vaults`: the `created_at` of the last snapshot of that vault, or `null`. The snapshot job writes it into the vault Durable Object, so the health check does not call R2.
 
 ## Run the jobs locally
 

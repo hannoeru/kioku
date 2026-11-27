@@ -465,6 +465,47 @@ describe('dashboard journeys', () => {
     expect(() => button('Unarchive')).toThrow()
   })
 
+  it('shows the storage state of the current vault on the Health page', async () => {
+    const server = new FakeServer({
+      vaults: ['personal', 'work'],
+    })
+      .on('GET /api/v1/health', {
+        ok: false,
+        vaults: [
+          {
+            name: 'personal',
+            default: true,
+            fts: true,
+            trigram: true,
+            migrations: 9,
+            last_snapshot_at: '2026-11-26T18:00:00.000Z',
+          },
+          {
+            name: 'work',
+            default: false,
+            fts: true,
+            trigram: false,
+            migrations: 7,
+            last_snapshot_at: null,
+          },
+        ],
+      })
+      .on('GET /api/v1/vaults/work/drift', {
+        checked_at: null,
+        notes: 0,
+        missing_vectors: [],
+        stale_mirrors: [],
+        orphan_mirrors: [],
+        repaired: 0,
+      })
+    await open('/vaults/work/health', server)
+    const storage = document.body.querySelector('[aria-label="Vault storage"]')?.textContent?.replace(/\s+/g, ' ')
+    expect(storage).toContain('Keyword indexes Missing: notes_fts_tri')
+    expect(storage).toContain('Applied migrations 7')
+    expect(storage).toContain('Last nightly snapshot None yet')
+    expect(pageText()).toContain('No reconcile report exists yet.')
+  })
+
   it('creates a vault, makes it the default and then offers it first in the vault switcher', async () => {
     const created = {
       name: 'work',
