@@ -9,7 +9,7 @@ async function githubBackup(env: Env): Promise<void> {
     throw new Error(`GitHub backup failed: ${outcome.run.error}`)
 }
 
-export async function runNightly(env: Env, at: Date, claimedDate: string): Promise<void> {
+async function runNightly(env: Env, at: Date, claimedDate: string): Promise<void> {
   const steps = {
     snapshot: () => writeNightlySnapshot(env, claimedDate),
     retention: () => pruneSnapshots(env, at),

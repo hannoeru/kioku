@@ -25,7 +25,7 @@ const SYNC_ROUNDS = 3
 const EMBED_BATCH_TEXTS = 32
 const EMBED_BATCH_TOKENS = 16_000
 
-export function hasVectors(note: MirrorNote): boolean {
+function hasVectors(note: MirrorNote): boolean {
   return note.type !== 'task' && note.status !== 'archived'
 }
 
