@@ -55,6 +55,17 @@ function jsonl(text: string): unknown[] {
 }
 
 describe('nightly snapshot', () => {
+  it('holds every vault table except notes (the note files), chunks (the indexer makes them again), the FTS tables and the migration log', async () => {
+    const tables = await runInDurableObject(openVault(testVaultName()), (_instance, state) => state.storage.sql.exec<{ name: string }>(
+      `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\'`,
+    ).toArray().map(row => row.name))
+    const rebuilt = ['notes', 'chunks', '__drizzle_migrations']
+    expect(tables.filter(name => !name.startsWith('notes_fts')).sort()).toEqual([
+      ...rebuilt,
+      ...snapshotTables,
+    ].sort())
+  })
+
   it('writes snapshots/<vault>/<day>.zip with every note in the mirror format and JSONL files whose line counts match the vault tables', async () => {
     const stub = openVault('personal')
     const held = await holdJobs(stub)
@@ -65,6 +76,13 @@ describe('nightly snapshot', () => {
       if_version: 1,
       ops: [
         { op: 'append', text: 'Cosine, 1024 dimensions.' },
+      ],
+    })
+    await stub.putCollection({ name: 'docs', description: 'Repository docs', admin: true })
+    await stub.uploadCollectionFiles(actor, {
+      name: 'docs',
+      files: [
+        { path: 'guide.md', content: '# Guide\n\nRun the tests.\n' },
       ],
     })
     const gone = await created(stub, note('Old phone number', 'It changed.'))
@@ -91,6 +109,21 @@ describe('nightly snapshot', () => {
     expect(counts.tombstones, 'the hard delete wrote a tombstone').toBeGreaterThan(0)
     expect(counts.links, 'the indexer extracted the link').toBeGreaterThan(0)
     expect(counts.observations, 'the indexer extracted the observation').toBeGreaterThan(0)
+    expect(jsonl(files.get('collections.jsonl')!)).toEqual([
+      {
+        name: 'docs',
+        description: 'Repository docs',
+        updated_at: expect.any(String),
+      },
+    ])
+    expect(jsonl(files.get('collection_files.jsonl')!)).toEqual([
+      {
+        collection: 'docs',
+        path: 'guide.md',
+        sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+        note_id: expect.any(String),
+      },
+    ])
     for (const table of snapshotTables)
       expect(jsonl(files.get(`${table}.jsonl`)!), table).toHaveLength(counts[table]!)
     const noteFiles = [

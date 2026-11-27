@@ -7,6 +7,8 @@ export const snapshotTables = [
   'tombstones',
   'links',
   'observations',
+  'collections',
+  'collection_files',
 ] as const
 export type SnapshotTable = typeof snapshotTables[number]
 export const snapshotTableSchema = z.enum(snapshotTables)

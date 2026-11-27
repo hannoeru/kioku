@@ -28,9 +28,11 @@ The date is the UTC date of the scheduled time. A second run on the same date wr
 | `tombstones.jsonl` | One line for each row of `tombstones` |
 | `links.jsonl` | One line for each row of `links` |
 | `observations.jsonl` | One line for each row of `observations` |
+| `collections.jsonl` | One line for each row of `collections`: the name, the description and the time of the last change of each collection |
+| `collection_files.jsonl` | One line for each row of `collection_files`: the file path, the SHA-256 and the note ID of each collection file |
 | `manifest.json` | `format` (1), `vault`, `created_at`, `migrations` (the number of applied Drizzle migrations) and `counts` (the number of notes and of rows in each JSONL file) |
 
-Each JSONL line is one table row as a JSON object. The keys are the SQLite column names, and the values are the stored values without change. Thus `frontmatter_json`, `actor` and `tags_json` stay JSON text inside the JSON line. The order is the SQLite `rowid` order. The snapshot does not include `chunks`, because the indexer makes them again from the bodies.
+Each JSONL line is one table row as a JSON object. The keys are the SQLite column names, and the values are the stored values without change. Thus `frontmatter_json`, `actor` and `tags_json` stay JSON text inside the JSON line. The order is the SQLite `rowid` order. The snapshot does not include `chunks`, because the indexer makes them again from the bodies. It does not include the FTS tables, because they follow `notes`. A test in `packages/worker/test/ops.test.ts` compares the snapshot tables with the tables of the vault, so a new table must go into the snapshot or into the list of tables that the vault makes again.
 
 The Worker reads the vault in pages through Durable Object RPC. Each page is at most about 4 MiB, the same as the export. The zip uses the STORE method of `packages/worker/src/api/zip.ts`.
 
