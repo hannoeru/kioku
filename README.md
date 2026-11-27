@@ -43,17 +43,15 @@ pnpm kioku init
 
 ## Connect your AI tools
 
-Use the address of your Kioku with `/mcp` at the end, for example `https://kioku.<you>.workers.dev/mcp`. Each tool asks you to sign in with GitHub the first time. The plugins also add a skill that tells the agent when to recall and when to save ([docs/integrations.md](docs/integrations.md)).
+Tell your agent:
 
-- **Claude Code:** run `/plugin marketplace add hannoeru/kioku` and `/plugin install kioku@kioku`, enter your address, then sign in from `/mcp`.
-- **Pi:** run `pi install ./integrations/pi` in your Kioku checkout, then `/kioku https://<your-host>` and `/mcp login kioku` in Pi.
-- **ChatGPT desktop app and Codex:** run `pnpm kioku plugin chatgpt --origin https://<your-host>`, then `codex plugin marketplace add ./kioku-chatgpt-plugin`, and install Kioku from Plugins.
-- **ChatGPT and Claude:** add Kioku as a custom connector, sign in with GitHub, and paste a short text into the app's custom instructions. [docs/chatgpt-and-claude.md](docs/chatgpt-and-claude.md) gives each step and which plans can save.
-- **Scripts and other headless agents:** create a personal access token in the dashboard under Settings, Tokens, then follow [docs/tokens.md](docs/tokens.md).
+```text
+Read https://<your-host>/setup and set up Kioku for me.
+```
 
-To save to memory and review it on a schedule in ChatGPT, Claude or Grok, see [docs/scheduled-sync.md](docs/scheduled-sync.md).
+The agent reads Kioku's setup guide, connects to `https://<your-host>/mcp`, asks you to sign in with GitHub, and adds custom instructions so that every new chat checks your memory. Settings, Connected clients in the dashboard shows the sentence with your address.
 
-To check the connection, ask the agent to call `memory_status`. It names your account and your scopes, and counts your notes.
+To connect by hand, open the page for your agent in [docs/agents/README.md](docs/agents/README.md): Claude, Claude Code, ChatGPT, Codex, Cursor, Gemini, Grok, OpenCode, Pi, the `kioku` CLI, and any other MCP client.
 
 ## Use the dashboard
 
@@ -80,9 +78,7 @@ The dashboard shows note text safely: it never runs HTML or scripts from a note 
 - [docs/tools.md](docs/tools.md): the tools, their arguments and output, and the access scopes.
 - [docs/collections.md](docs/collections.md): collections of Markdown files, their read-only notes and the `/api/collections` routes.
 - [docs/tokens.md](docs/tokens.md): personal access tokens, the context endpoint and the Claude Code hook.
-- [docs/chatgpt-and-claude.md](docs/chatgpt-and-claude.md): connect ChatGPT and Claude, with custom instructions to paste.
-- [docs/integrations.md](docs/integrations.md): the plugins for Claude Code, Pi, ChatGPT and Codex.
-- [docs/scheduled-sync.md](docs/scheduled-sync.md): scheduled tasks in ChatGPT, Claude and Grok that save to Kioku and review it.
+- [docs/agents/README.md](docs/agents/README.md): connect each agent, the [setup guide](docs/agents/setup.md) that agents read at `/setup`, and [scheduled tasks](docs/agents/scheduled-tasks.md) that save to Kioku and review it.
 - [docs/cli.md](docs/cli.md): `kioku init`, `search`, `get`, `status`, `collection`, `import`, `export` and `plugin chatgpt`.
 - [docs/deploy.md](docs/deploy.md): manual deploy, deploy on every push, and the limits on the public sign-in endpoints.
 - [docs/backups.md](docs/backups.md): snapshots, their retention, and the backup to GitHub.

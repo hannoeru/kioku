@@ -220,4 +220,4 @@ An export imported into an empty vault gives the same export again. Each note fi
 pnpm kioku plugin chatgpt --origin https://kioku.example.com [--out kioku-chatgpt-plugin]
 ```
 
-`kioku plugin chatgpt` writes a plugin for the ChatGPT desktop app and Codex that connects to `<origin>/mcp`, as a local plugin marketplace. It needs no token and changes nothing in your accounts. [integrations.md](integrations.md#chatgpt-desktop-app-and-codex) shows how to install it.
+`kioku plugin chatgpt` writes a plugin for the ChatGPT desktop app and Codex that connects to `<origin>/mcp`, as a local plugin marketplace. It needs no token and changes nothing in your accounts. [agents/codex.md](agents/codex.md#connect-with-the-plugin) shows how to install it.
