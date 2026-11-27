@@ -7,7 +7,6 @@ import { colorModes } from './model'
 
 const depths = ['1', '2', '3'] as const
 
-// The filters live in the address, so a graph can be bookmarked and shared: the defaults are left out.
 export function parseGraphQuery(query: LocationQuery): GraphFilters {
   const status = (queryText(query.status) ?? '').split(',').filter((value): value is NoteStatus => noteStatuses.includes(value as NoteStatus))
   return {
@@ -48,7 +47,6 @@ export function graphQuery(filters: GraphFilters): LocationQuery {
   })
 }
 
-// The part of the filters that the server applies.
 export function graphParams(filters: GraphFilters): GraphParams {
   return {
     status: filters.status,

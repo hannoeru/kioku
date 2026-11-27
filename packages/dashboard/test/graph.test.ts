@@ -21,7 +21,6 @@ function graphNode(id: string, title: string, extra: Partial<GraphResponse['node
   }
 }
 
-// a - b - c - d in a line, e alone, and a and c link to the missing note "Ghost".
 const graph: GraphResponse = {
   nodes: [
     graphNode('a', 'Alpha', { type: 'project', path: 'projects/alpha' }),
@@ -121,7 +120,7 @@ const palette: Palette = {
 describe('graph colors', () => {
   it('colors by note type with a legend of the types in the graph, in the order of the types', () => {
     const view = buildView(graph, { ...full, unresolved: true })
-    const legend = legendOf(view.nodes, 'type', palette, noteTypes)
+    const legend = legendOf(view.nodes, 'type', palette)
     expect(legend.entries.map(entry => [entry.label, entry.color, entry.count])).toEqual([
       ['fact', 'color-fact', 4],
       ['project', 'color-project', 1],
@@ -132,7 +131,7 @@ describe('graph colors', () => {
 
   it('colors the largest folders in order, marks collections and puts the rest in Other folders', () => {
     const view = buildView(graph, full)
-    const legend = legendOf(view.nodes, 'folder', palette, noteTypes)
+    const legend = legendOf(view.nodes, 'folder', palette)
     expect(legend.entries).toEqual([
       {
         key: 'docs',

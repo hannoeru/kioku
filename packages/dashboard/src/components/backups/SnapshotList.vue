@@ -3,7 +3,7 @@ import type { SnapshotRetention } from '../../api/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed } from 'vue'
 import { useApi } from '../../api/client'
-import { keys } from '../../api/queries'
+import { keys, useBackups } from '../../api/queries'
 import { retentionDays } from '../../api/types'
 import { formatBackupTime, formatBytes, formatDateTime } from '../../lib/format'
 import QueryError from '../QueryError.vue'
@@ -12,7 +12,7 @@ const api = useApi()
 const toast = useToast()
 const queryClient = useQueryClient()
 
-const backups = useQuery({ queryKey: keys.backups, queryFn: () => api.backups() })
+const backups = useBackups()
 const backupTime = computed(() => backups.data.value ? formatBackupTime(backups.data.value.settings) : 'the backup time')
 const snapshots = useQuery({ queryKey: keys.snapshots, queryFn: () => api.snapshots().then(response => response.snapshots) })
 
@@ -116,7 +116,7 @@ const kindLabel = { nightly: 'Nightly', manual: 'Taken by hand' } as const
       v-else-if="snapshots.data.value?.length === 0"
       icon="i-tabler-file-zip"
       title="No snapshots yet."
-:description="`The first nightly snapshot comes at ${backupTime}, or take one now.`"
+      :description="`The first nightly snapshot comes at ${backupTime}, or take one now.`"
       variant="naked"
       class="py-8"
     />

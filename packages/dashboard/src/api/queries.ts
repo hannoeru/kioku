@@ -39,6 +39,14 @@ export function useSession() {
   })
 }
 
+export function useBackups() {
+  const api = useApi()
+  return useQuery({
+    queryKey: keys.backups,
+    queryFn: () => api.backups(),
+  })
+}
+
 export function useNoteChanged() {
   const queryClient = useQueryClient()
   return (id: string) => Promise.all([

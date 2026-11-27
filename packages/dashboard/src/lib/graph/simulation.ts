@@ -1,4 +1,5 @@
 import type { Simulation, SimulationLinkDatum, SimulationNodeDatum } from 'd3-force'
+import type { ViewEdge } from './model'
 import type { PlacedEdge, PlacedNode } from './render'
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from 'd3-force'
 
@@ -12,9 +13,7 @@ export interface Layout {
   simulation: Simulation<LayoutNode, LayoutLink>
 }
 
-// A stopped force simulation: the caller runs tick() from its own animation frame, so that it can pause and settle at will.
-// Nodes keep the position (and pin) of the node with the same id in the previous layout.
-export function createLayout(nodes: PlacedNode[], edges: { from: string, to: string }[], previous?: Layout): Layout {
+export function createLayout(nodes: PlacedNode[], edges: ViewEdge[], previous?: Layout): Layout {
   const byId = new Map<string, LayoutNode>()
   const laid = nodes.map((placed) => {
     const before = previous?.byId.get(placed.node.id)

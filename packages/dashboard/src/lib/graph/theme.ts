@@ -11,9 +11,7 @@ export interface GraphTheme {
   font: string
 }
 
-// Tailwind hues for the note types, apart from each other and from the teal of the accent. Plain notes are a light gray,
-// so that the typed notes stand out.
-export const typeHues: Record<NoteType, string> = {
+const typeHues: Record<NoteType, string> = {
   fact: 'sky',
   decision: 'emerald',
   preference: 'fuchsia',
@@ -25,7 +23,7 @@ export const typeHues: Record<NoteType, string> = {
   task: 'lime',
 }
 
-export const folderHues = [
+const folderHues = [
   'sky',
   'amber',
   'fuchsia',
@@ -38,8 +36,8 @@ export const folderHues = [
   'violet',
 ] as const
 
-// The colors come from the CSS variables of Tailwind and Nuxt UI on the root element, so they follow light and dark mode.
-export function readTheme(root: HTMLElement = document.documentElement): GraphTheme {
+export function readTheme(): GraphTheme {
+  const root = document.documentElement
   const style = getComputedStyle(root)
   const value = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback
   const dark = root.classList.contains('dark')

@@ -1,6 +1,6 @@
 import type { MemoryScope } from '../api/types'
 
-export const scopeDescriptions: Record<MemoryScope, string> = {
+const scopeDescriptions: Record<MemoryScope, string> = {
   'memory:read': 'Search and read notes',
   'memory:write': 'Write, edit and archive notes',
   'memory:admin': 'Also delete notes for good and manage collections',

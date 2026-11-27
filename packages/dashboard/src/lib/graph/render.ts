@@ -23,7 +23,6 @@ export interface Scene {
   transform: Transform
   width: number
   height: number
-  // The hovered or keyboard-selected node; its neighbors and edges stay bright, the rest fades.
   active: string | null
   neighbors: ReadonlySet<string>
   matches: ReadonlySet<string>
@@ -44,8 +43,6 @@ function isBright(scene: Scene, id: string): boolean {
   return scene.active === null || id === scene.active || scene.neighbors.has(id)
 }
 
-// The nodes that get a label: the active node and its neighbors and the search matches always, and when zoomed in the
-// largest visible nodes.
 export function labelled(scene: Scene): PlacedNode[] {
   const always = scene.nodes.filter(placed => placed.node.id === scene.active || scene.neighbors.has(placed.node.id) || scene.matches.has(placed.node.id) || placed.node.id === scene.focus)
   if (scene.transform.k < LABEL_ZOOM)
@@ -91,7 +88,7 @@ function drawEdges(ctx: CanvasRenderingContext2D, scene: Scene, theme: GraphThem
 
 function drawNodes(ctx: CanvasRenderingContext2D, scene: Scene, theme: GraphTheme): void {
   const { k } = scene.transform
-  const groups = new Map<string, PlacedNode[]>()
+  const groups = new Map<string, { color: string, alpha: number, nodes: PlacedNode[] }>()
   const ghosts: PlacedNode[] = []
   for (const placed of scene.nodes) {
     if (!visible(scene, placed))
@@ -100,23 +97,22 @@ function drawNodes(ctx: CanvasRenderingContext2D, scene: Scene, theme: GraphThem
       ghosts.push(placed)
       continue
     }
-    const key = `${placed.color}|${isBright(scene, placed.node.id)
+    const alpha = isBright(scene, placed.node.id)
       ? 1
-      : 0}`
-    const group = groups.get(key) ?? []
-    group.push(placed)
+      : FADED
+    const key = `${placed.color}|${alpha}`
+    const group = groups.get(key) ?? { color: placed.color, alpha, nodes: [] }
+    group.nodes.push(placed)
     groups.set(key, group)
   }
-  for (const [key, group] of groups) {
+  for (const { color, alpha, nodes } of groups.values()) {
     ctx.beginPath()
-    for (const { x, y, r } of group) {
+    for (const { x, y, r } of nodes) {
       ctx.moveTo(x + r, y)
       ctx.arc(x, y, r, 0, Math.PI * 2)
     }
-    ctx.globalAlpha = key.endsWith('|1')
-      ? 1
-      : FADED
-    ctx.fillStyle = group[0]!.color
+    ctx.globalAlpha = alpha
+    ctx.fillStyle = color
     ctx.fill()
   }
   if (ghosts.length > 0) {
@@ -184,7 +180,6 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, theme: GraphThe
   ctx.globalAlpha = 1
 }
 
-// Draws one frame in CSS pixels; the caller scales the context for the device pixel ratio.
 export function drawGraph(ctx: CanvasRenderingContext2D, scene: Scene, theme: GraphTheme, pixelRatio: number): void {
   ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0)
   ctx.clearRect(0, 0, scene.width, scene.height)

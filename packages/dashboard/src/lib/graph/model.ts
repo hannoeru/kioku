@@ -1,8 +1,8 @@
 import type { GraphResponse, NoteStatus, NoteType } from '../../api/types'
+import { noteTypes } from '../../api/types'
 
 export type GraphNote = GraphResponse['nodes'][number]
 
-// A ghost is the target of an unresolved wikilink: it has a title, but no note.
 export type ViewNode
   = | (GraphNote & { ghost: false })
     | { id: string, title: string, ghost: true, degree: number }
@@ -44,7 +44,6 @@ function adjacencyOf(edges: ViewEdge[]): Map<string, Set<string>> {
   return adjacency
 }
 
-// The ids within depth links of the focus, in either direction.
 export function neighborhood(adjacency: Map<string, Set<string>>, focus: string, depth: number): Set<string> {
   const reached = new Set([focus])
   let frontier = [focus]
@@ -63,8 +62,6 @@ export function neighborhood(adjacency: Map<string, Set<string>>, focus: string,
   return reached
 }
 
-// The nodes and edges to draw: the notes, the ghosts of unresolved links when they are on, only the neighborhood of the focus
-// for a local graph, and no notes without links when orphans are off. The degree counts the links to ghosts as well.
 export function buildView(graph: GraphResponse, options: ViewOptions): GraphView {
   let nodes: ViewNode[] = graph.nodes.map(node => ({ ...node, ghost: false }))
   let edges: ViewEdge[] = [...graph.edges]
@@ -127,8 +124,6 @@ function rank(node: ViewNode, query: string): number {
   return -1
 }
 
-// The nodes whose title or path contains the query, best first: an equal title, then a title that starts with the query,
-// then a title that contains it, then a path; more links first within each.
 export function searchNodes(nodes: ViewNode[], query: string): ViewNode[] {
   const needle = query.trim().toLowerCase()
   if (needle.length === 0)
@@ -147,18 +142,17 @@ export const colorModes = ['type', 'folder'] as const
 export type ColorMode = typeof colorModes[number]
 
 export const UNRESOLVED_KEY = 'unresolved'
-export const OTHER_KEY = 'other'
-export const NO_FOLDER_KEY = ''
+const OTHER_KEY = 'other'
+const NO_FOLDER_KEY = ''
 
-export function topFolder(path: string): string {
+function topFolder(path: string): string {
   const slash = path.indexOf('/')
   return slash < 0
     ? NO_FOLDER_KEY
     : path.slice(0, slash)
 }
 
-// The legend group of a node. A collection's notes are in its folder, so the folder mode also groups by collection.
-export function colorKey(node: ViewNode, mode: ColorMode): string {
+function colorKey(node: ViewNode, mode: ColorMode): string {
   if (node.ghost)
     return UNRESOLVED_KEY
   return mode === 'type'
@@ -186,9 +180,7 @@ export interface Legend {
   colorOf: (node: ViewNode) => string
 }
 
-// Type mode gives each note type its own color. Folder mode gives the largest folders the palette colors in order and puts the
-// rest in one Other group.
-export function legendOf(nodes: ViewNode[], mode: ColorMode, palette: Palette, types: readonly NoteType[]): Legend {
+export function legendOf(nodes: ViewNode[], mode: ColorMode, palette: Palette): Legend {
   const counts = new Map<string, number>()
   const collections = new Set<string>()
   for (const node of nodes) {
@@ -202,7 +194,7 @@ export function legendOf(nodes: ViewNode[], mode: ColorMode, palette: Palette, t
   ])
   const entries: LegendEntry[] = []
   if (mode === 'type') {
-    for (const type of types) {
+    for (const type of noteTypes) {
       const count = counts.get(type) ?? 0
       colors.set(type, palette.types[type])
       if (count > 0) {

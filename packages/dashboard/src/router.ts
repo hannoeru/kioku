@@ -7,7 +7,6 @@ import { loadSession } from './api/queries'
 
 declare module 'vue-router' {
   interface RouteMeta {
-    // A sign-in page: it works without a session and shows no dashboard shell.
     signIn?: boolean
   }
 }

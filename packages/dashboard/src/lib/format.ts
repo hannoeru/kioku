@@ -58,7 +58,6 @@ export function formatBytes(bytes: number): string {
   return `${decimal.format(value)} ${byteUnits[unit]}`
 }
 
-// A time in the time zone of the backup time, with the name of the zone, for example "Nov 28, 2026, 3:00 AM GMT+9".
 export function formatInZone(iso: string, timeZone: string): string {
   return new Intl.DateTimeFormat(undefined, {
     timeZone,
@@ -72,7 +71,6 @@ export function formatInZone(iso: string, timeZone: string): string {
   }).format(new Date(iso))
 }
 
-// The backup time as the owner set it, for example "03:00 (Asia/Tokyo)".
 export function formatBackupTime(settings: { backup_time: string, time_zone: string }): string {
   return `${settings.backup_time} (${settings.time_zone})`
 }

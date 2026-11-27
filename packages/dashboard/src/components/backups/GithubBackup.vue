@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import type { GithubBackupRun } from '../../api/types'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { computed, reactive, watch } from 'vue'
 import * as z from 'zod'
 import { useApi } from '../../api/client'
-import { keys } from '../../api/queries'
+import { keys, useBackups } from '../../api/queries'
 import { formatBackupTime, formatDateTime, formatRelative } from '../../lib/format'
 import QueryError from '../QueryError.vue'
 
@@ -14,7 +14,7 @@ const api = useApi()
 const toast = useToast()
 const queryClient = useQueryClient()
 
-const backups = useQuery({ queryKey: keys.backups, queryFn: () => api.backups() })
+const backups = useBackups()
 const github = computed(() => backups.data.value?.github)
 const target = computed(() => backups.data.value?.settings.github ?? null)
 const backupTime = computed(() => backups.data.value ? formatBackupTime(backups.data.value.settings) : 'the backup time')
