@@ -66,12 +66,7 @@ export async function writeConfig(file: string, config: CollectionsConfig): Prom
   await writeFile(file, `${JSON.stringify(config, null, 2)}\n`)
 }
 
-interface LocalFile {
-  path: string
-  sha256: string
-  content?: string
-  refused?: string
-}
+type LocalFile = { path: string, sha256: string } & ({ content: string } | { refused: string })
 
 interface UploadResult {
   path: string
@@ -130,18 +125,17 @@ function route(collection: Collection, suffix = ''): string {
 }
 
 async function putCollection(session: Session, connection: Connection, collection: Collection): Promise<void> {
-  await api(session, connection, 'PUT', route(collection), {}, { description: collection.description })
+  await api(session, connection, 'PUT', route(collection), { description: collection.description })
 }
 
 export async function syncCollection(session: Session, token: string | undefined, collection: Collection): Promise<SyncSummary> {
   const connection = connect(session, collection.origin, token)
-  const query = {}
   const { files, symlinks } = await localFiles(collection)
   if (files.length > PLAN_MAX_FILES)
     throw new Error(`${collection.dir} has ${files.length} files that match ${collection.glob}; a collection holds at most ${PLAN_MAX_FILES}. Pass a narrower --glob.`)
   session.say(`${collection.name}: ${files.length} files in ${collection.dir}.`)
   await putCollection(session, connection, collection)
-  const plan = await api<{ upload: string[], remove: string[] }>(session, connection, 'POST', route(collection, '/plan'), query, {
+  const plan = await api<{ upload: string[], remove: string[] }>(session, connection, 'POST', route(collection, '/plan'), {
     files: files.map(({ path, sha256 }) => ({ path, sha256 })),
   })
   const summary: SyncSummary = {
@@ -156,15 +150,17 @@ export async function syncCollection(session: Session, token: string | undefined
   const upload: { path: string, content: string }[] = []
   for (const path of plan.upload) {
     const file = byPath.get(path)
-    if (file?.content !== undefined)
+    if (!file)
+      continue
+    if ('content' in file)
       upload.push({ path, content: file.content })
-    else if (file?.refused)
+    else
       summary.refused.push({ path, reason: file.refused })
   }
   const parts = batches(upload, {})
   for (const [index, batch] of parts.entries()) {
     session.say(`${collection.name}: upload ${index + 1}/${parts.length}, ${batch.length} files.`)
-    const { results } = await api<{ results: UploadResult[] }>(session, connection, 'POST', route(collection, '/files'), query, { files: batch })
+    const { results } = await api<{ results: UploadResult[] }>(session, connection, 'POST', route(collection, '/files'), { files: batch })
     for (const result of results) {
       if (result.status === 'refused')
         summary.refused.push({ path: result.path, reason: result.reason ?? 'refused' })
@@ -173,7 +169,7 @@ export async function syncCollection(session: Session, token: string | undefined
     }
   }
   for (let start = 0; start < plan.remove.length; start += REMOVE_BATCH_PATHS) {
-    const { archived } = await api<{ archived: number }>(session, connection, 'POST', route(collection, '/remove'), query, {
+    const { archived } = await api<{ archived: number }>(session, connection, 'POST', route(collection, '/remove'), {
       paths: plan.remove.slice(start, start + REMOVE_BATCH_PATHS),
     })
     summary.archived += archived
@@ -253,9 +249,9 @@ export async function syncCollections(deps: AgentDeps, names: string[]): Promise
 export async function removeCollection(deps: AgentDeps, name: string): Promise<number> {
   const file = configFile(deps.env)
   const config = await readConfig(file)
-  const [collection] = selected(config, [name])
-  const connection = connect(deps.session, collection!.origin, deps.env.KIOKU_TOKEN)
-  const { archived } = await api<{ archived: number }>(deps.session, connection, 'DELETE', route(collection!), {}).catch((error: unknown) => {
+  const collection = selected(config, [name])[0]!
+  const connection = connect(deps.session, collection.origin, deps.env.KIOKU_TOKEN)
+  const { archived } = await api<{ archived: number }>(deps.session, connection, 'DELETE', route(collection)).catch((error: unknown) => {
     if (error instanceof HttpFailure && error.status === 404)
       return { archived: 0 }
     throw error
@@ -263,7 +259,7 @@ export async function removeCollection(deps: AgentDeps, name: string): Promise<n
   await writeConfig(file, {
     collections: config.collections.filter(entry => entry.name !== name),
   })
-  deps.session.say(`Removed the collection ${name}: archived ${archived} notes. The files in ${collection!.dir} stay as they are.`)
+  deps.session.say(`Removed the collection ${name}: archived ${archived} notes. The files in ${collection.dir} stay as they are.`)
   return archived
 }
 
@@ -280,7 +276,7 @@ export async function listCollections(deps: AgentDeps, json: boolean): Promise<v
   const remote = new Map<string, RemoteCollection>()
   for (const origin of new Set(collections.map(entry => entry.origin))) {
     const connection = connect(deps.session, origin, deps.env.KIOKU_TOKEN)
-    const answer = await api<{ collections: RemoteCollection[] }>(deps.session, connection, 'GET', '/api/collections', {})
+    const answer = await api<{ collections: RemoteCollection[] }>(deps.session, connection, 'GET', '/api/collections')
     for (const entry of answer.collections)
       remote.set(`${origin} ${entry.name}`, entry)
   }
