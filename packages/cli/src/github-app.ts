@@ -64,7 +64,6 @@ function formPage(manifest: GitHubAppManifest, state: string): string {
 <script>document.getElementById('f').submit()</script>`
 }
 
-// GitHub returns a private key and a webhook secret with every new App. Kioku does not keep them, but masks them in the log.
 const SECRET_FIELDS = ['client_secret', 'pem', 'webhook_secret'] as const
 
 async function convert(session: Session, code: string): Promise<GitHubAppCredentials> {

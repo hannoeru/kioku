@@ -29,8 +29,6 @@ export class HttpFailure extends Error {
   }
 }
 
-// The PAT routes answer { error, message }; /mcp answers OAuth errors as { error, error_description }.
-// A proxy in front of Kioku can still answer with a page that is not JSON.
 export async function failureMessage(response: Response): Promise<string> {
   const text = await response.text()
   try {
@@ -49,10 +47,8 @@ async function refused(connection: Connection, response: Response, what: string)
   return new HttpFailure(`${what} returned HTTP ${response.status}: ${await failureMessage(response)}`, response.status)
 }
 
-export async function api<T>(session: Session, connection: Connection, method: string, path: string, query: Record<string, string>, body?: unknown): Promise<T> {
+export async function api<T>(session: Session, connection: Connection, method: string, path: string, body?: unknown): Promise<T> {
   const url = new URL(path, connection.origin)
-  for (const [key, value] of Object.entries(query))
-    url.searchParams.set(key, value)
   const response = await session.fetch(url, {
     method,
     headers: {
