@@ -24,9 +24,8 @@ const kioku = defineWorker({
   exports: {
     VaultDurableObject: exports.durableObject({ storage: 'sqlite' }),
     DailyLimits: exports.durableObject({ storage: 'sqlite' }),
-    // Tombstones: the code has no GitSync or VaultRegistry class, so the deploy deletes their namespaces and data. A provisioned
-    // namespace without an entry fails the deploy (orphaned_provisioned_namespace). Remove an entry when the deploy lists it as safe to remove.
-    GitSync: exports.durableObject({ state: 'deleted' }),
+    // A tombstone: the code has no VaultRegistry class, so the deploy deletes its namespace and data. A provisioned namespace
+    // without an entry fails the deploy (orphaned_provisioned_namespace). Remove the entry when the deploy lists it as safe to remove.
     VaultRegistry: exports.durableObject({ state: 'deleted' }),
   },
   triggers: [
