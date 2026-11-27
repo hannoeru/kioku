@@ -101,7 +101,7 @@ function auditRows(): Promise<{ op: string, note_id: string | null, summary: str
 describe('import file detection and mapping', () => {
   it('reads a Kioku note file with every field as it is', () => {
     const text = kiokuFile()
-    const parsed = parseImportFile({ path: 'notes/personal/decision/x.md', content: text })
+    const parsed = parseImportFile({ path: 'notes/decision/x.md', content: text })
     expect(parsed.format).toBe('kioku')
     expect(parsed.format === 'kioku' && renderNote(parsed.note)).toBe(text)
   })

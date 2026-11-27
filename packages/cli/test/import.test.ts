@@ -102,18 +102,18 @@ describe('collectFiles', () => {
 
   it('reads the Markdown entries of a zip, stored or deflated, and ignores the manifest', async () => {
     const root = scratch()
-    write(root, 'kioku-personal.zip', zipOf([
-      { name: 'notes/personal/fact/a.md', content: kiokuNote },
-      { name: 'notes/personal/日本語.md', content: 'メモ', deflate: true },
+    write(root, 'kioku-export.zip', zipOf([
+      { name: 'notes/fact/a.md', content: kiokuNote },
+      { name: 'notes/日本語.md', content: 'メモ', deflate: true },
       { name: 'manifest.json', content: '{}' },
       { name: '__MACOSX/notes/._a.md', content: 'junk' },
     ]))
 
-    const { files } = await collectFiles(join(root, 'kioku-personal.zip'))
+    const { files } = await collectFiles(join(root, 'kioku-export.zip'))
 
     expect(files).toEqual([
-      { path: 'notes/personal/fact/a.md', content: kiokuNote },
-      { path: 'notes/personal/日本語.md', content: 'メモ' },
+      { path: 'notes/fact/a.md', content: kiokuNote },
+      { path: 'notes/日本語.md', content: 'メモ' },
     ])
   })
 

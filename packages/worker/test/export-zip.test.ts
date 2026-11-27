@@ -26,12 +26,12 @@ describe('zip writer', () => {
   it('writes stored entries with UTF-8 names that a reader gets back byte for byte, Japanese paths included', async () => {
     const files = [
       {
-        name: 'notes/personal/fact/kioku.md',
+        name: 'notes/fact/kioku.md',
         data: encoder.encode('---\nid: 1\n---\n\nKioku keeps notes.\n'),
         modified,
       },
       {
-        name: 'notes/personal/メモ/日本語のノート.md',
+        name: 'notes/メモ/日本語のノート.md',
         data: encoder.encode('記憶は Durable Object にあります。'),
         modified,
       },
