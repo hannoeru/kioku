@@ -50,7 +50,7 @@ function isCurrent({ note, chunks }: IndexedNote, planned: Planned[]): boolean {
   })
 }
 
-function embedBatches(inputs: string[]): string[][] {
+export function embedBatches(inputs: string[]): string[][] {
   const out: string[][] = []
   let current: string[] = []
   let tokens = 0

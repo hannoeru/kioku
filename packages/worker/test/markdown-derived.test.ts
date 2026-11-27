@@ -157,6 +157,21 @@ describe('extractDerived inline wikilinks', () => {
   it('joins continuation lines into one context', () => {
     expect(extractDerived('first line\nsecond [[Link]] line\n').links[0]?.context).toBe('first line second [[Link]] line')
   })
+
+  it('gives each link the joined text up to 100 characters before it and 140 from its start, in a quoted block with many links', () => {
+    const join = (text: string) => text.replace(/\n[\t >]*/g, ' ').replace(/\s+/g, ' ').trim()
+    const lines = Array.from({ length: 40 }, (_, i) => `${i % 3 === 0
+      ? '  '
+      : ''}word${i}\t [[T${i}]]  ${'z'.repeat(i * 7 % 30)}`)
+    const raw = lines.join('\n> ')
+    const { links } = extractDerived(`> ${raw}\n`)
+    expect(links).toHaveLength(40)
+    const text = join(raw)
+    for (const [i, link] of links.entries()) {
+      const offset = join(raw.slice(0, raw.indexOf(`[[T${i}]]`))).length
+      expect(link.context).toBe(text.slice(Math.max(0, offset - 100), offset + 140).trim())
+    }
+  })
 })
 
 describe('extractDerived on a full note', () => {
@@ -197,9 +212,29 @@ describe('extractDerived limits', () => {
     expect(observation?.tags).toHaveLength(DERIVED_LIMITS.items)
   })
 
+  it('skips an observation whose text is longer than the text limit, which a collection file can hold', () => {
+    const long = 'a '.repeat(DERIVED_LIMITS.text)
+    expect(valid(`- [c] ${long}\n- [c] short\n`).observations).toEqual([
+      { category: 'c', text: 'short', tags: [] },
+    ])
+  })
+
   it('keeps at most the item limit of distinct links', () => {
     const links = Array.from({ length: DERIVED_LIMITS.items + 1 }, (_, i) => `[[${i.toString(36)}]]`).join(' ')
     expect(valid(links).links).toHaveLength(DERIVED_LIMITS.items)
+  })
+
+  it('reads a body-size line of 2,800 links in well under a second', () => {
+    const line = Array.from({ length: 2800 }, (_, i) => `[[n${i}]] words to pad`).join(' ')
+    expect(new TextEncoder().encode(line).byteLength).toBeLessThanOrEqual(NOTE_BODY_MAX_BYTES)
+    // The fastest of at most 3 runs, because the load of a shared machine can make one run take seconds.
+    let fastest = Infinity
+    for (let run = 0; run < 3 && fastest >= 500; run++) {
+      const started = performance.now()
+      expect(extractDerived(line).links).toHaveLength(2800)
+      fastest = Math.min(fastest, performance.now() - started)
+    }
+    expect(fastest).toBeLessThan(500)
   })
 
   it('skips a category, tag, relation type or link target longer than the label limit, and an empty category', () => {

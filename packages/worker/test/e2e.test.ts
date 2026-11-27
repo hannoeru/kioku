@@ -114,6 +114,7 @@ describe('write through /mcp, index through the queue, read the links back', () 
         noteId: written.id,
         version: 2,
         op: 'delete',
+        paths: [written.path],
       },
     ])
     expect(await env.MIRROR.head(mirrorKey(vault, written.path))).toBeNull()

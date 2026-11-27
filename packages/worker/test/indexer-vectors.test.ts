@@ -239,6 +239,7 @@ describe('indexer vectors', () => {
         noteId: n.id,
         version: 2,
         op: 'delete',
+        paths: [n.path],
       },
     ])
   })

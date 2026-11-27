@@ -117,7 +117,7 @@ Run `collection add` again with the same name to change the folder, the descript
 4. It sends the `remove` list to `POST /api/collections/<name>/remove`, at most 1,000 paths in each request. The server archives those notes.
 5. It prints the counts of created, updated, unchanged, refused and archived notes, and the reason for each refused file.
 
-A file is refused when the server refuses it (for example, the body is larger than 64 KB or it contains a secret), when it is not UTF-8 text, when it is larger than 1 MiB, or when it is a symbolic link. A collection holds at most 10,000 files. Each step can run again, so after an error you run `collection sync` again. A second sync with no changed files sends only the `PUT` and the plan.
+A file is refused when the server refuses it (for example, the body is larger than 512 KB or it contains a secret), when it is not UTF-8 text, when it is larger than 1 MiB, or when it is a symbolic link. A collection holds at most 10,000 files. Each step can run again, so after an error you run `collection sync` again. A second sync with no changed files sends only the `PUT` and the plan.
 
 ### collection list
 

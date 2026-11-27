@@ -1,7 +1,11 @@
 import type { VaultDurableObject } from '../src/vault'
 import type { Connection } from './fixtures/mcp'
-import { runInDurableObject } from 'cloudflare:test'
+import { createMessageBatch, runInDurableObject } from 'cloudflare:test'
+import { env } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vitest'
+import { handleIndexBatch, indexerDeps } from '../src/indexer/consumer'
+import { COLLECTION_BODY_MAX_BYTES } from '../src/vault/collections'
+import { NOTE_BODY_MAX_BYTES } from '../src/vault/model'
 import { call, origin, patConnection, patName, rpc, text, tool } from './fixtures/mcp'
 import { api, dashboard } from './fixtures/session'
 import { actor, captureJobs, created, note, openVault, rejection, testVaultName } from './fixtures/vault'
@@ -269,6 +273,76 @@ describe('collection routes', () => {
     })).missing).toEqual(['docs/b'])
   })
 
+  it('refuses each file of an upload that a collection delete overtakes, and leaves no file state and no active note', async () => {
+    const vault = openVault()
+    await vault.putCollection({ name: 'docs', admin: true })
+    const [alpha] = (await vault.uploadCollectionFiles(actor, {
+      name: 'docs',
+      files: [
+        { path: 'a.md', content: 'Alpha.\n' },
+      ],
+    }))!
+
+    const { files, deleted } = await runInDurableObject(vault, async (instance: VaultDurableObject) => {
+      const upload = instance.uploadCollectionFiles(actor, {
+        name: 'docs',
+        files: [
+          { path: 'a.md', content: 'Alpha, changed.\n' },
+          { path: 'b.md', content: 'Beta.\n' },
+        ],
+      })
+      const deleted = await instance.deleteCollection(actor, 'docs')
+      return { files: await upload, deleted }
+    })
+
+    expect(deleted).toEqual({ archived: 1 })
+    expect(files).toEqual([
+      { path: 'a.md', status: 'refused', reason: 'the collection was deleted during this sync' },
+      { path: 'b.md', status: 'refused', reason: 'the collection was deleted during this sync' },
+    ])
+    const read = await vault.read(actor, {
+      refs: [alpha!.id!, 'docs/b'],
+    })
+    expect(read.notes.map(entry => [entry.status, entry.body])).toEqual([
+      ['archived', 'Alpha.\n'],
+    ])
+    expect(read.missing).toEqual(['docs/b'])
+    expect(await runInDurableObject(vault, (_instance, state) => state.storage.sql.exec<{ n: number }>('SELECT count(*) AS n FROM collection_files').one().n)).toBe(0)
+  })
+
+  it('takes a collection file larger than the note limit, indexes it, finds it by search and reads it by line range', async () => {
+    const vault = openVault()
+    await vault.putCollection({ name: 'docs', admin: true })
+    const lines = Array.from({ length: 2500 }, (_, i) => i === 2400
+      ? 'The release needs the zebrafinch signing key.'
+      : `- [step] Line ${i} of the long research document, with some words to fill it.`)
+    const content = `# Research\n\n${lines.join('\n')}\n`
+    expect(content.length).toBeGreaterThan(Math.max(100 * 1024, NOTE_BODY_MAX_BYTES))
+    const uploaded = await captureJobs(vault, instance => instance.uploadCollectionFiles(actor, {
+      name: 'docs',
+      files: [
+        { path: 'research.md', content },
+      ],
+    }))
+    const [file] = uploaded.result!
+    expect(file).toMatchObject({ status: 'created', version: 1 })
+    await handleIndexBatch(createMessageBatch('kioku-index', uploaded.jobs.map((body, i) => ({
+      id: `m${i}`,
+      timestamp: new Date(),
+      attempts: 1,
+      body,
+    }))), indexerDeps(env))
+
+    expect((await vault.status()).waiting_for_vectors).toBe(0)
+    expect((await vault.search(actor, { query: 'zebrafinch' })).results.map(hit => hit.id)).toEqual([file!.id])
+    const [read] = (await vault.read(actor, {
+      refs: [file!.id!],
+      from_line: 2402,
+      max_lines: 3,
+    })).notes
+    expect(read!.body.split('\n')[1]).toBe('The release needs the zebrafinch signing key.')
+  })
+
   it('brings an archived collection note back as a new version when its file comes back', async () => {
     const connection = await patConnection([...ownerScopes])
     await ok(send(connection, 'PUT', '/api/collections/notes-x', {}))
@@ -291,7 +365,7 @@ describe('collection routes', () => {
     await ok(send(connection, 'PUT', '/api/collections/docs', {}))
     const results = await upload(connection, 'docs', {
       'secret.md': `Deploy key: ghp_${crypto.randomUUID().replaceAll('-', '')}aB3d\n`,
-      'big.md': 'x'.repeat(64 * 1024 + 1),
+      'big.md': 'x'.repeat(COLLECTION_BODY_MAX_BYTES + 1),
       'image.png': 'not markdown',
       'fine.md': 'Fine.\n',
     })
@@ -302,7 +376,7 @@ describe('collection routes', () => {
       ['fine.md', 'created'],
     ])
     expect(results[0]!.reason).toMatch(/GitHub/iu)
-    expect(results[1]!.reason).toContain('the limit is 65536')
+    expect(results[1]!.reason).toContain(`the limit for a collection file is ${COLLECTION_BODY_MAX_BYTES}`)
     expect(await openVault(connection.vaults[0]!).read(actor, {
       refs: ['docs/secret'],
     })).toMatchObject({
@@ -394,14 +468,27 @@ describe('collection notes are read-only', () => {
     expect(edited.isError).toBe(true)
     expect(text(edited)).toContain(refusal)
     for (const mode of ['archive', 'delete']) {
+      const other = await created(openVault(vault), note(`Agent note for ${mode}`, 'Agent text.', { path: `notes/${mode}` }))
       const forgotten = await tool(connection, 'memory_forget', {
-        ids: [id],
+        ids: [id, other.id],
         mode,
         reason: 'test',
         confirm: true,
       })
-      expect(forgotten.isError, mode).toBe(true)
-      expect(text(forgotten)).toContain(refusal)
+      expect(forgotten.isError, mode).toBeFalsy()
+      expect(forgotten.structuredContent, mode).toMatchObject({
+        status: 'done',
+        results: [
+          { id, result: 'refused', message: refusal },
+          {
+            id: other.id,
+            result: mode === 'delete'
+              ? 'deleted'
+              : 'archived',
+          },
+        ],
+      })
+      expect(text(forgotten)).toContain(`${id}: refused. ${refusal}`)
     }
     const into = await tool(connection, 'memory_write', {
       title: 'Sneaky',
@@ -438,7 +525,7 @@ describe('collection notes are read-only', () => {
     expect(unchanged.notes[0]).toMatchObject({ version: 1, status: 'active' })
   })
 
-  it('answers 409 with the collection message to a dashboard edit', async () => {
+  it('answers 409 with the collection message to a dashboard edit and forget', async () => {
     await runInDurableObject(openVault('personal'), (_instance, state) => {
       state.storage.sql.exec('DELETE FROM collections WHERE name = ?', 'handbook')
       state.storage.sql.exec('DELETE FROM collection_files WHERE collection = ?', 'handbook')
@@ -456,6 +543,12 @@ describe('collection notes are read-only', () => {
     })
     expect(response.status).toBe(409)
     expect(await response.json()).toEqual({ error: 'conflict', message: refusal })
+    const forgotten = await api(await dashboard(), `/vaults/personal/notes/${id}/forget`, {
+      method: 'POST',
+      body: { mode: 'archive', reason: 'test' },
+    })
+    expect(forgotten.status).toBe(409)
+    expect(await forgotten.json()).toEqual({ error: 'conflict', message: refusal })
   })
 
   it('marks a collection note read_only, with its file, in search hits, memory_read and the REST note, and other notes null', async () => {

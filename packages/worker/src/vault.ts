@@ -4,9 +4,10 @@ import type { IndexedNote } from './indexer/vectors'
 import type { JsonValue, MirrorNote, NoteStatus } from './markdown/note'
 import type { ReconcilePage, RepairInput, RowPage, SnapshotTable } from './ops/model'
 import type { ChunksInput, ChunksResult } from './vault/chunks'
-import type { Collection, CollectionFileResult, CollectionFilesInput, CollectionNote, CollectionPlan, CollectionPlanInput, CollectionPutInput, CollectionPutResult, CollectionRemoveInput } from './vault/collections'
+import type { Collection, CollectionFileResult, CollectionFilesInput, CollectionPlan, CollectionPlanInput, CollectionPutInput, CollectionPutResult, CollectionRemoveInput } from './vault/collections'
+import type { VaultWriter } from './vault/commit'
 import type { ImportNoteInput, ImportNoteResult } from './vault/import'
-import type { AuditInput, ContextInput, EditInput, ForgetInput, ListInput, ReadInput, RestoreInput, SearchInput, UnarchiveInput, WriteInput } from './vault/inputs'
+import type { AuditInput, ContextInput, EditInput, ForgetInput, ListInput, ReadInput, RestoreInput, SearchInput, UnarchiveInput, UnarchiveManyInput, WriteInput } from './vault/inputs'
 import type { Actor, IndexJob, Note } from './vault/model'
 import type { ReadNote, ReadResult } from './vault/read'
 import type { ContextResult, NoteSummary, VaultSearch } from './vault/recall'
@@ -16,22 +17,22 @@ import { drizzle } from 'drizzle-orm/durable-sqlite'
 import { migrate } from 'drizzle-orm/durable-sqlite/migrator'
 import { z } from 'zod'
 import migrations from '../drizzle/migrations.js'
-import { hasVectors } from './indexer/vectors'
 import { noteStatuses, renderNote } from './markdown/note'
 import { driftReportSchema, neverChecked, repairInputSchema, snapshotTableSchema } from './ops/model'
 import { rowPage } from './ops/rows'
 import { describeSecretFindings, scanForSecrets } from './secrets/scan'
-import { applyChunksInputSchema, chunkRows, replaceChunks, waitingForVectors } from './vault/chunks'
-import { COLLECTION_ADMIN_MESSAGE, collectionFilesInputSchema, collectionNameSchema, collectionNoteMessage, collectionNotePath, collectionNoteSchema, collectionOf, collectionPlanInputSchema, collectionPutInputSchema, collectionRemoveInputSchema, getCollection, listCollections, readOnlyOf, sha256Hex } from './vault/collections'
+import { applyChunksInputSchema, chunkRows, replaceChunks, vectorStates, waitingForVectors } from './vault/chunks'
+import { collectionFilesInputSchema, collectionNameSchema, collectionNoteMessage, collectionOf, collectionPlanInputSchema, collectionPutInputSchema, collectionRemoveInputSchema, CollectionSync, readOnlyOf } from './vault/collections'
+import { changedFields, commitChange } from './vault/commit'
 import { applyEditOps } from './vault/edit-ops'
 import { auditPage, versionSummaries } from './vault/history'
-import { importNoteInputSchema, parseCollectionFile } from './vault/import'
-import { applyDerivedInputSchema, auditInputSchema, contextInputSchema, editInputSchema, forgetInputSchema, listInputSchema, noteIdSchema, readInputSchema, restoreInputSchema, searchInputSchema, unarchiveInputSchema, versionSchema, writeInputSchema } from './vault/inputs'
-import { actorSchema, NOTE_BODY_MAX_BYTES, notePathSchema } from './vault/model'
+import { importNoteInputSchema } from './vault/import'
+import { applyDerivedInputSchema, auditInputSchema, contextInputSchema, editInputSchema, forgetInputSchema, listInputSchema, noteIdSchema, readInputSchema, restoreInputSchema, searchInputSchema, unarchiveInputSchema, unarchiveManyInputSchema, versionSchema, writeInputSchema } from './vault/inputs'
+import { actorSchema, NOTE_BODY_MAX_BYTES } from './vault/model'
 import { GLOB_NOTES_MAX, globMatcher, SKIPPED_PATHS_MAX, sliceBody } from './vault/read'
 import { buildContext, listNotes, noteLinks, searchVault } from './vault/recall'
 import * as schema from './vault/schema'
-import { changeSummary, VaultStore } from './vault/store'
+import { VaultStore } from './vault/store'
 import { VAULT_NAME } from './vault/stub'
 import { byteLength, contentHash } from './vault/text'
 
@@ -64,8 +65,16 @@ export type UnarchiveResult
   = | { status: 'unarchived', id: string, version: number, path: string }
     | { status: 'conflict', current: ConflictNote }
 
+export type UnarchiveOutcome
+  = | { id: string, result: 'unarchived', path: string }
+    | { id: string, result: 'not_found' | 'refused', message: string }
+
+export type ForgetOutcome
+  = | { id: string, result: 'archived' | 'deleted' | 'unchanged' | 'not_found' }
+    | { id: string, result: 'refused', message: string }
+
 export interface ForgetResult {
-  results: { id: string, result: 'archived' | 'deleted' | 'unchanged' | 'not_found' }[]
+  results: ForgetOutcome[]
   residual_copies: {
     do_point_in_time_recovery_until: string
     r2_snapshots_until: string
@@ -129,15 +138,10 @@ function sameNote(a: MirrorNote, b: MirrorNote): boolean {
   return canonical(a) === canonical(b)
 }
 
-type ChangeableField = 'title' | 'body' | 'type' | 'tags' | 'path' | 'topic_key' | 'pinned'
-
-function changedFields(note: Note, wanted: Partial<Pick<Note, ChangeableField>>): NoteChange {
-  const change: NoteChange = {}
-  for (const [key, value] of Object.entries(wanted)) {
-    if (value !== undefined && JSON.stringify(value) !== JSON.stringify(note[key as ChangeableField]))
-      Object.assign(change, { [key]: value })
-  }
-  return change
+function unarchiveSummary(reason: string | undefined): string {
+  return reason === undefined
+    ? 'status active'
+    : `status active: ${reason}`
 }
 
 function tombstonedMessage(tombstone: { deleted_at: string, reason: string }): string {
@@ -172,6 +176,8 @@ function toMirror(note: Note): MirrorNote {
 
 export class VaultDurableObject extends DurableObject<Env> {
   private readonly store: VaultStore
+  private readonly writer: VaultWriter
+  private readonly collectionSync: CollectionSync
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
@@ -180,6 +186,15 @@ export class VaultDurableObject extends DurableObject<Env> {
       throw new Error(`a vault Durable Object needs a vault name that matches ${VAULT_NAME.source}`)
     const db = drizzle(ctx.storage, { schema })
     this.store = new VaultStore(db, ctx.storage.sql, name)
+    this.writer = {
+      store: this.store,
+      storage: ctx.storage,
+      send: jobs => this.send(jobs),
+    }
+    this.collectionSync = new CollectionSync({
+      ...this.writer,
+      rejectSecrets: (actor, noteId, fields) => this.rejectSecrets(actor, 'collection', noteId, fields)?.message,
+    })
     void ctx.blockConcurrencyWhile(async () => {
       await migrate(db, migrations)
     })
@@ -204,11 +219,18 @@ export class VaultDurableObject extends DurableObject<Env> {
   }
 
   private refuseCollectionPath(path: string | undefined): void {
-    if (path === undefined)
-      return
-    const name = collectionOf(this.ctx.storage.sql, path)
-    if (name !== null)
-      throw new Error(collectionNoteMessage(name, path))
+    const refusal = this.collectionRefusal(path)
+    if (refusal !== undefined)
+      throw new Error(refusal)
+  }
+
+  private collectionRefusal(path: string | undefined): string | undefined {
+    const name = path === undefined
+      ? null
+      : collectionOf(this.ctx.storage.sql, path)
+    return name === null
+      ? undefined
+      : collectionNoteMessage(name, path!)
   }
 
   private async enqueue(jobs: IndexJob[]): Promise<void> {
@@ -396,261 +418,55 @@ export class VaultDurableObject extends DurableObject<Env> {
       topic_key,
       pinned,
     })
-    this.refuseCollectionPath(change.path)
-    if (Object.keys(change).length === 0) {
-      return {
-        status: 'unchanged',
-        id,
-        version: note.version,
-        path: note.path,
-      }
-    }
-    if (change.title !== undefined || change.body !== undefined)
-      change.contentHash = await contentHash(change.title ?? note.title, change.body ?? note.body)
+    return this.commitEdit(who, note, if_version, change, 'edit', `${ops.map(op => op.op).join(',')}; `)
+  }
 
-    const current = this.store.byId(id)
-    if (!current)
-      throw new Error(`note ${id} does not exist`)
-    if (current.version !== if_version)
-      return conflict(current)
-    const summary = `${ops.map(op => op.op).join(',')}; changed ${changeSummary(change)}`
-    const committed = this.ctx.storage.transactionSync(() => this.store.update(current, change, who, 'edit', summary))
-    await this.send([committed.job])
-    return {
-      status: 'updated',
-      id,
-      version: committed.note.version,
-      path: committed.note.path,
-    }
+  // Edit and restore: a change of an agent note at the version that the caller read.
+  private async commitEdit(who: Actor, note: Note, ifVersion: number, change: NoteChange, op: 'edit' | 'restore', label: string): Promise<EditResult> {
+    this.refuseCollectionPath(change.path)
+    const committed = await commitChange(this.writer, who, note, change, {
+      op,
+      label,
+      recheck: (current) => {
+        if (!current)
+          throw new Error(`note ${note.id} does not exist`)
+        return current.version === ifVersion
+          ? undefined
+          : conflict(current)
+      },
+    })
+    return committed.status === 'stopped'
+      ? committed.result
+      : {
+          status: committed.status,
+          id: note.id,
+          version: committed.note.version,
+          path: committed.note.path,
+        }
   }
 
   collections(): Collection[] {
-    return listCollections(this.ctx.storage.sql)
+    return this.collectionSync.list()
   }
 
-  // Creates the collection or changes its description. A new collection needs a top-level folder without active notes.
   putCollection(input: CollectionPutInput): CollectionPutResult {
-    const { name, description, admin } = parse(collectionPutInputSchema, input)
-    const { sql } = this.ctx.storage
-    const now = new Date().toISOString()
-    const known = getCollection(sql, name)
-    if (!admin && (!known || (description !== undefined && description !== known.description)))
-      return { status: 'forbidden', message: COLLECTION_ADMIN_MESSAGE }
-    if (known) {
-      if (description !== undefined && description !== known.description)
-        sql.exec('UPDATE collections SET description = ?, updated_at = ? WHERE name = ?', description, now, name)
-      return {
-        status: 'ok',
-        collection: getCollection(sql, name)!,
-      }
-    }
-    const used = sql.exec<{ count: number }>('SELECT count(*) AS count FROM notes WHERE status = \'active\' AND instr(path, ?) = 1', `${name}/`).one().count
-    if (used > 0)
-      return { status: 'conflict', message: `${used} active notes already use the folder ${name}/. Choose another collection name, or move those notes first.` }
-    sql.exec('INSERT INTO collections (name, description, updated_at) VALUES (?, ?, ?)', name, description ?? '', now)
-    return {
-      status: 'ok',
-      collection: getCollection(sql, name)!,
-    }
+    return this.collectionSync.put(parse(collectionPutInputSchema, input))
   }
 
-  // The files to upload (new or changed sha256) and the known files that the list no longer has.
   planCollection(input: CollectionPlanInput): CollectionPlan | null {
-    const { name, files } = parse(collectionPlanInputSchema, input)
-    const { sql } = this.ctx.storage
-    if (!getCollection(sql, name))
-      return null
-    const known = new Map(sql.exec<{ path: string, sha256: string }>('SELECT path, sha256 FROM collection_files WHERE collection = ?', name).toArray().map(row => [row.path, row.sha256]))
-    const listed = new Set(files.map(file => file.path))
-    return {
-      upload: [
-        ...new Set(files.filter(file => known.get(file.path) !== file.sha256).map(file => file.path)),
-      ],
-      remove: [
-        ...known.keys(),
-      ].filter(path => !listed.has(path)).sort(),
-    }
+    return this.collectionSync.plan(parse(collectionPlanInputSchema, input))
   }
 
-  async uploadCollectionFiles(actor: Actor, input: CollectionFilesInput): Promise<CollectionFileResult[] | null> {
-    const who = parse(actorSchema, actor)
-    const { name, files } = parse(collectionFilesInputSchema, input)
-    const { sql } = this.ctx.storage
-    if (!getCollection(sql, name))
-      return null
-    const results: CollectionFileResult[] = []
-    for (const { path, content } of files) {
-      try {
-        results.push({
-          path,
-          ...await this.applyCollectionFile(who, name, path, content),
-        })
-      }
-      catch (error) {
-        results.push({ path, status: 'refused', reason: (error as Error).message })
-      }
-    }
-    sql.exec('UPDATE collections SET updated_at = ? WHERE name = ?', new Date().toISOString(), name)
-    return results
+  uploadCollectionFiles(actor: Actor, input: CollectionFilesInput): Promise<CollectionFileResult[] | null> {
+    return this.collectionSync.upload(parse(actorSchema, actor), parse(collectionFilesInputSchema, input))
   }
 
-  private async applyCollectionFile(who: Actor, name: string, path: string, content: string): Promise<Omit<CollectionFileResult, 'path'>> {
-    const { sql } = this.ctx.storage
-    if (!/\.md$/iu.test(path) || path.startsWith('/') || path.includes('\\'))
-      return { status: 'refused', reason: 'a collection file is a relative path with "/" separators that ends in .md' }
-    const notePath = collectionNotePath(name, path)
-    const validPath = notePathSchema.safeParse(notePath)
-    if (!validPath.success)
-      return { status: 'refused', reason: `the note path ${notePath} is not valid: ${validPath.error.issues[0]!.message}` }
-    const sha256 = await sha256Hex(content)
-    const row = sql.exec<{ sha256: string, note_id: string }>('SELECT sha256, note_id FROM collection_files WHERE collection = ? AND path = ?', name, path).toArray()[0]
-    const known = row && this.store.byId(row.note_id)
-    if (row?.sha256 === sha256 && known?.status === 'active')
-      return { status: 'unchanged', id: known.id, version: known.version }
-    const parsed = parseCollectionFile(path, content)
-    const bytes = byteLength(parsed.body)
-    if (bytes > NOTE_BODY_MAX_BYTES)
-      return { status: 'refused', reason: `the note body is ${bytes} bytes; the limit is ${NOTE_BODY_MAX_BYTES}` }
-    const file = parse(collectionNoteSchema, {
-      id: row?.note_id ?? null,
-      path: notePath,
-      title: parsed.title,
-      tags: parsed.tags,
-      body: parsed.body,
-    })
-    return this.applyCollectionNote(who, name, path, sha256, file)
+  removeCollectionFiles(actor: Actor, input: CollectionRemoveInput): Promise<{ archived: number } | null> {
+    return this.collectionSync.remove(parse(actorSchema, actor), parse(collectionRemoveInputSchema, input))
   }
 
-  // The file overwrites its note as a new version, and a file of an archived note makes the note active again.
-  // The target is the note of the file state, or else the note at the note path.
-  private async applyCollectionNote(who: Actor, name: string, path: string, sha256: string, file: CollectionNote): Promise<Omit<CollectionFileResult, 'path'>> {
-    const { sql } = this.ctx.storage
-    const record = (noteId: string) => sql.exec(`INSERT INTO collection_files (collection, path, sha256, note_id) VALUES (?, ?, ?, ?)
-      ON CONFLICT (collection, path) DO UPDATE SET sha256 = excluded.sha256, note_id = excluded.note_id`, name, path, sha256, noteId)
-    const hash = await contentHash(file.title, file.body)
-    const holder = this.store.byPath(file.path)
-    const target = (file.id === null
-      ? undefined
-      : this.store.byId(file.id)) ?? holder
-    if (holder && holder.id !== target?.id)
-      return { status: 'refused', reason: `path ${file.path} is in use by note ${holder.id}` }
-    if (target?.superseded_by)
-      return { status: 'refused', reason: `note ${target.id} was superseded by note ${target.superseded_by}, so this file cannot change it. Move the file to a new path to make a new note.` }
-
-    const rejected = this.rejectSecrets(who, 'collection', target?.id ?? null, {
-      title: file.title,
-      body: file.body,
-      path: file.path,
-      tags: file.tags,
-    })
-    if (rejected)
-      return { status: 'refused', reason: rejected.message }
-    const tombstone = hash === target?.content_hash
-      ? undefined
-      : this.store.tombstone(hash)
-    if (tombstone)
-      return { status: 'refused', reason: `the owner deleted this content on ${tombstone.deleted_at}` }
-
-    const label = `collection:${name}; `
-    if (!target) {
-      const committed = this.ctx.storage.transactionSync(() => {
-        const made = this.store.create({
-          title: file.title,
-          body: file.body,
-          type: 'note',
-          tags: file.tags,
-          path: file.path,
-          pinned: false,
-          source: { collection: name, file: path },
-          extra_frontmatter: {},
-          contentHash: hash,
-        }, who, [], 'collection', label)
-        record(made[0]!.note.id)
-        return made
-      })
-      await this.send(committed.map(change => change.job))
-      return { status: 'created', id: committed[0]!.note.id, version: 1 }
-    }
-
-    const wanted = {
-      title: file.title,
-      type: 'note',
-      tags: file.tags,
-      topic_key: null,
-      pinned: false,
-      body: file.body,
-      path: file.path,
-      extra_frontmatter: {},
-    }
-    const revived = target.status === 'archived'
-    const change: NoteChange = revived
-      ? { status: 'active' }
-      : {}
-    for (const [key, value] of Object.entries(wanted)) {
-      if (JSON.stringify(value) !== JSON.stringify(target[key as keyof typeof wanted]))
-        Object.assign(change, { [key]: value })
-    }
-    if (Object.keys(change).length === 0) {
-      record(target.id)
-      return { status: 'unchanged', id: target.id, version: target.version }
-    }
-    if (hash !== target.content_hash)
-      change.contentHash = hash
-    const summary = `${label}${revived
-      ? `un-archived: the file is in the collection ${name}; `
-      : ''}changed ${changeSummary(change)}`
-    const committed = this.ctx.storage.transactionSync(() => {
-      const updated = this.store.update(target, change, who, 'collection', summary)
-      record(target.id)
-      return updated
-    })
-    await this.send([committed.job])
-    return { status: 'updated', id: target.id, version: committed.note.version }
-  }
-
-  async removeCollectionFiles(actor: Actor, input: CollectionRemoveInput): Promise<{ archived: number } | null> {
-    const who = parse(actorSchema, actor)
-    const { name, paths } = parse(collectionRemoveInputSchema, input)
-    if (!getCollection(this.ctx.storage.sql, name))
-      return null
-    const jobs = this.ctx.storage.transactionSync(() => this.archiveCollectionFiles(who, name, paths))
-    await this.send(jobs)
-    return { archived: jobs.length }
-  }
-
-  // The archive and the delete of the collection row are one transaction, so an upload cannot add a file between them.
-  async deleteCollection(actor: Actor, name: string): Promise<{ archived: number } | null> {
-    const who = parse(actorSchema, actor)
-    const { sql } = this.ctx.storage
-    if (!getCollection(sql, parse(collectionNameSchema, name)))
-      return null
-    const jobs = this.ctx.storage.transactionSync(() => {
-      const paths = sql.exec<{ path: string }>('SELECT path FROM collection_files WHERE collection = ?', name).toArray().map(row => row.path)
-      const archived = this.archiveCollectionFiles(who, name, paths)
-      sql.exec('DELETE FROM collections WHERE name = ?', name)
-      return archived
-    })
-    await this.send(jobs)
-    return { archived: jobs.length }
-  }
-
-  // Archives the notes of the files and deletes their file state, so a file that comes back makes its note active again.
-  // The caller runs it in a transaction and sends the index jobs after the commit.
-  private archiveCollectionFiles(who: Actor, name: string, paths: string[]): IndexJob[] {
-    const { sql } = this.ctx.storage
-    const jobs = paths.flatMap((path) => {
-      const row = sql.exec<{ note_id: string }>('SELECT note_id FROM collection_files WHERE collection = ? AND path = ?', name, path).toArray()[0]
-      if (!row)
-        return []
-      sql.exec('DELETE FROM collection_files WHERE collection = ? AND path = ?', name, path)
-      const note = this.store.byId(row.note_id)
-      if (note?.status !== 'active')
-        return []
-      return [this.store.update(note, { status: 'archived' }, who, 'archive', `status archived: collection:${name}; the file ${path} is gone`).job]
-    })
-    if (jobs.length > 0)
-      sql.exec('UPDATE collections SET updated_at = ? WHERE name = ?', new Date().toISOString(), name)
-    return jobs
+  deleteCollection(actor: Actor, name: string): Promise<{ archived: number } | null> {
+    return this.collectionSync.delete(parse(actorSchema, actor), parse(collectionNameSchema, name))
   }
 
   versions(id: string): VersionSummary[] | null {
@@ -708,31 +524,7 @@ export class VaultDurableObject extends DurableObject<Env> {
       topic_key: old.topic_key,
       body: old.body,
     })
-    this.refuseCollectionPath(change.path)
-    if (Object.keys(change).length === 0) {
-      return {
-        status: 'unchanged',
-        id,
-        version: note.version,
-        path: note.path,
-      }
-    }
-    if (change.title !== undefined || change.body !== undefined)
-      change.contentHash = await contentHash(old.title, old.body)
-
-    const current = this.store.byId(id)
-    if (!current)
-      throw new Error(`note ${id} does not exist`)
-    if (current.version !== if_version)
-      return conflict(current)
-    const committed = this.ctx.storage.transactionSync(() => this.store.update(current, change, who, 'restore', `from v${version}; changed ${changeSummary(change)}`))
-    await this.send([committed.job])
-    return {
-      status: 'updated',
-      id,
-      version: committed.note.version,
-      path: committed.note.path,
-    }
+    return this.commitEdit(who, note, if_version, change, 'restore', `from v${version}; `)
   }
 
   breakGlassSignIn(actor: Actor): void {
@@ -827,7 +619,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     return {
       notes: counts,
       waiting_for_vectors: waitingForVectors(this.ctx.storage.sql),
-      collections: listCollections(this.ctx.storage.sql).map(({ name, description, files }) => ({ name, description, files })),
+      collections: this.collectionSync.list().map(({ name, description, files }) => ({ name, description, files })),
     }
   }
 
@@ -875,26 +667,28 @@ export class VaultDurableObject extends DurableObject<Env> {
     this.rejectReason(who, mode, ids.length === 1
       ? ids[0]!
       : null, reason)
-    this.refuseReadOnly(ids)
     const versionHashes = new Map<string, string[]>()
     if (mode === 'delete') {
       for (const id of ids)
         versionHashes.set(id, await Promise.all(this.store.versionTexts(id).map(({ title, body }) => contentHash(title, body))))
     }
     const jobs: IndexJob[] = []
-    const results = this.ctx.storage.transactionSync(() => ids.map((id) => {
+    const results = this.ctx.storage.transactionSync(() => ids.map((id): ForgetOutcome => {
       const note = this.store.byId(id)
       if (!note)
-        return { id, result: 'not_found' as const }
+        return { id, result: 'not_found' }
+      const refusal = this.collectionRefusal(note.path)
+      if (refusal !== undefined)
+        return { id, result: 'refused', message: refusal }
       if (mode === 'delete') {
         const deleted = this.store.hardDelete(note, who, reason, versionHashes.get(id) ?? [])
         jobs.push(deleted.job, ...deleted.undone.map(change => change.job))
-        return { id, result: 'deleted' as const }
+        return { id, result: 'deleted' }
       }
       if (note.status === 'archived')
-        return { id, result: 'unchanged' as const }
+        return { id, result: 'unchanged' }
       jobs.push(this.store.update(note, { status: 'archived' }, who, 'archive', `status archived: ${reason}`).job)
-      return { id, result: 'archived' as const }
+      return { id, result: 'archived' }
     }))
     await this.send(jobs)
     const until = new Date(Date.now() + RESIDUAL_COPY_DAYS * 86_400_000).toISOString()
@@ -914,18 +708,12 @@ export class VaultDurableObject extends DurableObject<Env> {
     const { id, if_version, reason } = parse(unarchiveInputSchema, input)
     this.rejectReason(who, 'unarchive', id, reason)
     const note = this.store.byId(id)
-    if (!note)
-      throw new Error(`note ${id} does not exist. A hard-deleted note cannot be un-archived, because its versions were deleted with it.`)
-    if (note.superseded_by !== null)
-      throw new Error(`note ${id} was superseded by note ${note.superseded_by}, so it cannot be un-archived. Restore the newer note ${note.superseded_by} instead.`)
-    if (note.status !== 'archived')
-      throw new Error(`note ${id} is ${note.status}, not archived, so there is nothing to un-archive.`)
-    this.refuseReadOnly([id])
-    if (note.version !== if_version)
-      return conflict(note)
-    const committed = this.ctx.storage.transactionSync(() => this.store.update(note, { status: 'active' }, who, 'unarchive', reason === undefined
-      ? 'status active'
-      : `status active: ${reason}`))
+    const refusal = this.unarchiveRefusal(id, note)
+    if (refusal !== undefined)
+      throw new Error(refusal)
+    if (note!.version !== if_version)
+      return conflict(note!)
+    const committed = this.ctx.storage.transactionSync(() => this.store.update(note!, { status: 'active' }, who, 'unarchive', unarchiveSummary(reason)))
     await this.send([committed.job])
     return {
       status: 'unarchived',
@@ -933,6 +721,46 @@ export class VaultDurableObject extends DurableObject<Env> {
       version: committed.note.version,
       path: committed.note.path,
     }
+  }
+
+  // Un-archive of many notes in one transaction, with one result for each ID.
+  async unarchiveMany(actor: Actor, input: UnarchiveManyInput): Promise<{ results: UnarchiveOutcome[] }> {
+    const who = parse(actorSchema, actor)
+    const { ids, reason } = parse(unarchiveManyInputSchema, input)
+    this.rejectReason(who, 'unarchive', ids.length === 1
+      ? ids[0]!
+      : null, reason)
+    const jobs: IndexJob[] = []
+    const results = this.ctx.storage.transactionSync(() => [
+      ...new Set(ids),
+    ].map((id): UnarchiveOutcome => {
+      const note = this.store.byId(id)
+      const refusal = this.unarchiveRefusal(id, note)
+      if (refusal !== undefined) {
+        return {
+          id,
+          result: note
+            ? 'refused'
+            : 'not_found',
+          message: refusal,
+        }
+      }
+      const committed = this.store.update(note!, { status: 'active' }, who, 'unarchive', unarchiveSummary(reason))
+      jobs.push(committed.job)
+      return { id, result: 'unarchived', path: committed.note.path }
+    }))
+    await this.send(jobs)
+    return { results }
+  }
+
+  private unarchiveRefusal(id: string, note: Note | undefined): string | undefined {
+    if (!note)
+      return `note ${id} does not exist. A hard-deleted note cannot be un-archived, because its versions were deleted with it.`
+    if (note.superseded_by !== null)
+      return `note ${id} was superseded by note ${note.superseded_by}, so it cannot be un-archived. Restore the newer note ${note.superseded_by} instead.`
+    if (note.status !== 'archived')
+      return `note ${id} is ${note.status}, not archived, so there is nothing to un-archive.`
+    return this.collectionRefusal(note.path)
   }
 
   health(): VaultHealth {
@@ -959,19 +787,9 @@ export class VaultDurableObject extends DurableObject<Env> {
   }
 
   reconcilePage(after: string | null): ReconcilePage {
-    const notes = this.store.after(after, RECONCILE_BATCH)
+    const notes = vectorStates(this.ctx.storage.sql, after, RECONCILE_BATCH)
     return {
-      notes: notes.map((note) => {
-        const chunks = chunkRows(this.ctx.storage.sql, note.id)
-        return {
-          id: note.id,
-          path: note.path,
-          version: note.version,
-          vectors_current: hasVectors(note)
-            ? chunks.length > 0 && chunks.every(row => row.embedded && row.embedded_version === note.version)
-            : chunks.length === 0,
-        }
-      }),
+      notes,
       next: notes.length < RECONCILE_BATCH
         ? null
         : notes.at(-1)!.id,
@@ -989,7 +807,7 @@ export class VaultDurableObject extends DurableObject<Env> {
       const note = this.store.byId(id)
       return note
         ? [
-            this.store.job(note, 'upsert'),
+            this.store.job(note),
           ]
         : []
     })
@@ -1077,7 +895,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     for (;;) {
       const notes = this.store.after(after, REINDEX_BATCH)
       if (notes.length > 0) {
-        await this.enqueue(notes.map(note => this.store.job(note, 'upsert')))
+        await this.enqueue(notes.map(note => this.store.job(note)))
         enqueued += notes.length
       }
       if (notes.length < REINDEX_BATCH)

@@ -3,12 +3,13 @@ import type { ImportResult } from '../src/api/v1/contract'
 import type { ImportFile } from '../src/vault/import'
 import type { ReadEntry } from './fixtures/zip'
 import { runInDurableObject } from 'cloudflare:test'
+import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import { IMPORT_BATCH_FILES, IMPORT_FILE_MAX_BYTES, IMPORT_REQUEST_MAX_BYTES } from '../src/api/v1/contract'
 import { renderNote } from '../src/markdown/note'
 import { parseImportFile } from '../src/vault/import'
 import { slugify } from '../src/vault/text'
-import { call, origin, patConnection } from './fixtures/mcp'
+import { call, origin, patConnection, testEnv } from './fixtures/mcp'
 import { api, dashboard } from './fixtures/session'
 import { actor, captureJobs, created, note, openVault, testVaultName } from './fixtures/vault'
 import { readZip } from './fixtures/zip'
@@ -310,6 +311,27 @@ describe('import endpoint', () => {
       },
     ])
     expect(JSON.stringify(await auditRows(vault!))).not.toContain(key)
+  })
+
+  it('embeds the duplicate check texts of a batch in batches of at most 32 texts', async () => {
+    const { token } = await patConnection(['memory:write'])
+    const batches: number[] = []
+    const ai = {
+      run: async (model: string, input: { text: string[] }) => {
+        batches.push(input.text.length)
+        return env.AI.run(model as '@cf/baai/bge-m3', input)
+      },
+    }
+    const files = Array.from({ length: 40 }, (_, i) => ({ path: `batch/n${i}.md`, content: `# Topic ${i}\n\nDistinct body ${i} about subject ${i * 7}.` }))
+
+    const target = testEnv as unknown as Record<string, unknown>
+    target.AI = ai
+    const result = await importOk(token, files).finally(() => {
+      target.AI = env.AI
+    })
+
+    expect(result.created).toBe(40)
+    expect(batches).toEqual([32, 8])
   })
 
   it('skips a note with the title of an existing note unless on_duplicate is create', async () => {

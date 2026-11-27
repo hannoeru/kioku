@@ -5,7 +5,8 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { normalizeClientName } from '../auth/props'
 import { hasScopes } from '../auth/scopes'
-import { dedupText, embedQuery } from '../search/semantic'
+import { embedBatches } from '../indexer/vectors'
+import { dedupText, embedQueries } from '../search/semantic'
 import { parseImportFile } from '../vault/import'
 import { vaultStub } from '../vault/stub'
 import { byteLength } from '../vault/text'
@@ -63,14 +64,20 @@ export async function readImportBody(request: Request): Promise<ParsedBody> {
       }
 }
 
-async function meaningVector(env: Env, vault: string, title: string, body: string): Promise<number[] | undefined> {
-  try {
-    return await embedQuery(env.AI, dedupText(title, body))
+// The duplicate check vectors of the texts, in as few Workers AI calls as the batch limits allow. A failed batch falls
+// back to the keyword check for its files.
+async function meaningVectors(env: Env, vault: string, texts: string[]): Promise<(number[] | undefined)[]> {
+  const vectors: (number[] | undefined)[] = []
+  for (const batch of embedBatches(texts)) {
+    try {
+      vectors.push(...await embedQueries(env.AI, batch))
+    }
+    catch (error) {
+      console.error('semantic duplicate check failed during import; using keyword only', { vault, error })
+      vectors.push(...batch.map(() => undefined))
+    }
   }
-  catch (error) {
-    console.error('semantic duplicate check failed during import; using keyword only', { vault, error })
-    return undefined
-  }
+  return vectors
 }
 
 export async function importFiles(env: Env, actor: Actor, vault: string, { files, on_duplicate }: ImportBody): Promise<ImportResult> {
@@ -86,9 +93,16 @@ export async function importFiles(env: Env, actor: Actor, vault: string, { files
       return error as Error
     }
   })
-  const vectors = await Promise.all(candidates.map(candidate => candidate instanceof Error || candidate.format === 'kioku' || on_duplicate === 'create'
-    ? undefined
-    : meaningVector(env, vault, candidate.note.title, candidate.note.body)))
+  const checked = candidates.flatMap((candidate, index) => candidate instanceof Error || candidate.format === 'kioku' || on_duplicate === 'create'
+    ? []
+    : [
+        {
+          index,
+          text: dedupText(candidate.note.title, candidate.note.body),
+        },
+      ])
+  const found = await meaningVectors(env, vault, checked.map(entry => entry.text))
+  const vectors = new Map(checked.map((entry, at) => [entry.index, found[at]]))
   const stub = vaultStub(env, vault)
   for (const [index, candidate] of candidates.entries()) {
     const { path } = files[index]!
@@ -96,13 +110,14 @@ export async function importFiles(env: Env, actor: Actor, vault: string, { files
       result.skipped.push({ path, reason: 'invalid', message: candidate.message })
       continue
     }
+    const vector = vectors.get(index)
     try {
       const imported = await stub.importNote(actor, candidate.format === 'kioku'
         ? candidate
         : {
             ...candidate,
             on_duplicate,
-            ...(vectors[index] && { vector: vectors[index] }),
+            ...(vector && { vector }),
           })
       if (imported.status === 'skipped')
         result.skipped.push({ path, reason: imported.reason, message: imported.message })

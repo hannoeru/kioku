@@ -382,16 +382,19 @@ describe('handleIndexBatch upsert', () => {
 })
 
 describe('handleIndexBatch delete', () => {
-  it('removes every mirror object of the note and keeps other notes', async () => {
+  it('removes the mirror at each path of the job that the note owns, keeps other notes, and lists no mirror objects', async () => {
     const vault = freshVault()
     const gone = note({ path: 'decision/gone' })
-    const stray = note({ path: 'decision/stray-from-lost-rename' })
+    const renamed = note({ path: 'decision/old-name' })
     const kept = note({ id: '01JDZ8K4M2QX7V3T9N6B5RKEEP', path: 'decision/kept' })
-    for (const n of [gone, stray, kept]) {
+    const taken = note({ id: '01JDZ8K4M2QX7V3T9N6B5RTAKE', path: 'decision/older-path-now-taken' })
+    for (const n of [gone, renamed, kept, taken]) {
       await env.MIRROR.put(mirrorKey(vault, n.path), renderNote(n), {
         customMetadata: { id: n.id, version: '1' },
       })
     }
+    const { deps } = fakeVault([kept, taken])
+    const list = vi.spyOn(deps.bucket, 'list')
 
     const result = await run([
       {
@@ -399,36 +402,113 @@ describe('handleIndexBatch delete', () => {
         noteId: gone.id,
         version: 2,
         op: 'delete',
+        paths: [
+          gone.path,
+          renamed.path,
+          taken.path,
+          'decision/never-mirrored',
+        ],
       },
-    ], fakeVault([kept]).deps)
+    ], deps)
+    const listCalls = list.mock.calls.length
+    list.mockRestore()
 
     expect(result.explicitAcks).toEqual(['m0'])
+    expect(listCalls, 'no listing of the vault mirror').toBe(0)
     expect(await listKeys(vault)).toEqual([
       mirrorKey(vault, kept.path),
+      mirrorKey(vault, taken.path),
+    ])
+  })
+})
+
+describe('handleIndexBatch jobs of one note', () => {
+  it('loads, mirrors and applies a note once for its upserts in one batch, deletes the old key of each rename, and acks every message', async () => {
+    const vault = freshVault()
+    const current = note({ version: 3, path: 'decision/third' })
+    for (const path of ['decision/first', 'decision/second']) {
+      await env.MIRROR.put(mirrorKey(vault, path), 'old', {
+        customMetadata: { id: current.id, version: '1' },
+      })
+    }
+    const { deps, applied } = fakeVault([current])
+    const loadNote = vi.spyOn(deps, 'loadNote')
+
+    const result = await run([
+      {
+        vault,
+        noteId: current.id,
+        version: 2,
+        op: 'upsert',
+        previousPath: 'decision/first',
+      },
+      {
+        vault,
+        noteId: current.id,
+        version: 3,
+        op: 'upsert',
+        previousPath: 'decision/second',
+      },
+    ], deps)
+
+    expect(result.explicitAcks).toEqual(['m0', 'm1'])
+    expect(loadNote).toHaveBeenCalledTimes(1)
+    expect(applied).toHaveLength(1)
+    expect(await listKeys(vault)).toEqual([
+      mirrorKey(vault, current.path),
     ])
   })
 
-  it('finds the note across more than one list page', async () => {
+  it('runs only the delete when a batch has an upsert and a delete of one note', async () => {
     const vault = freshVault()
-    const target = note({ path: 'zzz/last' })
-    await Promise.all(Array.from({ length: 1005 }, (_, i) =>
-      env.MIRROR.put(mirrorKey(vault, `a/${String(i).padStart(4, '0')}`), 'x', {
-        customMetadata: { id: `other-${i}`, version: '1' },
-      })))
-    await env.MIRROR.put(mirrorKey(vault, target.path), renderNote(target), {
-      customMetadata: { id: target.id, version: '1' },
+    const gone = note({ path: 'decision/gone' })
+    await env.MIRROR.put(mirrorKey(vault, gone.path), renderNote(gone), {
+      customMetadata: { id: gone.id, version: '1' },
     })
+    const { deps } = fakeVault([gone])
+    const loadNote = vi.spyOn(deps, 'loadNote')
 
-    await run([
+    const result = await run([
       {
         vault,
-        noteId: target.id,
+        noteId: gone.id,
+        version: 1,
+        op: 'upsert',
+      },
+      {
+        vault,
+        noteId: gone.id,
         version: 2,
         op: 'delete',
+        paths: [gone.path],
       },
-    ], fakeVault([]).deps)
+    ], deps)
 
-    expect(await env.MIRROR.head(mirrorKey(vault, target.path))).toBeNull()
+    expect(result.explicitAcks).toEqual(['m0', 'm1'])
+    expect(loadNote).not.toHaveBeenCalled()
+    expect(await listKeys(vault)).toEqual([])
+  })
+
+  it('retries every message of a note when its job fails', async () => {
+    const vault = freshVault()
+    const n = note()
+    const result = await run([
+      {
+        vault,
+        noteId: n.id,
+        version: 1,
+        op: 'upsert',
+      },
+      {
+        vault,
+        noteId: n.id,
+        version: 1,
+        op: 'upsert',
+      },
+    ], fakeVault([n], { failApplyFor: n.id }).deps)
+
+    expect(result.explicitAcks).toEqual([])
+    expect(result.retryMessages.map(message => message.msgId)).toEqual(['m0', 'm1'])
   })
 })
 

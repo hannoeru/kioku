@@ -28,9 +28,11 @@ The date is the UTC date of the scheduled time. A second run on the same date wr
 | `tombstones.jsonl` | One line for each row of `tombstones` |
 | `links.jsonl` | One line for each row of `links` |
 | `observations.jsonl` | One line for each row of `observations` |
+| `collections.jsonl` | One line for each row of `collections`: the name, the description and the time of the last change of each collection |
+| `collection_files.jsonl` | One line for each row of `collection_files`: the file path, the SHA-256 and the note ID of each collection file |
 | `manifest.json` | `format` (1), `vault`, `created_at`, `migrations` (the number of applied Drizzle migrations) and `counts` (the number of notes and of rows in each JSONL file) |
 
-Each JSONL line is one table row as a JSON object. The keys are the SQLite column names, and the values are the stored values without change. Thus `frontmatter_json`, `actor` and `tags_json` stay JSON text inside the JSON line. The order is the SQLite `rowid` order. The snapshot does not include `chunks`, because the indexer makes them again from the bodies.
+Each JSONL line is one table row as a JSON object. The keys are the SQLite column names, and the values are the stored values without change. Thus `frontmatter_json`, `actor` and `tags_json` stay JSON text inside the JSON line. The order is the SQLite `rowid` order. The snapshot does not include `chunks`, because the indexer makes them again from the bodies. It does not include the FTS tables, because they follow `notes`. A test in `packages/worker/test/ops.test.ts` compares the snapshot tables with the tables of the vault, so a new table must go into the snapshot or into the list of tables that the vault makes again.
 
 The Worker reads the vault in pages through Durable Object RPC. Each page is at most about 4 MiB, the same as the export. The zip uses the STORE method of `packages/worker/src/api/zip.ts`.
 
@@ -38,7 +40,7 @@ The Worker reads the vault in pages through Durable Object RPC. Each page is at 
 
 An R2 `put` needs a body of known length. The zip is a stream, and its length is known only at the end. A single `put` would need the full zip in memory. So the snapshot always uses an R2 multipart upload with 8 MiB parts. The upload holds one part in memory, whatever the size of the vault. A small vault makes one part.
 
-The zip writer needs each entry as one complete byte array, because the local header holds the size and the CRC before the data. The notes stream one file at a time. Each JSONL file is collected in memory, and during the join it is in memory twice. A Worker has 128 MB of memory. So the largest JSONL file, which is always `note_versions.jsonl`, must stay below about 40 MB. A note body is at most 64 KB, and each version keeps a full body. For example, 5,000 notes with 4 versions each and 2 KB for each version make about 40 MB. Watch `counts.note_versions` in the manifest and the size of the snapshot object in R2. A larger vault needs zip entries with data descriptors, so that a JSONL file can stream.
+The zip writer needs each entry as one complete byte array, because the local header holds the size and the CRC before the data. The notes stream one file at a time. Each JSONL file is collected in memory, and during the join it is in memory twice. A Worker has 128 MB of memory. So the largest JSONL file, which is always `note_versions.jsonl`, must stay below about 40 MB. A note body is at most 64 KB (512 KB for a collection note), and each version keeps a full body. Each sync of a changed large collection file adds a full version. For example, 5,000 notes with 4 versions each and 2 KB for each version make about 40 MB. Watch `counts.note_versions` in the manifest and the size of the snapshot object in R2. A larger vault needs zip entries with data descriptors, so that a JSONL file can stream.
 
 The pages are separate RPC calls, not one transaction. A write during the snapshot can show in one file and not in another. At 03:00 this is not likely. The vault Durable Object is still the source of truth.
 

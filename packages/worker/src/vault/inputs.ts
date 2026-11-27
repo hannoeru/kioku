@@ -152,6 +152,11 @@ export const unarchiveInputSchema = z.strictObject({
   reason: forgetReasonSchema.optional(),
 })
 
+export const unarchiveManyInputSchema = z.strictObject({
+  ids: forgetIdsSchema,
+  reason: forgetReasonSchema.optional(),
+})
+
 export const auditInputSchema = z.strictObject({
   note_id: noteIdSchema.optional(),
   cursor: listCursorSchema.optional(),
@@ -182,6 +187,7 @@ export type ContextInput = z.input<typeof contextInputSchema>
 export type ForgetInput = z.input<typeof forgetInputSchema>
 export type RestoreInput = z.input<typeof restoreInputSchema>
 export type UnarchiveInput = z.input<typeof unarchiveInputSchema>
+export type UnarchiveManyInput = z.input<typeof unarchiveManyInputSchema>
 export type AuditInput = z.input<typeof auditInputSchema>
 
 export type ListParams = z.output<typeof listInputSchema>

@@ -118,14 +118,7 @@ export async function writeSnapshot(env: Env, vault: string, day: Date): Promise
     vault,
     created_at: createdAt,
     migrations,
-    counts: {
-      notes: 0,
-      note_versions: 0,
-      audit: 0,
-      tombstones: 0,
-      links: 0,
-      observations: 0,
-    },
+    counts: Object.fromEntries(['notes', ...snapshotTables].map(table => [table, 0])) as SnapshotManifest['counts'],
   }
   await uploadStream(env.MIRROR, snapshotKey(vault, day), zipStream(snapshotEntries(stub, manifest)), {
     httpMetadata: { contentType: 'application/zip' },

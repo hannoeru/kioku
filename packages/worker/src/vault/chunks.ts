@@ -1,3 +1,4 @@
+import type { ReconcileNote } from '../ops/model'
 import { z } from 'zod'
 import { EMBEDDING_DIMENSIONS } from '../semantic/embed'
 import { vectorBlob } from '../semantic/vectors'
@@ -11,13 +12,26 @@ export interface ChunkRow {
   embedded_version: number | null
 }
 
-// The same test as reconcilePage: a note that gets vectors needs chunks, each with a vector of its current version.
+// SQL on a note row `n`: its chunk vectors are current. A note that gets vectors (as hasVectors) needs chunks, each with a
+// vector of its current version. Any other note needs no chunks.
+const VECTORS_CURRENT = `CASE WHEN n.type <> 'task' AND n.status <> 'archived'
+  THEN EXISTS (SELECT 1 FROM chunks c WHERE c.note_id = n.id)
+    AND NOT EXISTS (SELECT 1 FROM chunks c WHERE c.note_id = n.id AND (c.vector IS NULL OR c.embedded_version IS NOT n.version))
+  ELSE NOT EXISTS (SELECT 1 FROM chunks c WHERE c.note_id = n.id)
+END`
+
 export function waitingForVectors(sql: SqlStorage): number {
   return sql.exec<{ waiting: number }>(`SELECT count(*) AS waiting FROM notes n
-    WHERE n.type <> 'task' AND n.status <> 'archived' AND (
-      NOT EXISTS (SELECT 1 FROM chunks c WHERE c.note_id = n.id)
-      OR EXISTS (SELECT 1 FROM chunks c WHERE c.note_id = n.id AND (c.vector IS NULL OR c.embedded_version IS NOT n.version))
-    )`).one().waiting
+    WHERE n.type <> 'task' AND n.status <> 'archived' AND NOT (${VECTORS_CURRENT})`).one().waiting
+}
+
+// The notes after the ID cursor in ID order, with the state of their chunk vectors.
+export function vectorStates(sql: SqlStorage, after: string | null, limit: number): ReconcileNote[] {
+  return sql.exec<Omit<ReconcileNote, 'vectors_current'> & { vectors_current: number }>(
+    `SELECT n.id, n.path, n.version, ${VECTORS_CURRENT} AS vectors_current FROM notes n WHERE n.id > ? ORDER BY n.id LIMIT ?`,
+    after ?? '',
+    limit,
+  ).toArray().map(row => ({ ...row, vectors_current: row.vectors_current === 1 }))
 }
 
 export function chunkRows(sql: SqlStorage, noteId: string): ChunkRow[] {
