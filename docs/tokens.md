@@ -9,10 +9,10 @@ Use OAuth for interactive clients (claude.ai, ChatGPT, Claude Code in a terminal
 1. Open `https://<your-host>/settings/tokens` (Settings, Tokens in the dashboard). If you are not signed in, Kioku sends you to GitHub. Only the GitHub user IDs in `ALLOWED_GITHUB_IDS` can sign in.
 2. Enter a name that tells you where the token is used, for example `laptop hooks`.
 3. Select the scopes:
-   - `memory:read`: search and read notes.
-   - `memory:write`: also write and edit notes. It includes `memory:read`.
-   - `memory:admin`: also forget notes, create a collection and change a collection description. It includes `memory:write`.
-4. Select the vaults. In M1 the only vault is `personal`.
+   - `memory:read`: search, read and list notes, and load context. Also `GET /api/context`, `GET /api/export` and `GET /api/collections`.
+   - `memory:write`: also write and edit notes, archive and un-archive them, import notes (`POST /api/import`) and sync the files of a collection. It includes `memory:read`.
+   - `memory:admin`: also delete notes for good (`memory_forget` with `mode: "delete"`), index a vault again (`POST /api/reindex`), create a collection and change a collection description. It includes `memory:write`.
+4. Select the vaults. The token can use only these vaults. When a request names no vault, Kioku uses the first vault of the token, in the order of the vault registry.
 5. Select the expiry: 7, 30, 90 or 365 days. The default is 90 days.
 6. Click **Create token**, then **Copy**. Kioku shows the token only once. Click **I saved the token** to hide it.
 
@@ -179,10 +179,25 @@ When you remove a GitHub user ID from `ALLOWED_GITHUB_IDS`, all tokens of that u
 
 ## Errors
 
+Each surface answers errors in its own way.
+
+On `/mcp`:
+
 | Response | Cause |
 | --- | --- |
-| `401` with `error="invalid_token"` | The token is unknown, changed, expired or revoked, or its owner is not on the allowlist. |
-| `403` with `error="insufficient_scope"` | The token does not have the scope that the request needs. |
+| `401` with `WWW-Authenticate: Bearer … error="invalid_token"` | The token is unknown, changed, expired or revoked, or its owner is not on the allowlist. |
+| `403` with `error="insufficient_scope"` | The token does not have `memory:read`. |
+| A tool error: HTTP `200`, `isError: true` | A tool call needs a scope that the token does not have: `memory:write` for `memory_write`, `memory_edit` and an archive or un-archive, `memory:admin` for a delete. The message names the scope. A vault that the token does not have also gives a tool error. |
+
+On the PAT routes (`/api/context`, `/api/export`, `/api/import`, `/api/reindex` and `/api/collections`), the body of each error is JSON `{ "error": "<code>", "message": "…" }`:
+
+| Response | Cause |
+| --- | --- |
+| `401 unauthorized`, with `WWW-Authenticate: Bearer realm="kioku", error="invalid_token"` | No token, an unknown, changed, expired or revoked token, an OAuth access token, or an owner who is not on the allowlist. |
+| `403 forbidden` | The token does not have the scope of the route, or the vault is not one of the token's vaults. `message` names the scope or the vaults of the token. |
+| `400 invalid_request` | A query parameter or the body is not valid. An import or collection body that is too large gives `413` with the same code. |
+| `404 not_found`, `409 conflict` | Collections only: the collection does not exist, or active notes use its folder ([collections.md](collections.md)). |
+| `500 internal` | `/api/context` only: the `memory_context` call inside the Worker failed. |
 
 ## How Kioku stores tokens
 
