@@ -67,7 +67,7 @@ The scan is exact. There is no approximate index, so the tests run the same code
 
 The times are the range of five runs on a laptop that also ran other work; three of the five runs gave 25 to 27 ms for 5,000 chunks. The rows read match one row for each chunk, one for each note and one more key probe for each note but one (1,000 + 200 + 199).
 
-The time is the wall time of the call to the vault Durable Object, so it includes the SQL read of the vectors, the scan and the RPC. The dot products alone take about 2 ms for 1,000 chunks and 10 ms for 5,000 chunks (Node 26 on the same laptop). The rest is most likely the SQL read and the copy of 4 KB for each chunk. It was not measured apart.
+The time is the wall time of the call to the vault Durable Object, so it includes the SQL read of the vectors, the scan and the RPC. The dot products alone take about 2 ms for 1,000 chunks and 10 ms for 5,000 chunks (Node 26 on the same laptop). The rest is most likely the SQL read and the copy of 4 KB for each chunk. The benchmark does not measure them apart.
 
 Compare with the limits:
 

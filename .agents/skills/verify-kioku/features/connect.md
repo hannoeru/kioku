@@ -32,7 +32,6 @@ Preconditions:
   - status `200` and `Cache-Control: no-store`
   - a `__Host-oauth-consent-` cookie with `Max-Age=600`
   - JSON with `kind: "consent"`, a `handle`, `client.name` `Verify <b>Client</b>`, `client.domain: null`, `client.redirectHost` `127.0.0.1`, `client.redirectIsLoopback: true` and `scopes: ["memory:read"]`
-  - no vault field
 
   Then open `/authorize?<the same query>` in a browser. Expect the heading `Allow Verify <b>Client</b> to use Kioku?` as text, `Not verified.`, the warning about `127.0.0.1` and a ticked `memory:read` box.
 - **Allow and token exchange.** Run `$V session $RUN` and give the browser the cookie (the [dashboard](./dashboard.md) recipe). Start a small HTTP listener on `127.0.0.1:9999` that writes each request URL to a file in the run directory, because the browser tool hides query values. Open `/authorize` with a new `state`, check `Signed in as verify.` and select **Allow**. The listener gets `/cb?code=...&state=<state>&iss=<origin>`. Send `POST /oauth/token` with `grant_type=authorization_code`, the code, the redirect URI, the client ID, the PKCE verifier and `resource`. Expect `200` with `scope` and a refresh token. Then `KIOKU_VERIFY_TOKEN=<access token> $V mcp $RUN memory_status` names the registered client. Open `/authorize` again with another `state`: the page goes straight to the listener (remembered consent). A new client and **Deny** give `/cb?error=access_denied&state=<state>&iss=<origin>`.

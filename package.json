@@ -12,7 +12,7 @@
     "node": ">=26"
   },
   "scripts": {
-    "lint": "eslint .",
+    "lint": "node scripts/check-docs.mjs && eslint .",
     "lint:fix": "eslint . --fix",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",

@@ -21,7 +21,7 @@ Preconditions:
 - Baseline from the README. The token from `$V token $RUN` exists.
 
 - **Seed.** Write four notes, then supersede one and archive one:
-  - `$V mcp $RUN memory_write '{"title":"Kioku primary store","body":"Kioku keeps notes in one Durable Object per vault.","type":"decision","topic_key":"kioku/primary-store"}'`
+  - `$V mcp $RUN memory_write '{"title":"Kioku primary store","body":"Kioku keeps notes in one SQLite Durable Object.","type":"decision","topic_key":"kioku/primary-store"}'`
   - `$V mcp $RUN memory_write '{"title":"日本語のノート","body":"記憶は Durable Object にあります。","type":"note","path":"メモ/日本語のノート"}'`
   - `$V mcp $RUN memory_write '{"title":"Old laptop","body":"The owner used a 2019 laptop.","type":"fact"}'` and keep its `id` as `$L`.
   - `$V mcp $RUN memory_write '{"title":"Kioku primary store v2","body":"Kioku keeps notes in SQLite inside the vault Durable Object.","type":"decision","topic_key":"kioku/primary-store","supersede_topic":true}'`

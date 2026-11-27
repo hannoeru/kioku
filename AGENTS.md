@@ -1,6 +1,6 @@
 # Kioku
 
-Kioku is a self-hosted remote MCP memory server on Cloudflare. One Worker serves OAuth, the `/mcp` endpoint, the REST API and (from M3) the dashboard.
+Kioku is a self-hosted remote MCP memory server on Cloudflare. One Worker serves OAuth, the `/mcp` endpoint, the REST API and the dashboard.
 
 Design (source of truth for the owner's agents): https://app.notion.com/p/41e1307d1cb98137b274f454379aff03. The page is private. Do not edit it. Put proposed design changes in your report. Contributors without access follow `README.md`, `CONTEXT.md` and `docs/`.
 
@@ -14,7 +14,7 @@ Use Node 26 (`mise.toml`; run `mise install`). CI reads the same file.
 Run from the repository root:
 
 - `pnpm install`: install all workspace packages.
-- `pnpm lint`: ESLint with `@antfu/eslint-config`. `pnpm lint:fix` fixes what it can.
+- `pnpm lint`: `scripts/check-docs.mjs`, then ESLint with `@antfu/eslint-config`. `pnpm lint:fix` fixes what ESLint can. The docs check reads every Markdown file and fails on: a repository path or a relative link that does not exist, an `#anchor` that is not a heading, a `/api`, `/oauth` or `/.well-known` route that no Worker route registers, an MCP tool that the server does not register, an environment, secret or constant name (such as `KIOKU_ORIGIN`) that the config, `.dev.vars.example`, the workflows and the package sources do not use, and a `kioku` command or flag that `packages/cli/` does not define. Its `ignore` list gives a reason for each entry.
 - `pnpm typecheck`: in `packages/worker/`, `cf workers types` (it writes `.cloudflare/types/index.d.ts` from `cloudflare.config.ts`) and then `tsc --noEmit` in each package.
 - `pnpm test`: Vitest in each package. Worker tests run in workerd through `@cloudflare/vitest-plugin`. Dashboard tests run in happy-dom.
 - `pnpm check`: lint, typecheck and test. Run it before you report a task as done.

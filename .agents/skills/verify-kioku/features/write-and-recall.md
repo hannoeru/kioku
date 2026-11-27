@@ -24,7 +24,7 @@ Preconditions:
 
 - Baseline from the README, on a fresh run.
 
-- **Create.** Run `$V mcp $RUN memory_write '{"title":"Kioku primary store","body":"One SQLite Durable Object per vault.\n\n- [reason] Serialized writes prevent lost updates\n- relates_to [[東京オフィス]]","type":"decision","tags":["kioku"],"topic_key":"kioku/primary-store"}'`. The result has `status: "created"`, `version: 1` and `url: "memory://decision/kioku-primary-store"`. Keep `id` as `$ID`.
+- **Create.** Run `$V mcp $RUN memory_write '{"title":"Kioku primary store","body":"One SQLite Durable Object holds every note.\n\n- [reason] Serialized writes prevent lost updates\n- relates_to [[東京オフィス]]","type":"decision","tags":["kioku"],"topic_key":"kioku/primary-store"}'`. The result has `status: "created"`, `version: 1` and `url: "memory://decision/kioku-primary-store"`. Keep `id` as `$ID`.
 - **Link target.** Run `$V mcp $RUN memory_write '{"title":"東京オフィス","body":"東京都庁の近くにある。","type":"fact"}'`. The result has `status: "created"` and `path: "fact/東京オフィス"`.
 - **Duplicate.** Run `$V mcp $RUN memory_write '{"title":"kioku primary store","body":"again","type":"decision"}'`. The result has `status: "duplicates"` and a `duplicates[0].id` equal to `$ID`. Then run `$V mcp $RUN memory_list '{}'`. It still shows only two notes.
 - **Secret.** Build a fake classic GitHub token at run time: `ghp_` plus 36 random letters and digits. Do not paste a fixed token into files. Write it as a body. The result has `isError: true`, `status: "rejected"` and `rules: ["github-pat"]`, and the message shows only `ghp_…`.
@@ -41,5 +41,5 @@ Preconditions:
 ## Gotchas
 
 - Link resolution runs in the Queue consumer. A `memory_read` right after the write can show `to_id: null`. Poll `$V mirror $RUN decision/kioku-primary-store` first, then read again.
-- The duplicate check is keyword-only. Japanese title variants such as 東京の天気 and 東京の天気予報 are not duplicates until M2.
+- Locally the duplicate check is keyword-only, because Workers AI is not available. Japanese title variants such as 東京の天気 and 東京の天気予報 are not duplicates in a run.
 - Not every random key format is rejected. For example, AWS key IDs must use base32 characters (`A`-`Z`, `2`-`7`), so a random alphanumeric `AKIA…` string is accepted. Use a GitHub token shape to prove rejection.

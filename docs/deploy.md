@@ -86,8 +86,6 @@ A failed run sends the GitHub notice for failed workflow runs.
 
 The Worker has one cron trigger, `*/15 * * * *` (`triggers` in `packages/worker/cloudflare.config.ts`). `cf deploy` sets it, and it replaces the cron trigger of an earlier deploy. Each tick makes one Durable Object call to ask if the nightly job is due at the backup time that the owner sets on the Backups page, so the Worker gets 96 scheduled invocations each day and one of them runs the nightly job ([operations.md](operations.md#schedule)). Do not change the interval: the backup time is in steps of 15 minutes, and a longer interval runs the job late.
 
-On the first deploy of this schedule, the vault has no recorded nightly run. If the backup time of that day already passed, the first tick runs the nightly job once more, and the next run is the next day at the backup time.
-
 ## Placement
 
 The Worker uses [Smart Placement](https://developers.cloudflare.com/workers/configuration/placement/) (`placement: { mode: 'smart' }` in `packages/worker/cloudflare.config.ts`). Most requests make several calls to the vault Durable Object, which has the location hint `apac`, so Cloudflare can run the Worker near it instead of near the client. Static dashboard assets do not run the Worker, so placement does not change them. Cloudflare needs some traffic before it moves the Worker.

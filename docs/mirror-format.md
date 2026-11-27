@@ -9,10 +9,10 @@ One note is one UTF-8 file: a YAML frontmatter block, one blank line, then the b
 ```markdown
 ---
 id: 01JDZ8K4M2QX7V3T9N6B5R1C0A
-title: Memory MCP uses one Durable Object per vault
+title: Memory MCP uses one SQLite Durable Object
 type: decision
 tags: [kioku, architecture]
-path: decision/memory-mcp-uses-one-durable-object-per-vault
+path: decision/memory-mcp-uses-one-sqlite-durable-object
 topic_key: kioku/primary-store
 status: active
 version: 3
@@ -23,7 +23,7 @@ created_at: 2026-11-21T04:19:33.229Z
 updated_at: 2026-11-21T05:00:00.000Z
 ---
 
-One SQLite Durable Object per vault holds notes, FTS and links.
+One SQLite Durable Object holds notes, FTS and links.
 
 - [reason] Serialized writes prevent lost updates from parallel agents
 - relates_to [[Cloudflare Queues]]
@@ -126,7 +126,7 @@ The mirror keeps the full current state of each note. It does not keep:
 - **Older versions** (`note_versions`). The consumer loads only the current note. When a job for version 2 runs after the note is at version 3, version 2 never reaches R2. The nightly snapshot keeps the version history (`note_versions.jsonl`, see [operations.md](operations.md)).
 - **Audit rows and tombstones.** A vault rebuilt from the mirror alone does not block the re-import of deleted content. The nightly snapshot keeps them (`audit.jsonl`, `tombstones.jsonl`).
 - **`content_hash`.** The vault calculates it again from the title and body.
-- **Chunks and vectors.** These are derived data, and M2 makes them again from the bodies.
+- **Chunks and vectors.** These are derived data, and the index job makes them again from the bodies.
 - **Deleted notes.** A delete job removes their objects. This is intentional for forget.
 
 ### Known gaps

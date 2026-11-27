@@ -74,7 +74,7 @@ To keep a folder of a GitHub repository in Kioku, run `kioku collection add` in 
 1. Create the collection once on your computer with a `memory:admin` token: `kioku collection add <dir> --name handbook --description "..."`. A create or a description change needs `memory:admin`. The workflow sends the same description, so it changes nothing and needs only `memory:write`.
 2. Create a personal access token with `memory:write` ([tokens.md](tokens.md)). Do not give the workflow an admin token. If you change the description in the workflow, run step 1 again with the new description.
 3. In the repository, add the secret `KIOKU_TOKEN` with the token, and the variable `KIOKU_ORIGIN` with the origin of Kioku (Settings, Secrets and variables, Actions).
-4. Add `.github/workflows/kioku.yml`. Change `docs`, `handbook`, `work` and the description:
+4. Add `.github/workflows/kioku.yml`. Change `docs`, `handbook` and the description:
 
 ```yaml
 name: Kioku collection

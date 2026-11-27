@@ -1,6 +1,6 @@
 # Retrieval eval
 
-The retrieval eval measures how well `memory_search` finds the notes that answer a question. It compares keyword-only, vector-only, hybrid and typed search on one fixed set of notes and questions. The M2 gate is the rule that hybrid search must not rank worse than keyword-only search. A ranking change must keep this gate green.
+The retrieval eval measures how well `memory_search` finds the notes that answer a question. It compares keyword-only, vector-only, hybrid and typed search on one fixed set of notes and questions. The gate is the rule that hybrid search must not rank worse than keyword-only search. A ranking change must keep this gate green.
 
 ## What runs
 
@@ -121,7 +121,7 @@ The owner's own notes and questions are better evidence than the synthetic set:
 3. Add one entry to `queries.ts` for each question: its kind, the question as you would ask an agent, the paths of the notes that answer it, and the typed searches by the rule in [Typed searches](#typed-searches).
 4. Run `pnpm eval`, check the new tables, and commit.
 
-## Calibration (M2)
+## Calibration
 
 These numbers were measured with real bge-m3 vectors and an exact cosine ranking. They set the constants on main.
 
@@ -151,9 +151,9 @@ Each row is the best weight set for that floor. Kioku uses 0.4, the highest floo
 
 **Dedup hint.** A note from 0.70 (`SIMILAR_MEANING_HINT_MIN`) to less than 0.75 comes back as `nearby_meaning` and does not stop the write. A false hint costs less than a false block, but the floor still stays above every labeled non-duplicate. At 0.70 the precision is 1.000 and the recall is 0.933 (14 of 15 restatements get a hint or a block). 0.67 gives the same recall with a margin of only 0.008 above the highest non-duplicate, so Kioku uses 0.70.
 
-## Rerank experiment (M4)
+## Rerank experiment
 
-The design allows an optional rerank of the top 20 with a Workers AI reranker, behind a flag, if the eval shows a gain. The eval shows no gain, so Kioku does not rerank. Commit `76516d4 (branch `experiments/rerank`)` (branch `feat/m4-rerank`, kept outside `main`) holds the reference implementation that gave these numbers.
+The design allows an optional rerank of the top 20 with a Workers AI reranker, behind a flag, if the eval shows a gain. The eval shows no gain, so Kioku does not rerank. Commit `76516d4` (branch `experiments/rerank`, kept outside `main`) holds the reference implementation that gave these numbers.
 
 **The model.** The Workers AI catalog has one reranker, `@cf/baai/bge-reranker-base` (checked with `cf ai models list --search rerank` in November 2026; `@cf/qwen/qwen3-embedding-0.6b` is an embedding model). The input is `query`, `contexts: [{ text }]` and an optional `top_k`. The output is `response: [{ id, score }]`, sorted by score, where `id` is the index of the context and `score` is a sigmoid relevance in [0, 1]. The generated `Ai_Cf_Baai_Bge_Reranker_Base_Input` type leaves out `query`, but the model page and the API need it. The model was trained on English and Chinese. On a Japanese passage it gives very low scores: for an English question, the Japanese statement of the answer scored 0.0002 and the English statement scored 0.076.
 
@@ -197,8 +197,8 @@ Negative queries kept the same 4.7 mean false hits in the top 5.
 
 **Repeat the experiment.** Do this when Workers AI adds a new reranker, preferably one that handles many languages:
 
-1. Start a branch from `main` and port the reference implementation from `76516d4 (branch `experiments/rerank`)` (`git show 76516d4`): `packages/worker/src/search/rerank.ts`, the `RANKING.rerank` flag in `packages/worker/src/search/fuse.ts`, the call in `packages/worker/src/search/hybrid.ts`, the reranker in `packages/worker/test/fakes/semantic.mjs`, the rerank score cache (`packages/worker/test/eval/rerank-scores.json`, `harness.ts`, `packages/eval`), the `rerank` column in `eval.test.ts` and the weight sweep in `tune.test.ts`.
-2. Set `RERANK_MODEL` to the new model in `rerank.ts`, `packages/eval/src/cache.ts` and the fake, and check its input and output on its model page.
+1. Start a branch from `main` and port the reference implementation from commit `76516d4` (`git show --stat 76516d4`). That commit has the older layout without `packages/`: `worker/src/search/rerank.ts`, the `RANKING.rerank` flag in `fuse.ts`, the call in `hybrid.ts`, the reranker in `worker/test/fakes/semantic.mjs`, the rerank score cache (`worker/test/eval/rerank-scores.json`, `harness.ts` and the eval script), the `rerank` column in `eval.test.ts` and the weight sweep in `tune.test.ts`.
+2. Set the new model name in `rerank.ts`, in the eval cache script and in the fake, and check its input and output on its model page.
 3. Run `pnpm eval`. After the embeddings are current, it scores the missing pairs with `cf ai run`, one call for each query. A full refill is about 1,200 pairs in about 100 calls, at most about 170 neurons for `bge-reranker-base`.
 4. Run `pnpm eval:tune` and read the held-out rows. Ship the rerank only if held-out recall@5 and MRR both improve and no keyword-strong kind drops. Otherwise update this section with the new numbers.
 
