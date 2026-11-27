@@ -21,6 +21,12 @@ export function connect(session: Session, origin: string | undefined, token: str
   return { origin: parsed, token }
 }
 
+export class HttpFailure extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message)
+  }
+}
+
 async function refused(connection: Connection, response: Response, what: string): Promise<Error> {
   if (response.status === 401)
     return new Error(`${connection.origin} refused KIOKU_TOKEN (401). Create a personal access token at ${connection.origin}/settings/tokens.`)
@@ -31,7 +37,7 @@ async function refused(connection: Connection, response: Response, what: string)
     message = String(body.message ?? body.error_description ?? message)
   }
   catch {}
-  return new Error(`${what} returned HTTP ${response.status}: ${message}`)
+  return new HttpFailure(`${what} returned HTTP ${response.status}: ${message}`, response.status)
 }
 
 export async function api<T>(session: Session, connection: Connection, method: string, path: string, query: Record<string, string>, body?: unknown): Promise<T> {

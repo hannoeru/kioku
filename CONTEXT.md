@@ -28,5 +28,5 @@
 - **Allowlist**: the numeric GitHub user IDs in `ALLOWED_GITHUB_IDS` that can sign in.
 - **Sync remote**: the Git repository and branch that one vault imports from (M4). Sync goes one way, Git to Kioku: the repository is the source of truth for its files, and Kioku never writes to it.
 - **Collection**: a named folder of Markdown files that the owner keeps outside Kioku, in one vault. Its name is its top-level folder, and its notes have the path `<collection>/<relative path without .md>`. `kioku collection sync` sends the changes of the files. Agents and the API cannot change a collection note.
-- **Collection file**: one file of a collection, kept in the vault as a row of `collection_files` (collection, path, sha256 of the file bytes, note ID). A plan compares the sha256 of each local file with this row to find the files to upload and the files to remove.
+- **Collection file**: one file of a collection, kept in the vault as a row of `collection_files` (collection, path, SHA-256 of the UTF-8 text, note ID). A plan compares the sha256 of each local file with this row to find the files to upload and the files to remove.
 - **Sync state**: per vault, the last synced commit and one row per file (note id, path, version, blob SHA). A note with a row comes from Git: agents and the API cannot change it.
