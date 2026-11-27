@@ -28,8 +28,9 @@ const kioku = defineWorker({
   },
   triggers: [
     triggers.queue({ name: 'kioku-index', maxBatchSize: 10, maxRetries: 5 }),
-    // 03:00 in Asia/Tokyo: the nightly snapshot, snapshot retention, GitHub backup and reconcile (src/ops/).
-    triggers.scheduled({ schedule: '0 18 * * *' }),
+    // Every 15 minutes. A tick runs the nightly job (snapshot, snapshot retention, GitHub backup, reconcile) only when the
+    // vault says that it is due at the backup time of the owner (src/ops/nightly.ts).
+    triggers.scheduled({ schedule: '*/15 * * * *' }),
   ],
 })
 

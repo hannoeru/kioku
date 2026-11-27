@@ -3,6 +3,7 @@ import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RETRIEVED_NOTICE } from '../src/mcp/retrieved'
+import { firstRunFrom } from '../src/ops/schedule'
 import { VaultDurableObject } from '../src/vault'
 import { vaultStub } from '../src/vault/stub'
 import { oauthConnection, patConnection, rpc, text, tool } from './fixtures/mcp'
@@ -572,7 +573,7 @@ describe('memory_forget', () => {
     })
     const until = Date.parse(result.structuredContent.residual_copies.do_point_in_time_recovery_until)
     expect(until - Date.now()).toBeGreaterThan(29 * 86_400_000)
-    expect(Date.parse(result.structuredContent.residual_copies.r2_snapshots_until) - until, 'the 30-day snapshot retention ends one night later').toBe(86_400_000)
+    expect(result.structuredContent.residual_copies.r2_snapshots_until, 'the first nightly run at the backup time after the 30-day snapshot retention').toBe(firstRunFrom(until, { backup_time: '03:00', time_zone: 'Asia/Tokyo' }).toISOString())
     expect(result.structuredContent.residual_copies.github_backup_repository).toBeNull()
     expect(text(result)).toContain('point-in-time recovery until')
     expect(text(result)).not.toContain('GitHub backup')

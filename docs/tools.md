@@ -136,7 +136,7 @@ Archives, deletes or un-archives notes. Annotations: destructive, idempotent.
 - Output: `{ status, message, mode, results: [{ id, result, path?, message? }], residual_copies? }`. `result` is `archived`, `deleted`, `unchanged`, `not_found`, `unarchived` (with `path`) or `refused` (with `message`).
 
 **Why un-archive is a mode, not a tool.** Kioku keeps the tool surface at 8 memory tools, because each tool costs context in every agent session. Un-archive is the reverse of archive, so it belongs with the tool that archives. The REST API has its own route: `POST /api/v1/notes/<id>/unarchive` with `{ if_version }`.
-- For `mode: "delete"`, `residual_copies` names each copy that Kioku cannot purge on demand: `do_point_in_time_recovery_until` (Durable Object point-in-time recovery, 30 days after the delete), `r2_snapshots_until` (R2 snapshots: the snapshot retention plus one day after the delete, or `null` when the owner keeps snapshots forever) and `github_backup_repository` (the repository of the GitHub backup, whose Git history keeps the committed versions, or `null`). See [backups.md](backups.md).
+- For `mode: "delete"`, `residual_copies` names each copy that Kioku cannot purge on demand: `do_point_in_time_recovery_until` (Durable Object point-in-time recovery, 30 days after the delete), `r2_snapshots_until` (R2 snapshots: the first nightly run at the current backup time after the snapshot retention from the delete, or `null` when the owner keeps snapshots forever) and `github_backup_repository` (the repository of the GitHub backup, whose Git history keeps the committed versions, or `null`). See [backups.md](backups.md).
 
 ### `memory_status`
 

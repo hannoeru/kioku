@@ -31,7 +31,7 @@ async function runQueue(jobs: IndexJob[]): Promise<void> {
 }
 
 async function runScheduled(scheduledTime: Date): Promise<void> {
-  await worker.scheduled(createScheduledController({ scheduledTime, cron: '0 18 * * *' }), testEnv)
+  await worker.scheduled(createScheduledController({ scheduledTime, cron: '*/15 * * * *' }), testEnv)
 }
 
 function tableCounts(stub: DurableObjectStub<VaultDurableObject>): Promise<Record<string, number>> {
@@ -41,8 +41,8 @@ function tableCounts(stub: DurableObjectStub<VaultDurableObject>): Promise<Recor
   ])))
 }
 
-async function readSnapshot(day: Date): Promise<Map<string, string>> {
-  const object = await env.MIRROR.get(snapshotKey(day))
+async function readSnapshot(date: string): Promise<Map<string, string>> {
+  const object = await env.MIRROR.get(snapshotKey(date))
   expect(object, 'the snapshot object exists').not.toBeNull()
   return new Map(readZip(new Uint8Array(await object!.arrayBuffer())).map(entry => [
     entry.name,
@@ -66,7 +66,7 @@ describe('nightly snapshot', () => {
     ].sort())
   })
 
-  it('writes snapshots/<day>.zip with every note in the mirror format and JSONL files whose line counts match the vault tables', async () => {
+  it('writes snapshots/<local date>.zip with every note in the mirror format and JSONL files whose line counts match the vault tables', async () => {
     const stub = openVault()
     const held = await holdJobs(stub)
     const target = await created(stub, note('Cloudflare Queues', 'Message queue.', { type: 'project' }))
@@ -92,11 +92,9 @@ describe('nightly snapshot', () => {
       reason: 'stale',
     })
     await runQueue(held.splice(0))
-    const day = new Date('2026-11-21T18:00:00Z')
+    await runScheduled(new Date('2026-11-21T18:00:00Z'))
 
-    await runScheduled(day)
-
-    const files = await readSnapshot(day)
+    const files = await readSnapshot('2026-11-22')
     const counts = await tableCounts(stub)
     const manifest = JSON.parse(files.get('manifest.json')!) as SnapshotManifest
     expect(manifest).toEqual({
@@ -137,25 +135,6 @@ describe('nightly snapshot', () => {
     const versions = jsonl(files.get('note_versions.jsonl')!) as { note_id: string, version: number, body: string }[]
     expect(versions.filter(row => row.note_id === target.id).map(row => row.version).sort()).toEqual([1, 2])
     expect((await stub.health()).last_snapshot_at).toBe(manifest.created_at)
-  })
-
-  it('replaces the snapshot of the same day on a rerun and keeps one object for that day', async () => {
-    const stub = openVault()
-    const held = await holdJobs(stub)
-    const day = new Date('2026-11-22T18:00:00Z')
-    await runScheduled(day)
-    const first = JSON.parse((await readSnapshot(day)).get('manifest.json')!) as SnapshotManifest
-    const added = await created(stub, note('Rerun note', 'Written between two runs on one day.'))
-    held.splice(0)
-
-    await runScheduled(new Date('2026-11-22T18:30:00Z'))
-
-    const files = await readSnapshot(day)
-    const second = JSON.parse(files.get('manifest.json')!) as SnapshotManifest
-    expect(second.counts.notes).toBe(first.counts.notes + 1)
-    expect(files.has(`notes/${added.path}.md`)).toBe(true)
-    const listed = await env.MIRROR.list({ prefix: 'snapshots/2026-11-22' })
-    expect(listed.objects.map(object => object.key)).toEqual(['snapshots/2026-11-22.zip'])
   })
 
   it('uploads a body larger than one part as equal multipart parts and R2 returns it byte for byte', async () => {

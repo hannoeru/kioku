@@ -1,14 +1,14 @@
 # Operations
 
-Each night a cron trigger runs four steps: a snapshot, the snapshot retention, the GitHub backup and a reconcile. The code is in `packages/worker/src/ops/` and `packages/worker/src/backup/`.
+Each night at the backup time a cron trigger runs four steps: a snapshot, the snapshot retention, the GitHub backup and a reconcile. The code is in `packages/worker/src/ops/` and `packages/worker/src/backup/`.
 
 ## Schedule
 
-The cron trigger in `packages/worker/cloudflare.config.ts` is `0 18 * * *`. Workers cron uses UTC, so the jobs start at 03:00 in Asia/Tokyo.
+The cron trigger in `packages/worker/cloudflare.config.ts` is `*/15 * * * *`. At each tick, the `scheduled` handler in `packages/worker/src/index.ts` asks the vault (`claimNightly`) if the nightly run is due at the backup time that the owner sets, by default 03:00 in Asia/Tokyo ([backups.md](backups.md#backup-time)). The vault records the local date of the run before it starts and gives each local date one run. Most ticks get no date and end after this one Durable Object call. The rules for a changed time, a failed run and daylight saving time are in [backups.md](backups.md#backup-time).
 
-The `scheduled` handler in `packages/worker/src/index.ts` calls `runNightly`. It writes the snapshot first, then deletes the snapshots older than the retention, then runs the GitHub backup ([backups.md](backups.md#github-backup)), then the reconcile. When one step fails, the other steps still run. The handler logs each failure (`nightly snapshot failed`, `nightly retention failed`, `nightly github_backup failed` or `nightly reconcile failed`) and then throws, so Workers Logs shows the invocation as failed. Without the GitHub App secrets or a repository, the GitHub backup step does nothing and does not fail.
+When the run is due, `runNightly` writes the snapshot first, then deletes the snapshots older than the retention, then runs the GitHub backup ([backups.md](backups.md#github-backup)), then the reconcile. When one step fails, the other steps still run. The handler logs each failure (`nightly snapshot failed`, `nightly retention failed`, `nightly github_backup failed` or `nightly reconcile failed`) and then throws, so Workers Logs shows the invocation as failed. Without the GitHub App secrets or a repository, the GitHub backup step does nothing and does not fail.
 
-A daily cron on Workers Paid gets up to 15 minutes of CPU time. Workers Free gives a cron 10 ms of CPU time, which is not enough for these jobs.
+A cron on Workers Paid gets up to 15 minutes of CPU time for each tick. Workers Free gives a cron 10 ms of CPU time, which is not enough for these jobs.
 
 ## Snapshot
 
@@ -18,7 +18,7 @@ The snapshot is one zip file in the `MIRROR` bucket:
 snapshots/<YYYY-MM-DD>.zip
 ```
 
-The date is the UTC date of the scheduled time. A second run on the same date writes the same key and replaces the file, so there is one nightly snapshot for each day. A snapshot taken now from the Backups page has the key `snapshots/<YYYY-MM-DD>T<HHMMSS>Z.zip` and the same content ([backups.md](backups.md#snapshots)).
+The date is the local date of the run in the backup time zone. Each nightly run has a later local date than the run before, so there is one nightly snapshot for each date and no run replaces another one. A UTC date does not have this property: after a change of the backup time, a run at 23:45 and the run of the next local date at 00:00 can have one UTC date. A snapshot taken now from the Backups page has the key `snapshots/<YYYY-MM-DD>T<HHMMSS>Z.zip` and the same content ([backups.md](backups.md#snapshots)).
 
 | Zip entry | Content |
 | --- | --- |
@@ -30,7 +30,7 @@ The date is the UTC date of the scheduled time. A second run on the same date wr
 | `observations.jsonl` | One line for each row of `observations` |
 | `collections.jsonl` | One line for each row of `collections`: the name, the description and the time of the last change of each collection |
 | `collection_files.jsonl` | One line for each row of `collection_files`: the file path, the SHA-256 and the note ID of each collection file |
-| `settings.jsonl` | The row of `settings`: the snapshot retention and the repository and branch of the GitHub backup |
+| `settings.jsonl` | The row of `settings`: the snapshot retention, the repository and branch of the GitHub backup, and the backup time and time zone |
 | `manifest.json` | `format` (1), `created_at`, `migrations` (the number of applied Drizzle migrations) and `counts` (the number of notes and of rows in each JSONL file) |
 
 Each JSONL line is one table row as a JSON object. The keys are the SQLite column names, and the values are the stored values without change. Thus `frontmatter_json`, `actor` and `tags_json` stay JSON text inside the JSON line. The order is the SQLite `rowid` order. The snapshot does not include `chunks`, because the indexer makes them again from the bodies. It does not include the FTS tables, because they follow `notes`. A test in `packages/worker/test/ops.test.ts` compares the snapshot tables with the tables of the vault, so a new table must go into the snapshot or into the list of tables that the vault makes again.
@@ -43,7 +43,7 @@ An R2 `put` needs a body of known length. The zip is a stream, and its length is
 
 The zip writer needs each entry as one complete byte array, because the local header holds the size and the CRC before the data. The notes stream one file at a time. Each JSONL file is collected in memory, and during the join it is in memory twice. A Worker has 128 MB of memory. So the largest JSONL file, which is always `note_versions.jsonl`, must stay below about 40 MB. A note body is at most 64 KB (512 KB for a collection note), and each version keeps a full body. Each sync of a changed large collection file adds a full version. For example, 5,000 notes with 4 versions each and 2 KB for each version make about 40 MB. Watch `counts.note_versions` in the manifest and the size of the snapshot object in R2. A larger vault needs zip entries with data descriptors, so that a JSONL file can stream.
 
-The pages are separate RPC calls, not one transaction. A write during the snapshot can show in one file and not in another. At 03:00 this is not likely. The vault Durable Object is still the source of truth.
+The pages are separate RPC calls, not one transaction. A write during the snapshot can show in one file and not in another. At night this is not likely. The vault Durable Object is still the source of truth.
 
 ### Retention
 

@@ -22,6 +22,7 @@ import migrations from '../drizzle/migrations.js'
 import { noteStatuses, renderNote } from './markdown/note'
 import { driftReportSchema, neverChecked, repairInputSchema, snapshotTableSchema } from './ops/model'
 import { rowPage } from './ops/rows'
+import { firstRunFrom } from './ops/schedule'
 import { describeSecretFindings, scanForSecrets } from './secrets/scan'
 import { applyChunksInputSchema, chunkRows, replaceChunks, vectorStates, waitingForVectors } from './vault/chunks'
 import { collectionFilesInputSchema, collectionNameSchema, collectionNoteMessage, collectionOf, collectionPlanInputSchema, collectionPutInputSchema, collectionRemoveInputSchema, CollectionSync, readOnlyOf } from './vault/collections'
@@ -692,16 +693,17 @@ export class VaultDurableObject extends DurableObject<Env> {
       return { id, result: 'archived' }
     }))
     await this.send(jobs)
-    const { snapshot_retention_days: retention, github } = this.backups.settings()
+    const settings = this.backups.settings()
+    const { snapshot_retention_days: retention, github } = settings
     const now = Date.now()
     return {
       results,
       residual_copies: {
         do_point_in_time_recovery_until: new Date(now + PITR_DAYS * DAY_MS).toISOString(),
-        // The nightly job deletes a snapshot on the first night after it is older than the retention.
+        // The nightly job deletes a snapshot at its first run after the snapshot is older than the retention.
         r2_snapshots_until: retention === null
           ? null
-          : new Date(now + (retention + 1) * DAY_MS).toISOString(),
+          : firstRunFrom(now + retention * DAY_MS, settings).toISOString(),
         github_backup_repository: github?.repository ?? null,
       },
     }
@@ -798,6 +800,14 @@ export class VaultDurableObject extends DurableObject<Env> {
 
   updateBackupSettings(patch: BackupSettingsPatch): BackupSettings {
     return this.backups.update(parse(backupSettingsPatchSchema, patch))
+  }
+
+  claimNightly(at: number): string | null {
+    return this.backups.claimNightly(parse(z.number(), at))
+  }
+
+  nextNightlyRun(): string {
+    return this.backups.nextNightlyRun(Date.now()).toISOString()
   }
 
   githubBackupStatus(): GithubBackupStatus {

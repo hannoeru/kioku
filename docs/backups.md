@@ -5,7 +5,19 @@ Kioku keeps two kinds of backup of the vault:
 - A **snapshot**: one zip file of the whole vault in the R2 bucket `kioku-mirror`. Kioku writes one each night. You can take one at any time, download each one, and choose how long Kioku keeps them.
 - A **GitHub backup**: the notes as Markdown files in a GitHub repository that you choose. Kioku commits the changed files each night, and when you select **Back up now**.
 
-Both run in the nightly cron at 18:00 UTC (03:00 in Asia/Tokyo), with the reconcile ([operations.md](operations.md#schedule)). The dashboard page is Settings, Backups (`/settings/backups`).
+Both run each night at the [backup time](#backup-time), with the snapshot retention and the reconcile ([operations.md](operations.md#schedule)). The dashboard page is Settings, Backups (`/settings/backups`).
+
+## Backup time
+
+The backup time is the local time of the nightly run, in steps of 15 minutes, in an IANA time zone. The default is 03:00 in Asia/Tokyo. The vault Durable Object keeps both in the `settings` table. Change them on the Backups page, or with `PATCH /api/v1/backups` and `{ "backup_time": "02:30", "time_zone": "Europe/Berlin" }`. The page offers every zone of the browser (`Intl.supportedValuesOf('timeZone')`) with a search, and the zone of the browser. It shows the next run, which the server calculates, in the chosen zone.
+
+The cron trigger fires every 15 minutes. At each tick the vault decides if the nightly run is due: the local time is at or after the backup time, and the local date is later than the date of the last run. The vault records the date before the run starts, so one date gets one run, also when two ticks come at the same time.
+
+- When you change the time to a time that already passed today, and the run of today did not happen yet, it runs at the next tick, within 15 minutes. When the run of today already happened, the next run is tomorrow at the new time.
+- A run that fails keeps its date. It does not run again every 15 minutes. The next local date runs again. The Backups page and the Health page show the failure.
+- On a day when daylight saving time skips the backup time (for example 02:30 in Europe/Berlin on the last Sunday of March), the run comes at the first tick after it (03:00). On a day when the backup time occurs twice (the last Sunday of October), only the first one runs.
+- When you change the time zone to the west, the local date there can be the date of the last run or earlier. Then the next run waits for a later local date, and one night can have no run.
+- A vault with no recorded run (a new deploy, or the first deploy of this schedule) runs at the first tick after the backup time on that day.
 
 ## Snapshots
 
@@ -13,7 +25,7 @@ A snapshot holds every note in the mirror format, every version, the audit log, 
 
 | Snapshot | R2 key |
 | --- | --- |
-| Nightly | `snapshots/<YYYY-MM-DD>.zip`, the UTC date of the scheduled time. A second run on the same night replaces it. |
+| Nightly | `snapshots/<YYYY-MM-DD>.zip`, the local date of the run in the backup time zone. Each run has a later local date than the run before, so a nightly snapshot never replaces another one. |
 | Taken now | `snapshots/<YYYY-MM-DD>T<HHMMSS>Z.zip`, the UTC time to the second. It never replaces a nightly snapshot. |
 
 The Backups page lists them, newest first, with the time, the size and a download link. **Take a snapshot now** writes one at once.
@@ -30,9 +42,9 @@ The API (dashboard session):
 
 The retention is the time that Kioku keeps a snapshot: 7, 30, 90 or 365 days, or forever. The default is 30 days. The vault Durable Object keeps it in the `settings` table. Change it on the Backups page, or with `PATCH /api/v1/backups` and `{ "snapshot_retention_days": 90 }` (`null` is forever).
 
-Each night, after the new snapshot, Kioku deletes each snapshot that R2 got more than the retention ago. This applies to nightly snapshots and to snapshots taken now. It deletes only objects whose names have one of the two snapshot forms, so your own files under `snapshots/` stay. With forever, it deletes nothing.
+Each night at the backup time, after the new snapshot, Kioku deletes each snapshot that R2 got more than the retention ago. This applies to nightly snapshots and to snapshots taken now. It deletes only objects whose names have one of the two snapshot forms, so your own files under `snapshots/` stay. With forever, it deletes nothing.
 
-A hard delete with `memory_forget` tells the agent until when snapshots can keep the deleted content: the retention plus one day, because the deletion runs at night. With forever, there is no date.
+A hard delete with `memory_forget` tells the agent until when snapshots can keep the deleted content: the first nightly run at the current backup time after the retention ends, because the deletion runs then. With forever, there is no date.
 
 Kioku does the deletion. Do not also keep an R2 lifecycle rule that expires `snapshots/`, because the rule would delete snapshots that you chose to keep longer. [Remove the old rule](#remove-the-old-lifecycle-rule) once.
 
@@ -85,8 +97,8 @@ The API (dashboard session):
 
 | Route | Result |
 | --- | --- |
-| `GET /api/v1/backups` | `{ settings: { snapshot_retention_days, github: { repository, branch } \| null }, github: { set_up, running_since, last_run, last_commit } }`. `set_up` is `false` when the Worker has no App secrets. |
-| `PATCH /api/v1/backups` | Changes `snapshot_retention_days`, `github`, or both. `github: null` stops the GitHub backup. A new repository or branch clears the last run. |
+| `GET /api/v1/backups` | `{ settings: { snapshot_retention_days, github: { repository, branch } \| null, backup_time, time_zone }, nightly: { next_run_at }, github: { set_up, running_since, last_run, last_commit } }`. `set_up` is `false` when the Worker has no App secrets. `next_run_at` is the tick of the next nightly run. |
+| `PATCH /api/v1/backups` | Changes one or more of `snapshot_retention_days`, `github`, `backup_time` (`HH:MM` in steps of 15 minutes) and `time_zone` (an IANA name; the vault stores the name that `Intl` gives back, for example `UTC` for `utc`). `github: null` stops the GitHub backup. A new repository or branch clears the last run. |
 | `POST /api/v1/backups/github` | Runs one backup now and returns `{ run }`. `409` when the backup is not set up, has no repository, or runs already. |
 
 ### Set up the GitHub backup

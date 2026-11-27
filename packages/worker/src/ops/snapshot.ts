@@ -19,8 +19,10 @@ export interface SnapshotManifest {
 
 const encoder = new TextEncoder()
 
-// The nightly snapshot has the UTC date of the scheduled time, so a second run on the same night replaces it.
-// A snapshot taken now also has the UTC time to the second, so it never replaces the nightly one.
+// The nightly snapshot has the local date of its run in the backup time zone. Each nightly run has a later local date than
+// the one before (ops/schedule.ts), so two nightly snapshots never have the same name. A UTC date can repeat: a run at 23:45
+// and, after a change of the backup time, one at 00:00 the next local day can fall on one UTC date.
+// A snapshot taken now has the UTC time to the second, so it never replaces a nightly one.
 const SNAPSHOT_NAME = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2})(\d{2})(\d{2})Z)?\.zip$/
 const LIST_LIMIT = 1000
 const DAY_MS = 86_400_000
@@ -35,8 +37,8 @@ export interface SnapshotSummary {
   size: number
 }
 
-export function snapshotKey(day: Date): string {
-  return `${SNAPSHOT_PREFIX}${day.toISOString().slice(0, 10)}.zip`
+export function snapshotKey(date: string): string {
+  return `${SNAPSHOT_PREFIX}${date}.zip`
 }
 
 function manualSnapshotKey(at: Date): string {
@@ -223,8 +225,8 @@ async function writeSnapshot(env: Env, key: string): Promise<SnapshotSummary> {
   }
 }
 
-export async function writeNightlySnapshot(env: Env, scheduledTime: Date): Promise<void> {
-  await writeSnapshot(env, snapshotKey(scheduledTime))
+export async function writeNightlySnapshot(env: Env, date: string): Promise<void> {
+  await writeSnapshot(env, snapshotKey(date))
 }
 
 export function takeSnapshot(env: Env, now = new Date()): Promise<SnapshotSummary> {

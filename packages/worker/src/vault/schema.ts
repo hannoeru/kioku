@@ -123,4 +123,6 @@ export const settings = sqliteTable('settings', {
   snapshotRetentionDays: integer('snapshot_retention_days'),
   githubRepository: text('github_repository'),
   githubBranch: text('github_branch'),
+  backupTime: text('backup_time'),
+  timeZone: text('time_zone'),
 })

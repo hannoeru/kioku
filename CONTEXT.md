@@ -25,7 +25,8 @@
 - **Memory status**: the `memory_status` tool. It gives the identity and scopes of a connection, the note counts by status, the notes waiting for vectors and the collections.
 - **Server instructions**: the text that an MCP client gets at `initialize` or `server/discover`: the memory protocol, then the active note count, and one line for each collection with its description.
 - **Mirror**: the Markdown copy of each note in R2. The Queue writes it after each commit.
-- **Snapshot**: one zip of the whole vault in R2 under `snapshots/`: every note, every version and the other tables. The nightly job writes `<YYYY-MM-DD>.zip`; a snapshot taken now is `<YYYY-MM-DD>T<HHMMSS>Z.zip`.
+- **Backup time**: the local time (in steps of 15 minutes) and the IANA time zone of the nightly job, default 03:00 in Asia/Tokyo. The cron trigger fires every 15 minutes, and the vault claims each local date for one nightly run.
+- **Snapshot**: one zip of the whole vault in R2 under `snapshots/`: every note, every version and the other tables. The nightly job writes `<YYYY-MM-DD>.zip` with the local date of the run in the backup time zone; a snapshot taken now is `<YYYY-MM-DD>T<HHMMSS>Z.zip` in UTC.
 - **Snapshot retention**: how long Kioku keeps a snapshot: 7, 30, 90 or 365 days, or forever (default 30). The nightly job deletes older snapshots.
 - **GitHub backup**: the notes in the export layout (`notes/<path>.md` and `kioku-manifest.json`) committed to a GitHub repository and branch that the owner sets, through the sign-in GitHub App. One run makes at most one commit with only the changed files. A run is nightly or from Back up now, one at a time.
 - **Personal access token (PAT)**: a bearer token with the `kioku_pat_` prefix, stored hashed, with scopes.

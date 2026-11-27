@@ -269,6 +269,8 @@ export interface CreateSnapshotResponse {
 export type { BackupSettings, GithubBackupRun, GithubBackupStatus, GithubTarget, SnapshotRetention } from '../../vault/settings'
 export interface BackupsResponse {
   settings: BackupSettings
+  // The first quarter hour at which the nightly job runs with these settings.
+  nightly: { next_run_at: string }
   github: GithubBackupStatus & { set_up: boolean }
 }
 // PATCH /backups -> BackupsResponse. `github: null` stops the GitHub backup.

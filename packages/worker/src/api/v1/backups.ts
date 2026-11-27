@@ -11,12 +11,14 @@ import { jsonBody } from './routes'
 
 async function backups(env: Env): Promise<BackupsResponse> {
   const stub = vaultStub(env)
-  const [settings, status] = await Promise.all([
+  const [settings, status, nextRun] = await Promise.all([
     stub.backupSettings(),
     stub.githubBackupStatus(),
+    stub.nextNightlyRun(),
   ])
   return {
     settings,
+    nightly: { next_run_at: nextRun },
     github: { ...status, set_up: githubApp(env) !== null },
   }
 }

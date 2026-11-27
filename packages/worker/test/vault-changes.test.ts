@@ -3,6 +3,7 @@ import type { VaultDurableObject } from '../src/vault'
 import { runInDurableObject } from 'cloudflare:test'
 import { describe, expect, it, vi } from 'vitest'
 import { extractDerived } from '../src/markdown/derived'
+import { localTime } from '../src/ops/schedule'
 import { actor, captureJobs, created, note, openVault, rejection } from './fixtures/vault'
 
 const SECRET_BODY = 'The launch code is pineapple-42.'
@@ -71,7 +72,10 @@ describe('forget', () => {
     ])
     const days = (until: string | null) => (Date.parse(until!) - before) / 86_400_000
     expect(days(result.residual_copies.do_point_in_time_recovery_until)).toBeCloseTo(30, 1)
-    expect(days(result.residual_copies.r2_snapshots_until), 'the default retention of 30 days, plus the night until the job deletes it').toBeCloseTo(31, 1)
+    const snapshotsUntil = result.residual_copies.r2_snapshots_until!
+    expect(days(snapshotsUntil), 'the default retention of 30 days, then the wait for the next nightly run').toBeGreaterThanOrEqual(30)
+    expect(days(snapshotsUntil)).toBeLessThanOrEqual(31)
+    expect(localTime(Date.parse(snapshotsUntil), 'Asia/Tokyo').time, 'the nightly run at the default backup time').toBe('03:00')
     expect(result.residual_copies.github_backup_repository).toBeNull()
     for (const [name, column] of [
       ['notes', 'id'],

@@ -1,9 +1,8 @@
-import { createScheduledController } from 'cloudflare:test'
 import { exports } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import migrations from '../drizzle/migrations.js'
-import worker from '../src/index'
 import { call, origin, testEnv } from './fixtures/mcp'
+import { nightlyTick } from './fixtures/nightly'
 import { api, dashboard } from './fixtures/session'
 
 async function vaultHealth() {
@@ -58,9 +57,7 @@ describe('vault health for the dashboard', () => {
 
   it('reports the time of the last nightly snapshot, which the vault records, so health makes no R2 call', async () => {
     const before = Date.now()
-    await worker.scheduled(createScheduledController({
-      scheduledTime: new Date(),
-    }), testEnv)
+    await nightlyTick(testEnv)
 
     const { last_snapshot_at } = await vaultHealth()
 

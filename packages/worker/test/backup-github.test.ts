@@ -1,7 +1,7 @@
 import type { BackupsResponse, GithubBackupResponse } from '../src/api/v1/contract'
 import type { AppKey } from './fakes/github'
 import type { Dashboard } from './fixtures/session'
-import { createExecutionContext, createScheduledController, runInDurableObject, waitOnExecutionContext } from 'cloudflare:test'
+import { createExecutionContext, runInDurableObject, waitOnExecutionContext } from 'cloudflare:test'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MANIFEST_PATH } from '../src/backup/run'
 import worker from '../src/index'
@@ -9,6 +9,7 @@ import { renderNote } from '../src/markdown/note'
 import { appKey, FakeGitHub } from './fakes/github'
 import { Browser } from './fixtures/http'
 import { testEnv } from './fixtures/mcp'
+import { nightlyTick } from './fixtures/nightly'
 import { api, dashboard } from './fixtures/session'
 import { actor, created, note, openVault } from './fixtures/vault'
 
@@ -360,10 +361,7 @@ describe('backup to GitHub', () => {
   it('runs with the nightly job', async () => {
     const { id } = await created(openVault(), note('Nightly', 'Body.'))
 
-    await worker.scheduled(createScheduledController({
-      scheduledTime: new Date(),
-      cron: '0 18 * * *',
-    }), backupEnv)
+    await nightlyTick(backupEnv)
 
     expect(github.files().get((await mirrorFile(id))[0])).toBeDefined()
     expect((await backups()).github.last_run?.result).toBe('committed')
@@ -419,10 +417,7 @@ describe('backup to GitHub without the App secrets', () => {
     expect(response.status).toBe(409)
     expect((await response.json<{ message: string }>()).message).toContain('not set up')
 
-    await worker.scheduled(createScheduledController({
-      scheduledTime: new Date(),
-      cron: '0 18 * * *',
-    }), testEnv)
+    await nightlyTick(testEnv)
 
     expect(github.requests).toEqual([])
   })

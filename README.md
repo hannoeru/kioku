@@ -17,7 +17,7 @@ Kioku (記憶, "memory") gives Claude, ChatGPT, Claude Code, Pi and any other MC
 - **A dashboard** on your own domain to browse, edit and search notes, review what each agent changed, and manage tokens and connected apps.
 - **Collections.** Make a folder of Markdown files a read-only collection. `kioku collection sync` sends only the changed files, from your computer or from a GitHub Actions workflow on each push. Every agent can search and read the collection, but only you change it ([docs/collections.md](docs/collections.md)).
 - **Your data stays yours.** Each note is a Markdown file with frontmatter. Kioku keeps a copy of every note in R2. You can export everything as a zip at any time, and import a folder of Markdown notes.
-- **Backups.** Each night Kioku saves a zip snapshot of the vault in R2 and keeps it as long as you choose, from 7 days to forever. It can also commit your notes as Markdown files to a GitHub repository, nightly or when you select Back up now. Download a snapshot or start a backup from Settings, Backups ([docs/backups.md](docs/backups.md)).
+- **Backups.** Each night at the time you choose, Kioku saves a zip snapshot of the vault in R2 and keeps it as long as you choose, from 7 days to forever. It can also commit your notes as Markdown files to a GitHub repository, nightly or when you select Back up now. Download a snapshot or start a backup from Settings, Backups ([docs/backups.md](docs/backups.md)).
 - **Private by default.** Only the GitHub accounts on your allowlist can sign in. Kioku refuses notes that contain API keys, tokens or private keys ([docs/secret-scanning.md](docs/secret-scanning.md)).
 
 ## Get started
