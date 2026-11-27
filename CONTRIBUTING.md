@@ -41,7 +41,7 @@ MCP client ──HTTPS + OAuth──▶ Worker ──RPC──▶ Vault Durable 
                                └─ KV (OAuth grants, personal access tokens)
 ```
 
-One Worker does all the work. `@cloudflare/workers-oauth-provider` wraps it. `/mcp` uses `createMcpHandler` from MCP SDK v2 (`@modelcontextprotocol/server`). Hono serves the consent page, the GitHub callback and the REST API. The Worker also serves the dashboard as static assets.
+One Worker does all the work. `@cloudflare/workers-oauth-provider` wraps it. `/mcp` uses `createMcpHandler` from MCP SDK v2 (`@modelcontextprotocol/server`). Hono serves the consent API, the GitHub callback and the REST API. The Worker also serves the dashboard as static assets, with the consent page and the break-glass sign-in page.
 
 ## Work on the dashboard
 

@@ -94,7 +94,7 @@ The entry `VaultRegistry` is such a tombstone.
 
 ## Routes
 
-These paths always go to the Worker: `/api/*`, `/mcp`, `/oauth/*`, `/authorize`, `/login`, `/recover` and `/.well-known/*` (`assets.runWorkerFirst` in `packages/worker/cloudflare.config.ts`). Every other page address gets the dashboard.
+These paths always go to the Worker: `/api/*`, `/mcp`, `/oauth/*`, `/login` and `/.well-known/*` (`assets.runWorkerFirst` in `packages/worker/cloudflare.config.ts`). Every other page address gets the dashboard. The dashboard also has the pages that work without a session: the consent page at `/authorize`, the break-glass sign-in at `/recover` and the sign-in error page at `/sign-in-error`. These pages get their data from the Worker at `/oauth/consent` and `/api/recover`. The `_headers` file of the dashboard (`packages/dashboard/public/_headers`) gives every page `frame-ancestors 'none'` and `X-Frame-Options: DENY`, so no other site can frame them.
 
 ## Abuse limits
 
@@ -102,9 +102,9 @@ Some OAuth endpoints write to KV before anyone signs in. The Workers Free plan a
 
 | Limit | Applies to | Value | Answer |
 | --- | --- | --- | --- |
-| Burst | `POST /oauth/register`, `/authorize`, `/login`, `/recover`, `GET /api/health`, per client address and route | 10 requests in 60 seconds | `429` with `Retry-After: 60` |
+| Burst | `POST /oauth/register`, `/oauth/consent`, `/login`, `POST /api/recover`, `GET /api/health`, per client address and route | 10 requests in 60 seconds | `429` with `Retry-After: 60` |
 | New clients | Dynamic Client Registration, all addresses together | 20 per UTC day | `429` with `{"error":"temporarily_unavailable"}` |
-| Sign-in starts | `/authorize` and `/login` without a valid session cookie, all addresses together | 100 per UTC day | `429` with `Retry-After` until 00:00 UTC |
+| Sign-in starts | `/oauth/consent` and `/login` without a valid session cookie, all addresses together | 100 per UTC day | `429` with `Retry-After` until 00:00 UTC |
 
 - `/mcp`, `/oauth/token` (code exchange and token refresh), `/api/context` and requests from a signed-in owner are never limited. A client that registered earlier keeps working when the cap is reached.
 - The burst limit uses the Workers rate-limit binding. Its counts are approximate and apply separately in each Cloudflare location. The daily caps are strict, because one Durable Object (`DailyLimits`) counts them.

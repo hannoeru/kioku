@@ -119,17 +119,17 @@ The answer is `{"outcome":"ok"}` or `{"outcome":"exception"}`, and the log shows
 
 ## Recovery
 
-GitHub sign-in can stop. For example, someone deletes the GitHub App, GitHub is down, or the client secret is lost. Then `/login` does not work, and you cannot open the dashboard to revoke clients, manage tokens or export. The break-glass sign-in at `/recover` gives you a dashboard session without GitHub. The code is in `packages/worker/src/auth/recover.ts`.
+GitHub sign-in can stop. For example, someone deletes the GitHub App, GitHub is down, or the client secret is lost. Then `/login` does not work, and you cannot open the dashboard to revoke clients, manage tokens or export. The break-glass sign-in at `/recover` gives you a dashboard session without GitHub. The page is in the dashboard (`packages/dashboard/src/pages/recover.vue`), and the token check is in the Worker (`packages/worker/src/auth/recover.ts`). The page is static, so it opens also when GitHub is down.
 
 ### How it works
 
-- `BREAK_GLASS_TOKEN` is an optional Worker secret of at least 32 characters. When it is not set, `/recover` answers 404 and the feature is off. A value shorter than 32 characters makes `/recover` fail with 500.
-- `GET /recover` shows a form with one password field. `POST /recover` compares the token in constant time. The request must have the same `Origin` as the server.
-- A correct token sets the normal `__Host-kioku_session` cookie for the first ID in `ALLOWED_GITHUB_IDS`, with the login `break-glass`, and redirects to `/`. The session lasts 12 hours, the same as after GitHub sign-in.
-- The burst limit (10 requests for each address and minute) applies to `POST /recover`. The daily sign-in cap does not, so strangers who use up the cap with `/login` cannot block recovery.
+- `BREAK_GLASS_TOKEN` is an optional Worker secret of at least 32 characters. When it is not set, `POST /api/recover` answers 404 and the page shows "Break-glass sign-in is off on this server." A value shorter than 32 characters makes `POST /api/recover` fail with 500.
+- The `/recover` page shows a form with one password field. It sends the token as JSON (`{ "token": "..." }`) to `POST /api/recover`, which compares it in constant time. The request must have the same `Origin` as the server and the content type `application/json`. A wrong token gets `403` with `{ "error": "forbidden", "message": "Wrong token." }`, and the page shows the message.
+- A correct token gets `204` and sets the normal `__Host-kioku_session` cookie for the first ID in `ALLOWED_GITHUB_IDS`, with the login `break-glass`. The page then opens `/`. The session lasts 12 hours, the same as after GitHub sign-in.
+- The burst limit (10 requests for each address and minute) applies to `POST /api/recover`. The daily sign-in cap does not, so strangers who use up the cap with `/login` cannot block recovery.
 - Each attempt writes a log line `break-glass sign-in` with `result` (`success`, `wrong_token` or `foreign_origin`) and the client address. The token is never logged. A success also writes an audit row with the op `break_glass_sign_in`.
 
-The production config does not declare `BREAK_GLASS_TOKEN` (`packages/worker/cloudflare.config.ts`). A declared secret must exist before `cf deploy`, so a declaration would make the secret required. A secret that you set with `cf workers secrets update` stays on the Worker after later deploys. Local `cf dev` declares it, so that `.dev.vars` can load it. When it is not in `.dev.vars`, `cf dev` prints a warning about a missing secret, and `/recover` stays off.
+The production config does not declare `BREAK_GLASS_TOKEN` (`packages/worker/cloudflare.config.ts`). A declared secret must exist before `cf deploy`, so a declaration would make the secret required. A secret that you set with `cf workers secrets update` stays on the Worker after later deploys. Local `cf dev` declares it, so that `.dev.vars` can load it. When it is not in `.dev.vars`, `cf dev` prints a warning about a missing secret, and the break-glass sign-in stays off.
 
 ### Set or rotate the token
 

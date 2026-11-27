@@ -21,7 +21,7 @@ Run `$V` with no arguments for the full command list.
 `up` picks a free port and writes the run to `.verify-runs/<run>/`, which Git ignores. It writes a Vite config for the run to `vite.config.mjs` and starts `cf dev -- --config <run>/vite.config.mjs`. That config loads the same `packages/worker/cloudflare.config.ts` through `@cloudflare/vite-plugin` and the same dashboard plugins as `packages/worker/vite.config.ts` (`dashboard()` from `packages/dashboard/plugins.ts`), so the run serves the dashboard from source. It has these changes:
 
 - `persistState` is the run's `state/` directory. The vault, KV, Queue and R2 start empty, and the migrations run on first use.
-- `envDir` is the run directory. Its generated `.dev.vars` holds the secrets, with allowlist ID `1`. Your `packages/worker/.dev.vars` and `packages/worker/.cloudflare/state` are not used.
+- `envDir` is the run directory. Its generated `.dev.vars` holds the secrets, with allowlist ID `1` and a random `BREAK_GLASS_TOKEN`, so the break-glass sign-in at `/recover` is on. Your `packages/worker/.dev.vars` and `packages/worker/.cloudflare/state` are not used.
 - The plugin's `config` hook sets `PUBLIC_ORIGIN` to `http://localhost:<port>`.
 - The server listens on `127.0.0.1:<port>` with `strictPort`. The Vite cache is in the run's `vite-cache/`, and type generation is off, so the run writes nothing in `packages/worker/`.
 

@@ -27,5 +27,10 @@
 - **Mirror**: the Markdown copy of each note in R2. The Queue writes it after each commit.
 - **Personal access token (PAT)**: a bearer token with the `kioku_pat_` prefix, stored hashed, with scopes.
 - **Allowlist**: the numeric GitHub user IDs in `ALLOWED_GITHUB_IDS` that can sign in.
+- **Sign-in page**: a dashboard page that works without a dashboard session and shows no dashboard shell: the consent page, the break-glass sign-in and the sign-in error page.
+- **Consent page**: the sign-in page at `/authorize` where the owner allows or denies an OAuth client. It gets the consent request (the client, its trust level, the scopes and a consent handle) from `GET /oauth/consent` and sends the decision to `POST /oauth/consent`.
+- **Consent handle**: the random value that the library gives to one consent request. A binding cookie ties it to the browser that loaded the request, and it works once.
+- **Break-glass sign-in**: the sign-in page at `/recover`. It gives a dashboard session for the break-glass token (`BREAK_GLASS_TOKEN`), without GitHub.
+- **Sign-in error reason**: the code in `/sign-in-error?reason=<code>` that names why `/login` or the GitHub callback refused a sign-in.
 - **Collection**: a named folder of Markdown files that the owner keeps outside Kioku. Its name is its top-level folder, and its notes have the path `<collection>/<relative path without .md>`. `kioku collection sync` sends the changes of the files. Agents and the API cannot change a collection note.
 - **Collection file**: one file of a collection, kept in the vault as a row of `collection_files` (collection, path, SHA-256 of the UTF-8 text, note ID). A plan compares the sha256 of each local file with this row to find the files to upload and the files to remove.

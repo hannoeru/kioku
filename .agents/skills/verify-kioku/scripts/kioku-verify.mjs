@@ -175,6 +175,7 @@ async function up() {
     'GITHUB_CLIENT_SECRET=verify-secret',
     `COOKIE_SECRET=${randomBytes(32).toString('hex')}`,
     `ALLOWED_GITHUB_IDS=${verifyGithubId}`,
+    `BREAK_GLASS_TOKEN=${randomBytes(32).toString('hex')}`,
     '',
   ].join('\n'))
   writeFileSync(join(dir, 'vite.config.mjs'), viteConfig({ dir, port, origin }))
