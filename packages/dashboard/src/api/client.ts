@@ -147,8 +147,7 @@ export function createApi(options: ApiOptions) {
     return await response.json().catch(() => undefined) as T
   }
 
-  // The sign-in pages work without a session, so a 401 or 403 is an answer to show, not a reason to sign in.
-  async function signInCall<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  async function callWithoutSession<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
     const response = await options.fetch(path, {
       method,
       headers: body === undefined
@@ -218,9 +217,9 @@ export function createApi(options: ApiOptions) {
     backUpToGithub: () => call<GithubBackupResponse>('POST', '/backups/github'),
     clients: () => call<ClientsResponse>('GET', '/clients'),
     revokeClient: (clientId: string) => call<unknown>('DELETE', `/clients/${encodeURIComponent(clientId)}`),
-    consent: (query: URLSearchParams) => signInCall<ConsentResponse>('GET', `${CONSENT_PATH}?${query}`),
-    decideConsent: (body: ConsentDecisionBody) => signInCall<ConsentRedirect>('POST', CONSENT_PATH, body),
-    recover: (token: string) => signInCall<void>('POST', RECOVER_PATH, { token }),
+    startConsent: (query: URLSearchParams) => callWithoutSession<ConsentResponse>('GET', `${CONSENT_PATH}?${query}`),
+    decideConsent: (body: ConsentDecisionBody) => callWithoutSession<ConsentRedirect>('POST', CONSENT_PATH, body),
+    recover: (token: string) => callWithoutSession<void>('POST', RECOVER_PATH, { token }),
     navigate: options.navigate,
   }
 }

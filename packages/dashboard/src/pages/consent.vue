@@ -21,15 +21,18 @@ const authorization = computed(() => {
   return params
 })
 
-// Each load starts a new consent transaction on the server, so the page loads it once and never in the background.
-const consent = useQuery({
-  queryKey: computed(() => ['consent', authorization.value.toString()]),
-  queryFn: () => api.consent(authorization.value),
+const startOnlyOnce = {
   retry: false,
   staleTime: Infinity,
   gcTime: 0,
   refetchOnWindowFocus: false,
   refetchOnReconnect: false,
+} as const
+
+const consent = useQuery({
+  queryKey: computed(() => ['consent', authorization.value.toString()]),
+  queryFn: () => api.startConsent(authorization.value),
+  ...startOnlyOnce,
 })
 
 const leaving = shallowRef(false)

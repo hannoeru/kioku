@@ -23,7 +23,6 @@ export interface Scene {
   transform: Transform
   width: number
   height: number
-  // The hovered or keyboard-selected node; its neighbors and edges stay bright, the rest fades.
   active: string | null
   neighbors: ReadonlySet<string>
   matches: ReadonlySet<string>
@@ -44,8 +43,6 @@ function isBright(scene: Scene, id: string): boolean {
   return scene.active === null || id === scene.active || scene.neighbors.has(id)
 }
 
-// The nodes that get a label: the active node and its neighbors and the search matches always, and when zoomed in the
-// largest visible nodes.
 export function labelled(scene: Scene): PlacedNode[] {
   const always = scene.nodes.filter(placed => placed.node.id === scene.active || scene.neighbors.has(placed.node.id) || scene.matches.has(placed.node.id) || placed.node.id === scene.focus)
   if (scene.transform.k < LABEL_ZOOM)
@@ -184,7 +181,6 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, theme: GraphThe
   ctx.globalAlpha = 1
 }
 
-// Draws one frame in CSS pixels; the caller scales the context for the device pixel ratio.
 export function drawGraph(ctx: CanvasRenderingContext2D, scene: Scene, theme: GraphTheme, pixelRatio: number): void {
   ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0)
   ctx.clearRect(0, 0, scene.width, scene.height)

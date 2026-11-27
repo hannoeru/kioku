@@ -12,8 +12,6 @@ export interface Layout {
   simulation: Simulation<LayoutNode, LayoutLink>
 }
 
-// A stopped force simulation: the caller runs tick() from its own animation frame, so that it can pause and settle at will.
-// Nodes keep the position (and pin) of the node with the same id in the previous layout.
 export function createLayout(nodes: PlacedNode[], edges: { from: string, to: string }[], previous?: Layout): Layout {
   const byId = new Map<string, LayoutNode>()
   const laid = nodes.map((placed) => {

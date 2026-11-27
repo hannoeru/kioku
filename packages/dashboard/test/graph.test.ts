@@ -21,7 +21,6 @@ function graphNode(id: string, title: string, extra: Partial<GraphResponse['node
   }
 }
 
-// a - b - c - d in a line, e alone, and a and c link to the missing note "Ghost".
 const graph: GraphResponse = {
   nodes: [
     graphNode('a', 'Alpha', { type: 'project', path: 'projects/alpha' }),

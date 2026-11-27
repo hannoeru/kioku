@@ -1,4 +1,3 @@
-// Screen point = world point * k + (x, y).
 export interface Transform {
   x: number
   y: number
@@ -13,6 +12,7 @@ export interface Circle {
 
 export const ZOOM_MIN = 0.05
 export const ZOOM_MAX = 8
+const FIT_ZOOM_MAX = 2
 export const identity: Transform = { x: 0, y: 0, k: 1 }
 
 export function nodeRadius(degree: number): number {
@@ -27,14 +27,12 @@ export function toScreen(transform: Transform, worldX: number, worldY: number): 
   return [worldX * transform.k + transform.x, worldY * transform.k + transform.y]
 }
 
-// Zooms by factor and keeps the world point under (screenX, screenY) in place.
 export function zoomAt(transform: Transform, screenX: number, screenY: number, factor: number): Transform {
   const k = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, transform.k * factor))
   const [worldX, worldY] = toWorld(transform, screenX, screenY)
   return { k, x: screenX - worldX * k, y: screenY - worldY * k }
 }
 
-// The transform that shows every circle inside width x height with padding on each side, at most at zoom 2.
 export function fitTransform(circles: Iterable<Circle>, width: number, height: number, padding = 48): Transform {
   let minX = Infinity
   let minY = Infinity
@@ -50,7 +48,7 @@ export function fitTransform(circles: Iterable<Circle>, width: number, height: n
     return { x: width / 2, y: height / 2, k: 1 }
   const spanX = Math.max(maxX - minX, 1)
   const spanY = Math.max(maxY - minY, 1)
-  const k = Math.min(2, Math.max(ZOOM_MIN, Math.min((width - padding * 2) / spanX, (height - padding * 2) / spanY)))
+  const k = Math.min(FIT_ZOOM_MAX, Math.max(ZOOM_MIN, Math.min((width - padding * 2) / spanX, (height - padding * 2) / spanY)))
   return {
     k,
     x: width / 2 - ((minX + maxX) / 2) * k,
@@ -58,14 +56,11 @@ export function fitTransform(circles: Iterable<Circle>, width: number, height: n
   }
 }
 
-// Puts the world point in the middle of the view, zoomed in to at least minZoom.
 export function centerOn(transform: Transform, worldX: number, worldY: number, width: number, height: number, minZoom = 1.5): Transform {
   const k = Math.max(transform.k, minZoom)
   return { k, x: width / 2 - worldX * k, y: height / 2 - worldY * k }
 }
 
-// The index of the circle under the world point, the nearest centre when circles overlap, or -1. slop widens each circle
-// so that small nodes are easy to hit.
 export function hitTest(circles: readonly Circle[], worldX: number, worldY: number, slop = 0): number {
   let found = -1
   let best = Infinity
