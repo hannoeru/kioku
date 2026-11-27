@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest'
+import changelogSource from '../../../docs/agents/setup-changelog.md?raw'
+import setupSource from '../../../docs/agents/setup.md?raw'
+import { call, origin } from './fixtures/mcp'
+
+describe('the setup prompt', () => {
+  it('serves docs/agents/setup.md as Markdown without a sign-in, with the origin and the version from its table filled in', async () => {
+    const response = await call(`${origin}/setup`)
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Content-Type')).toBe('text/markdown; charset=utf-8')
+    expect(response.headers.get('Cache-Control')).toBe('public, max-age=300')
+    const body = await response.text()
+    expect(body).not.toContain('{{')
+    expect(body).toContain(`Read ${origin}/setup and set up Kioku for me.`)
+    expect(body).toContain(`Kioku's MCP server is \`${origin}/mcp\``)
+    expect(body).toContain(`| 0.1.0 (changelog: \`${origin}/setup/changelog\`) | 2026-11-27 |`)
+    expect(body).toContain('Setup v0.1.0, 2026-11-27.')
+    expect(body).toContain('- [version] 0.1.0, published 2026-11-27')
+    expect(body).toBe(setupSource
+      .replaceAll('{{origin}}', origin)
+      .replaceAll('{{version}}', '0.1.0')
+      .replaceAll('{{published_date}}', '2026-11-27'))
+  })
+
+  it('serves the changelog with the origin filled in', async () => {
+    const response = await call(`${origin}/setup/changelog`)
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Content-Type')).toBe('text/markdown; charset=utf-8')
+    const body = await response.text()
+    expect(body).not.toContain('{{')
+    expect(body).toContain(`[latest setup prompt](${origin}/setup)`)
+    expect(body).toBe(changelogSource.replaceAll('{{origin}}', origin))
+  })
+
+  it('serves every page of docs/agents, with links between them pointing to their served paths', async () => {
+    const pages = import.meta.glob<string>('../../../docs/agents/*.md', { query: '?raw', import: 'default', eager: true })
+    const names = Object.keys(pages).map(file => file.slice(file.lastIndexOf('/') + 1, -'.md'.length))
+    expect(names).toContain('claude')
+    const paths = names.map(name => name === 'setup'
+      ? '/setup'
+      : name === 'README'
+        ? '/setup/agents'
+        : name === 'setup-changelog'
+          ? '/setup/changelog'
+          : `/setup/${name}`)
+    for (const path of paths) {
+      const response = await call(`${origin}${path}`)
+      expect(response.status, path).toBe(200)
+      const body = await response.text()
+      expect(body, path).not.toContain('{{')
+      expect(body, path).not.toContain('github.com/hannoeru/kioku/blob')
+      expect(body, path).not.toMatch(/\]\((?!https?:)[\w.-]+\.md[)#]/)
+    }
+    const setup = await (await call(`${origin}/setup`)).text()
+    expect(setup).toContain(`${origin}/setup/claude`)
+    const index = await (await call(`${origin}/setup/agents`)).text()
+    expect(index).toContain(`](${origin}/setup/chatgpt)`)
+    expect((await call(`${origin}/setup/missing`)).status).toBe(404)
+  })
+})

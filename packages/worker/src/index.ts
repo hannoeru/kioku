@@ -20,6 +20,7 @@ import { defaultScopes, memoryScopes } from './auth/scopes'
 import { burstLimit } from './limits/burst'
 import { registrationCap, signInCap } from './limits/daily'
 import { mcpApiHandler } from './mcp/handler'
+import { setupRoutes } from './setup/routes'
 import { resolvePersonalAccessToken, withPersonalAccessTokenAuth } from './tokens/resolve'
 
 export { DailyLimits } from './limits/daily'
@@ -30,6 +31,7 @@ const resource = `${publicOrigin}/mcp`
 
 const app = new Hono<{ Bindings: AuthBindings }>()
 app.get('/api/health', async c => c.json(await publicHealth(c.env)))
+app.route('/', setupRoutes(publicOrigin))
 app.use(CONSENT_PATH, signInCap)
 app.use('/login', signInCap)
 app.route('/', authRoutes(publicOrigin))

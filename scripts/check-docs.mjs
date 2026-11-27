@@ -12,7 +12,7 @@ const ignore = [
   { file: 'docs/collections.md', text: 'docs/guides/release', reason: 'a note path in a collection, not a repository path' },
   { file: 'docs/collections.md', text: '.github/workflows/kioku.yml', reason: 'a file that the reader adds to their own repository' },
   { file: 'docs/cli.md', text: 'build', reason: 'the token name `kioku build token`' },
-  { file: 'docs/integrations.md', text: '.agents/plugins/marketplace.json', reason: 'a file that `kioku plugin chatgpt` writes' },
+  { file: 'docs/agents/codex.md', text: '.agents/plugins/marketplace.json', reason: 'a file that `kioku plugin chatgpt` writes' },
   { file: 'docs/secret-scanning.md', text: 'DB_PASSWORD', reason: 'an example of a secret in a note' },
   { file: 'docs/secret-scanning.md', text: 'AWS_SECRET_ACCESS_KEY', reason: 'an example of a secret in a note' },
   { file: '.agents/skills/verify-kioku/features/context-hook.md', text: 'CLAUDE_PROJECT_DIR', reason: 'set by Claude Code' },
@@ -198,7 +198,8 @@ function checkPath(doc, span) {
 }
 
 function checkLink(doc, target) {
-  if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('<'))
+  // The Worker fills {{origin}} when it serves docs/agents/setup*.md.
+  if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('<') || target.startsWith('{{origin}}'))
     return
   const [file, anchor] = target.split('#')
   const resolved = file

@@ -17,6 +17,8 @@ const kioku = defineWorker({
       '/oauth/*',
       '/login',
       '/.well-known/*',
+      '/setup',
+      '/setup/*',
     ],
   },
   exports: {

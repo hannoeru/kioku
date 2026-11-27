@@ -22,6 +22,8 @@
 - **Tombstone**: the content hash of one version of a deleted note. A hard delete writes one for each version. It stops a re-import of that content.
 - **Forget**: archive (status `archived`) or hard delete of a note.
 - **Un-archive**: makes an archived note active again as a new version. A superseded note and a deleted note cannot come back.
+- **Setup guide**: `docs/agents/setup.md`, which the Worker serves at `/setup` with the origin and the version filled in. An agent reads it and walks the owner through setup. Its changelog is at `/setup/changelog`.
+- **Setup note**: the pinned `preference` note with the topic key and path `kioku/agent-setup`. It records the setup version, the save mode (Shared memory or Save only when I ask), the agents that ran setup, the owner's exclusions and the daily task.
 - **Memory status**: the `memory_status` tool. It gives the identity and scopes of a connection, the note counts by status, the notes waiting for vectors and the collections.
 - **Server instructions**: the text that an MCP client gets at `initialize` or `server/discover`: the memory protocol, then the active note count, and one line for each collection with its description.
 - **Mirror**: the Markdown copy of each note in R2. The Queue writes it after each commit.
