@@ -81,7 +81,7 @@ const kindLabel = { nightly: 'Nightly', manual: 'Taken by hand' } as const
       <p class="text-sm text-muted">
         A snapshot is one zip with every note and every version, the audit log and the collections. Kioku restores nothing from it by itself; download one to keep a copy or to look into it.
       </p>
-      <div class="flex flex-wrap items-end justify-between gap-4">
+      <div class="flex flex-wrap items-start justify-between gap-4">
         <UFormField label="Keep snapshots for" name="retention" :help="retention === FOREVER ? 'Snapshots stay in R2 until you delete them there.' : 'The nightly job deletes older snapshots.'">
           <USelect
             v-model="retention"
@@ -97,6 +97,7 @@ const kindLabel = { nightly: 'Nightly', manual: 'Taken by hand' } as const
           icon="i-tabler-camera"
           color="neutral"
           variant="outline"
+          class="sm:mt-6"
           :loading="take.isPending.value"
           @click="take.mutate()"
         />

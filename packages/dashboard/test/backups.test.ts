@@ -116,6 +116,8 @@ describe('backups page', () => {
     expect(pageText()).toContain('Contents, to Read and write')
     expect(pageText()).toContain('GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY')
     expect(button('Back up now').disabled).toBe(true)
+    expect(pageText()).toContain('The backup starts after the setup above.')
+    expect(pageText()).not.toContain('runs tonight')
   })
 
   it('saves the repository and branch, backs up now and shows the commit', async () => {

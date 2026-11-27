@@ -150,8 +150,11 @@ const canRun = computed(() => github.value?.set_up === true && target.value !== 
               <template v-else-if="github.last_run?.result === 'unchanged'">
                 Nothing changed since the commit before.
               </template>
-              <template v-else-if="!github.last_run">
+              <template v-else-if="!github.last_run && github.set_up">
                 The first backup runs tonight, or back up now.
+              </template>
+              <template v-else-if="!github.last_run">
+                The backup starts after the setup above.
               </template>
               <ULink v-if="github.last_commit" :to="github.last_commit.url" target="_blank" class="font-medium text-primary">
                 Open the last commit
