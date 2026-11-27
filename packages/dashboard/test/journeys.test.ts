@@ -427,6 +427,33 @@ describe('dashboard journeys', () => {
     expect(server.callsTo(`GET ${notePath}`).length).toBeGreaterThan(1)
   })
 
+  it('shows a collection note as read-only, with the file to change and no Edit, Archive, Unarchive or Restore', async () => {
+    const readOnly = note({
+      status: 'archived',
+      path: 'handbook/onboarding/first-week',
+      read_only: { collection: 'handbook', file: 'onboarding/first-week.md' },
+    })
+    const server = new FakeServer()
+      .on(`GET ${notePath}`, { note: readOnly })
+      .on(`GET ${notePath}/versions`, { versions })
+      .on(`GET ${notePath}/versions/1`, {
+        version: { ...readOnly, version: 1 },
+      })
+      .on(`GET ${notePath}/versions/2`, { version: readOnly })
+      .on('GET /api/v1/vaults/personal/notes', { items: [], next_cursor: null })
+    const app = await open(`/vaults/personal/notes/${noteId}/history`, server)
+    await vi.waitFor(() => expect(app.wrapper.text()).toContain('Read-only: this note comes from the collection handbook.'))
+    expect(app.wrapper.text()).toContain('Change the file onboarding/first-week.md and run kioku collection sync.')
+    await vi.waitFor(() => expect(app.wrapper.text()).toContain('Version 1 compared with version 2'))
+    for (const label of ['Archive or delete', 'Unarchive', 'Restore'])
+      expect(() => button(label), label).toThrow()
+    expect(document.body.querySelector(`a[href$="/notes/${noteId}/edit"]`)).toBeNull()
+    app.wrapper.unmount()
+    const edit = await open(`/vaults/personal/notes/${noteId}/edit`, server)
+    await vi.waitFor(() => expect(edit.wrapper.text()).toContain('Read-only: this note comes from the collection handbook.'))
+    expect(() => button('Save changes')).toThrow()
+  })
+
   it('offers no Unarchive for a note that a newer note superseded', async () => {
     const server = new FakeServer()
       .on(`GET ${notePath}`, {

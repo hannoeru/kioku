@@ -71,6 +71,7 @@ describe('query building', () => {
       titleLike: ['東京'],
       excludeWord: ['"c:d"'],
       excludeTrigram: ['"c:d"'],
+      excludeSubstring: [],
       snippetTerms: ['a', 'OR b', 'NEAR', '東京'],
     })
   })

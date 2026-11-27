@@ -1,7 +1,7 @@
 import type { WriteResult } from '../vault'
 import type { SearchInput, WriteInput } from '../vault/inputs'
 import type { Actor } from '../vault/model'
-import type { SearchResult } from '../vault/recall'
+import type { SearchResult, VaultSearch } from '../vault/recall'
 import type { SubSearch } from './search'
 import { env } from 'cloudflare:workers'
 import { semanticTexts } from '../vault/inputs'
@@ -23,9 +23,10 @@ export interface HybridSearchResult {
   results: SearchResult[]
 }
 
+// `embedded` is false when Workers AI failed, so the vault got no vector for the check by meaning.
 export interface DedupWriteResult {
   written: WriteResult
-  meaningChecked: boolean
+  embedded: boolean
 }
 
 type Source = NonNullable<WriteInput['source']>
@@ -36,12 +37,12 @@ function asError(error: unknown): Error {
     : new Error(String(error))
 }
 
-async function embedOrError(vault: string, text: string, purpose: string): Promise<number[] | Error> {
+async function embedOrError(vaults: readonly string[], text: string, purpose: string): Promise<number[] | Error> {
   try {
     return await embedQuery(env.AI, text)
   }
   catch (error) {
-    console.error(`semantic ${purpose} failed; using keyword only`, { vault, error })
+    console.error(`semantic ${purpose} failed; using keyword only`, { vaults, error })
     return asError(error)
   }
 }
@@ -63,7 +64,7 @@ export async function embedSearch(vaults: readonly string[], input: SearchReques
   }
 }
 
-export function searchVault(vault: string, actor: Actor, { query, searches, limit, filters }: SearchRequest, { vectors }: EmbeddedSearch): Promise<SearchResult[]> {
+export function searchVault(vault: string, actor: Actor, { query, searches, limit, filters }: SearchRequest, { vectors }: EmbeddedSearch): Promise<VaultSearch> {
   return vaultStub(env, vault).search(actor, {
     ...(query === undefined
       ? { searches }
@@ -74,16 +75,39 @@ export function searchVault(vault: string, actor: Actor, { query, searches, limi
   })
 }
 
+// The notice of a search: why it fell back to keyword search, and how many notes its vector lists cannot find yet.
+export function searchNotice(embedded: EmbeddedSearch, found: readonly VaultSearch[]): string | undefined {
+  const waiting = found.reduce((sum, vault) => sum + vault.waiting_for_vectors, 0)
+  const parts = [
+    ...(embedded.notice
+      ? [embedded.notice]
+      : []),
+    ...(waiting > 0
+      ? [`${waiting} ${waiting === 1
+          ? 'note has'
+          : 'notes have'} no vectors yet, so search by meaning can miss ${waiting === 1
+          ? 'it'
+          : 'them'}.`]
+      : []),
+  ]
+  return parts.length > 0
+    ? parts.join(' ')
+    : undefined
+}
+
 export async function hybridSearch(vault: string, actor: Actor, input: SearchRequest): Promise<HybridSearchResult> {
   const embedded = await embedSearch([vault], input)
+  const found = await searchVault(vault, actor, input, embedded)
+  const notice = searchNotice(embedded, [found])
   return {
-    ...(embedded.notice && { notice: embedded.notice }),
-    results: await searchVault(vault, actor, input, embedded),
+    ...(notice && { notice }),
+    results: found.results,
   }
 }
 
-export async function topicVector(vault: string, topic: string): Promise<number[] | undefined> {
-  const found = await embedOrError(vault, topic, 'topic search')
+// The topic vector of a context call, once for all its vaults.
+export async function topicVector(vaults: readonly string[], topic: string): Promise<number[] | undefined> {
+  const found = await embedOrError(vaults, topic, 'topic search')
   return found instanceof Error
     ? undefined
     : found
@@ -100,7 +124,7 @@ function provenanceSource(source: Source | undefined, actor: Actor): Source {
 }
 
 export async function writeWithDedup(vault: string, actor: Actor, { source, ...input }: Omit<WriteInput, 'vector'>): Promise<DedupWriteResult> {
-  const found = await embedOrError(vault, dedupText(input.title, input.body), 'duplicate check')
+  const found = await embedOrError([vault], dedupText(input.title, input.body), 'duplicate check')
   const written = await vaultStub(env, vault).write(actor, {
     ...input,
     source: provenanceSource(source, actor),
@@ -108,6 +132,6 @@ export async function writeWithDedup(vault: string, actor: Actor, { source, ...i
   })
   return {
     written,
-    meaningChecked: !(found instanceof Error),
+    embedded: !(found instanceof Error),
   }
 }

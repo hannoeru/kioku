@@ -1,13 +1,19 @@
 export const CHUNK_MIN_TOKENS = 400
 export const CHUNK_MAX_TOKENS = 800
 
+// `lines` is the range of body lines that holds the chunk text: 0-based, the end excluded.
 export interface Chunk {
   idx: number
   text: string
+  lines: [number, number]
 }
 
-interface Piece {
+interface Located {
   text: string
+  line: number
+}
+
+interface Piece extends Located {
   section: boolean
   joiner: string
 }
@@ -17,6 +23,7 @@ const HEADING = /^ {0,3}#{1,6}(?:\s|$)/u
 const FENCE = /^ {0,3}(`{3,}|~{3,})/u
 const STOP = /[。！？!?]/u
 const CLOSE = /[」』）)"'\s]/u
+const PARAGRAPH_BREAK = /\n[ \t]*\n/gu
 
 export function estimateTokens(text: string): number {
   let wide = 0
@@ -36,11 +43,25 @@ export function embeddingText(title: string, text: string): string {
     : `${title}\n\n${text}`
 }
 
-function sections(body: string): string[] {
-  const out: string[] = []
+function newlines(text: string): number {
+  return text.split('\n').length - 1
+}
+
+// The trimmed text of `raw`, which starts at body line `line`, with the body line of its first character.
+function located(raw: string, line: number): Located {
+  const lead = raw.length - raw.trimStart().length
+  return {
+    text: raw.trim(),
+    line: line + newlines(raw.slice(0, lead)),
+  }
+}
+
+function sections(body: string): Located[] {
+  const out: Located[] = []
   let current: string[] = []
+  let start = 0
   let fence: string | null = null
-  for (const line of body.replace(/\r\n?/gu, '\n').split('\n')) {
+  for (const [at, line] of body.replace(/\r\n?/gu, '\n').split('\n').entries()) {
     const marker = FENCE.exec(line)?.[1]
     if (fence === null && marker) {
       fence = marker
@@ -49,13 +70,14 @@ function sections(body: string): string[] {
       fence = null
     }
     else if (fence === null && HEADING.test(line) && current.some(text => text.trim() !== '')) {
-      out.push(current.join('\n'))
+      out.push(located(current.join('\n'), start))
       current = []
+      start = at
     }
     current.push(line)
   }
-  out.push(current.join('\n'))
-  return out.map(text => text.trim()).filter(text => text !== '')
+  out.push(located(current.join('\n'), start))
+  return out.filter(section => section.text !== '')
 }
 
 function hardSplit(text: string): string[] {
@@ -73,6 +95,7 @@ function hardSplit(text: string): string[] {
   return out
 }
 
+// The sentences of a paragraph, in order. Joined, they give the paragraph unchanged.
 function sentences(paragraph: string): string[] {
   const chars = [
     ...paragraph,
@@ -96,32 +119,62 @@ function sentences(paragraph: string): string[] {
     : [sentence])
 }
 
-function pieces(section: string): Piece[] {
-  if (estimateTokens(section) <= CHUNK_MAX_TOKENS) {
+function paragraphs(section: Located): Located[] {
+  const out: Located[] = []
+  let start = 0
+  for (const match of [
+    ...section.text.matchAll(PARAGRAPH_BREAK),
+    undefined,
+  ]) {
+    const end = match?.index ?? section.text.length
+    out.push(located(section.text.slice(start, end), section.line + newlines(section.text.slice(0, start))))
+    if (match)
+      start = end + match[0].length
+  }
+  return out.filter(paragraph => paragraph.text !== '')
+}
+
+function pieces(section: Located): Piece[] {
+  if (estimateTokens(section.text) <= CHUNK_MAX_TOKENS) {
     return [
-      { text: section, section: true, joiner: '\n\n' },
+      { ...section, section: true, joiner: '\n\n' },
     ]
   }
-  return section.split(/\n[ \t]*\n/u).map(text => text.trim()).filter(text => text !== '').flatMap((paragraph, index) => {
+  return paragraphs(section).flatMap((paragraph, index) => {
     const first = index === 0
-    if (estimateTokens(paragraph) <= CHUNK_MAX_TOKENS) {
+    if (estimateTokens(paragraph.text) <= CHUNK_MAX_TOKENS) {
       return [
-        { text: paragraph, section: first, joiner: '\n\n' },
+        { ...paragraph, section: first, joiner: '\n\n' },
       ]
     }
-    return sentences(paragraph).map((text, at) => ({
-      text,
-      section: first && at === 0,
-      joiner: at === 0
-        ? '\n\n'
-        : '',
-    }))
+    let offset = 0
+    return sentences(paragraph.text).map((text, at) => {
+      const { line } = located(text, paragraph.line + newlines(paragraph.text.slice(0, offset)))
+      offset += text.length
+      return {
+        text,
+        line,
+        section: first && at === 0,
+        joiner: at === 0
+          ? '\n\n'
+          : '',
+      }
+    })
   })
 }
 
+const endLine = (piece: Located) => piece.line + newlines(piece.text.trim()) + 1
+
+// Pieces join with a blank line or nothing, so the chunk text can differ from the body between pieces. The line range comes from the pieces.
 export function chunkBody(body: string): Chunk[] {
-  const texts: string[] = []
+  const chunks: Chunk[] = []
   let current = ''
+  let lines: [number, number] = [0, 1]
+  const flush = () => chunks.push({
+    idx: chunks.length,
+    text: current.trim(),
+    lines,
+  })
   for (const piece of sections(body).flatMap(pieces)) {
     const joined = current === ''
       ? piece.text
@@ -129,16 +182,26 @@ export function chunkBody(body: string): Chunk[] {
     const full = estimateTokens(joined) > CHUNK_MAX_TOKENS
     const boundary = piece.section && estimateTokens(current) >= CHUNK_MIN_TOKENS
     if (current !== '' && (full || boundary)) {
-      texts.push(current.trim())
+      flush()
       current = piece.text
+      lines = [
+        piece.line,
+        endLine(piece),
+      ]
     }
     else {
+      lines = [
+        current === ''
+          ? piece.line
+          : lines[0],
+        endLine(piece),
+      ]
       current = joined
     }
   }
-  if (current.trim() !== '' || texts.length === 0)
-    texts.push(current.trim())
-  return texts.map((text, idx) => ({ idx, text }))
+  if (current.trim() !== '' || chunks.length === 0)
+    flush()
+  return chunks
 }
 
 export async function chunkHash(model: string, text: string): Promise<string> {

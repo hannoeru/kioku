@@ -5,6 +5,7 @@ import { env } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vitest'
 import { handleIndexBatch, indexerDeps } from '../src/indexer/consumer'
 import { SEMANTIC_TIMEOUT_MS } from '../src/search/semantic'
+import { chunkBody } from '../src/semantic/chunk'
 import { SIMILAR_MEANING_MIN } from '../src/vault/store'
 import { vaultStub } from '../src/vault/stub'
 import { patConnection, text, tool } from './fixtures/mcp'
@@ -68,13 +69,25 @@ function recordingAi(): { ai: { run: (model: string, input: { text: string[] }) 
   }
 }
 
+// About 500 tokens, so that the next heading starts a second chunk.
+const FILLER = 'Plain words fill this paragraph to reach the size. '.repeat(40).trim()
+
+// Stores the real chunks of the note body, each with the vector of one embedded text.
+async function indexChunks(vault: string, note: Written, embedded: string[]): Promise<void> {
+  const body = await runInDurableObject(vaultStub(env, vault), async (_instance, state) =>
+    state.storage.sql.exec<{ body: string }>('SELECT body FROM notes WHERE id = ?', note.id).one().body)
+  const texts = chunkBody(body).map(chunk => chunk.text)
+  expect(texts).toHaveLength(embedded.length)
+  await indexVectors(vault, note, embedded, texts)
+}
+
 async function releaseNotes(connection: Connection) {
   const vault = connection.vaults[0]!
   const both = await write(connection, 'Release steps for the CLI', 'Tag, build, publish.')
   const keywordOnly = await write(connection, 'Where the docs live', 'The release steps live in RELEASING.md.')
-  const vectorOnly = await write(connection, 'Publishing a new version', 'Old first line.\n\nBump the version, tag it and push the tag.\nThen write the notes.')
+  const vectorOnly = await write(connection, 'Publishing a new version', `${FILLER}\n\n## Publishing\n\nBump the version, tag it and push the tag.\nThen write the notes.`)
   await indexVectors(vault, both, ['Release steps for the CLI\nTag, build, publish.'])
-  await indexVectors(vault, vectorOnly, ['release steps'], ['Bump the version, tag it and push the tag.\nThen write the notes.'])
+  await indexChunks(vault, vectorOnly, ['unrelated words', 'release steps'])
   return { both, keywordOnly, vectorOnly }
 }
 
@@ -83,10 +96,10 @@ describe('memory_search with a plain query', () => {
     const connection = await writer()
     const { both, keywordOnly, vectorOnly } = await releaseNotes(connection)
     const result = await tool(connection, 'memory_search', { query: 'release steps' })
-    expect(result.structuredContent.notice).toBeUndefined()
     // both: rank 1 in the two BM25 lists (weight 1) and rank 2 in the vector list (weight 4), with k = 5.
     // vectorOnly: rank 1 in the vector list only, 4/6, beats keywordOnly: rank 2 in the two BM25 lists, 2/7.
     expect(ids(result)).toEqual([both.id, vectorOnly.id, keywordOnly.id])
+    expect(result.structuredContent.notice, 'keywordOnly has no vectors').toBe('1 note has no vectors yet, so search by meaning can miss it.')
   })
 
   it('takes the snippet of a vector-only hit from the body lines of its best chunk, with their line', async () => {
@@ -96,12 +109,31 @@ describe('memory_search with a plain query', () => {
     const byId = new Map<string, { line: number, snippet: string[] }>(result.structuredContent.results.map((hit: { id: string }) => [hit.id, hit]))
     expect(byId.get(vectorOnly.id)).toMatchObject({
       line: 3,
-      snippet: ['Bump the version, tag it and push the tag.'],
+      snippet: ['## Publishing'],
     })
     expect(byId.get(keywordOnly.id)).toMatchObject({
       line: 1,
       snippet: ['The release steps live in RELEASING.md.'],
     })
+  })
+
+  it('takes the line of a vector-only hit from the position of its chunk, also when an earlier section starts with the same heading', async () => {
+    const connection = await writer()
+    const vault = connection.vaults[0]!
+    const log = await write(connection, 'Work log', `### Decisions\n\n${FILLER}\n\n### Decisions\n\n- Ship the CLI first.`)
+    await indexChunks(vault, log, ['unrelated words', 'release order'])
+    const result = await tool(connection, 'memory_search', {
+      searches: [
+        { type: 'vec', query: 'release order' },
+      ],
+    })
+    expect(result.structuredContent.results).toEqual([
+      expect.objectContaining({
+        id: log.id,
+        line: 5,
+        snippet: ['### Decisions'],
+      }),
+    ])
   })
 
   it('uses the whole body when the best chunk of a vector-only hit has no text or is not in the body', async () => {
@@ -249,6 +281,25 @@ describe('memory_search with typed searches', () => {
     expect(ids(result)).toEqual([keywordOnly.id, both.id])
   })
 
+  it('takes the snippet of a hyde keyword hit from its matching line when the embedding fails', async () => {
+    const connection = await writer()
+    const found = await write(connection, 'Shipping', 'Intro line.\n\nThe changelog lives in RELEASING.md.')
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const result = await withAi(failingAi, () => tool(connection, 'memory_search', {
+      searches: [
+        { type: 'hyde', query: 'RELEASING.md' },
+      ],
+    }))
+    error.mockRestore()
+    expect(result.structuredContent.results).toEqual([
+      expect.objectContaining({
+        id: found.id,
+        line: 3,
+        snippet: ['The changelog lives in RELEASING.md.'],
+      }),
+    ])
+  })
+
   it('applies phrase, negation and prefix syntax in lex items, and keeps them literal in a plain query', async () => {
     const connection = await writer()
     const pool = await write(connection, 'Connection pool limit', 'The connection pool has 20 connections. Redis is not involved.')
@@ -264,6 +315,21 @@ describe('memory_search with typed searches', () => {
     expect(ids(await lex('pool -"redis connection"')).sort()).toEqual([pool.id, words.id].sort())
     expect(ids(await lex('conn*')).sort()).toEqual([pool.id, redis.id, words.id].sort())
     expect(ids(await tool(connection, 'memory_search', { query: '-redis' }))).toEqual(expect.arrayContaining([pool.id, redis.id]))
+  })
+
+  it('removes the notes that contain a negated lex term shorter than 3 code points inside a longer word', async () => {
+    const connection = await writer()
+    const tokyo = await write(connection, 'Trip notes', '東京に行った')
+    const osaka = await write(connection, 'Trip plan', '大阪の話')
+    const jsx = await write(connection, 'Trip JSX', 'A jsx component for the trip page')
+    const lex = (query: string) => tool(connection, 'memory_search', {
+      searches: [
+        { type: 'lex', query },
+      ],
+    })
+    expect(ids(await lex('trip')).sort()).toEqual([tokyo.id, osaka.id, jsx.id].sort())
+    expect(ids(await lex('trip -東京')).sort()).toEqual([osaka.id, jsx.id].sort())
+    expect(ids(await lex('trip -JS')).sort()).toEqual([tokyo.id, osaka.id].sort())
   })
 })
 
@@ -322,12 +388,13 @@ describe('memory_search filters', () => {
   it('keeps the best chunk of each note and drops chunks under the cosine floor', async () => {
     const connection = await writer()
     const vault = connection.vaults[0]!
-    const close = await write(connection, 'Close note', 'other part\nbest part')
+    const body = `## Other part\n\n${FILLER}\n\n## Best part\n\nMore words.`
+    const close = await write(connection, 'Close note', body)
     const far = await write(connection, 'Far note', 'x')
     await storeVectors(vault, close.id, [
       vectorOf(0, 1),
       vectorOf(0.9, Math.sqrt(0.19)),
-    ], ['other part', 'best part'])
+    ], chunkBody(body).map(chunk => chunk.text))
     await storeVectors(vault, far.id, [
       vectorOf(0.3, Math.sqrt(0.91)),
     ])
@@ -346,8 +413,8 @@ describe('memory_search filters', () => {
     expect(result.structuredContent.results).toEqual([
       expect.objectContaining({
         id: close.id,
-        line: 2,
-        snippet: ['best part'],
+        line: 5,
+        snippet: ['## Best part'],
       }),
     ])
   })
@@ -391,6 +458,19 @@ describe('memory_context topic', () => {
     const hybrid = await tool(connection, 'memory_context', { topic: 'release process', timeframe: '1h' })
     expect(hybrid.structuredContent.related.map((item: { id: string }) => item.id)).toEqual([note.id])
   })
+  it('embeds the topic once for all vaults', async () => {
+    const connection = await writer([
+      testVaultName(),
+      testVaultName(),
+      testVaultName(),
+    ])
+    const { ai, calls } = recordingAi()
+    const result = await withAi(ai, () => tool(connection, 'memory_context', { vaults: '*', topic: 'release process' }))
+    expect(result.isError, text(result)).toBeFalsy()
+    expect(calls).toEqual([
+      ['release process'],
+    ])
+  })
 })
 
 describe('with the real indexer', () => {
@@ -402,9 +482,12 @@ describe('with the real indexer', () => {
         { type: 'vec', query: 'Kioku storage' },
       ],
     })
-    expect(ids(await search())).toEqual([])
+    const before = await search()
+    expect(ids(before)).toEqual([])
+    expect(before.structuredContent.notice).toBe('1 note has no vectors yet, so search by meaning can miss it.')
     await drain(connection)
     const after = await search()
+    expect(after.structuredContent.notice).toBeUndefined()
     expect(after.structuredContent.results).toEqual([
       expect.objectContaining({
         id: note.id,
@@ -428,6 +511,16 @@ describe('memory_write dedup by meaning', () => {
     ])
     expect(again.structuredContent.duplicates[0].score).toBeGreaterThanOrEqual(SIMILAR_MEANING_MIN)
     expect((await tool(connection, 'memory_list', {})).structuredContent.items).toHaveLength(1)
+  })
+
+  it('says that only keyword dedup ran when no note has vectors yet', async () => {
+    const connection = await writer()
+    const result = await tool(connection, 'memory_write', { title: 'Office hours', body: 'Ten to six.', type: 'fact' })
+    expect(result.structuredContent.status).toBe('created')
+    expect(result.structuredContent.message).toContain(`No note in ${connection.vaults[0]} has vectors yet, so only the keyword duplicate check ran.`)
+    await drain(connection)
+    const next = await tool(connection, 'memory_write', { title: 'Lunch break', body: 'Noon to one.', type: 'fact' })
+    expect(next.structuredContent.message).not.toContain('duplicate check')
   })
 
   it('still writes when the embedding fails, and says that only keyword dedup ran', async () => {
@@ -473,6 +566,7 @@ describe('vault write with a meaning vector', () => {
     expect(SIMILAR_MEANING_MIN).toBeLessThanOrEqual(0.8)
     expect(result).toEqual({
       status: 'duplicates',
+      meaning_checked: true,
       duplicates: [
         expect.objectContaining({ id: strong.id, reason: 'similar_meaning', score: 0.8 }),
       ],

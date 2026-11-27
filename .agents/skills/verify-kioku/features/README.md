@@ -31,4 +31,5 @@ This directory is the maintained source for verifying Kioku as its users see it:
 - [Context endpoint and the Claude Code hook](./context-hook.md): `GET /api/context` with a PAT, its refusals, and the hook script from `docs/tokens.md`.
 - [Export](./export.md): `GET /api/export` with a PAT, the zip in the mirror format with a manifest, checked with the system `unzip`, and its refusals.
 - [Dashboard](./dashboard.md): the owner in a browser with a signed session: the Nuxt UI shell, browse, the search palette and page, read with links, edit with a conflict, history with diffs and restore, archive, delete, tokens, connected clients, activity, health, export, and the CSP on the production build.
+- [Collections](./collections.md): the `/api/collections` routes with PATs, `kioku collection add`, `sync` and `remove` against the run, `read_only` in search hits and `memory_read`, the admin-only description change, and the read-only note page in the dashboard.
 - [Abuse limits](./abuse-limits.md): the burst limit per address, the daily caps on registrations and sign-in starts, and the paths that are never limited.

@@ -1,10 +1,14 @@
 import type { JsonValue } from '../markdown/note'
 import type { NoteFilter, SearchHit } from '../search/search'
+import type { ReadOnly } from './collections'
 import type { ContextParams, ListParams, SearchParams } from './inputs'
 import type { NoteStatus, NoteType } from './model'
 import { z } from 'zod'
 import { searchNotes, searchPlan } from '../search/search'
 import { snippetOf } from '../search/snippet'
+import { chunkBody } from '../semantic/chunk'
+import { waitingForVectors } from './chunks'
+import { readOnlyOf } from './collections'
 import { listSorts } from './inputs'
 import { estimateTokens } from './text'
 
@@ -161,6 +165,7 @@ export function listNotes(sql: SqlStorage, input: ListParams): { items: NoteSumm
 }
 
 export interface SearchResult {
+  read_only: ReadOnly | null
   id: string
   title: string
   type: NoteType
@@ -172,7 +177,13 @@ export interface SearchResult {
   snippet: string[]
 }
 
-export function searchVault(sql: SqlStorage, input: SearchParams): SearchResult[] {
+// `waiting_for_vectors` counts the notes that the vector lists of this search cannot find yet. It is 0 for a search without vector lists.
+export interface VaultSearch {
+  results: SearchResult[]
+  waiting_for_vectors: number
+}
+
+export function searchVault(sql: SqlStorage, input: SearchParams): VaultSearch {
   const { filters } = input
   const parts: NoteFilter[] = [
     {
@@ -213,28 +224,37 @@ export function searchVault(sql: SqlStorage, input: SearchParams): SearchResult[
     limit: input.limit,
     filter: combine(parts),
   })
+  const waiting_for_vectors = plan.vectors.length > 0
+    ? waitingForVectors(sql)
+    : 0
   if (hits.length === 0)
-    return []
+    return { results: [], waiting_for_vectors }
   const rows = new Map(sql.exec<{ id: string, type: NoteType, path: string, status: NoteStatus, updated_at: string, body: string }>(
     `SELECT id, type, path, status, updated_at, body FROM notes WHERE id IN (SELECT value FROM json_each(?))`,
     JSON.stringify(hits.map(hit => hit.id)),
   ).toArray().map(row => [row.id, row]))
-  return hits.map((hit) => {
+  const results = hits.map((hit) => {
     const { body, ...row } = rows.get(hit.id)!
     return {
       ...row,
       title: hit.title,
+      read_only: readOnlyOf(sql, row.path),
       score: Math.round(hit.score * 10_000) / 10_000,
-      ...snippetOf(body, plan.snippetTerms, bestChunk(sql, hit)),
+      ...snippetOf(body, plan.snippetTerms, bestChunkLines(sql, hit, body)),
     }
   })
+  return { results, waiting_for_vectors }
 }
 
-function bestChunk(sql: SqlStorage, hit: SearchHit): string | undefined {
+// The body lines of the best chunk of a vector-only hit. A chunk row from an older version of the note or of the chunker has no range.
+function bestChunkLines(sql: SqlStorage, hit: SearchHit, body: string): [number, number] | undefined {
   if (hit.keyword || hit.chunk === null)
     return undefined
   const text = sql.exec<{ text: string }>('SELECT text FROM chunks WHERE note_id = ? AND idx = ?', hit.id, hit.chunk).toArray()[0]?.text
-  return text || undefined
+  const chunk = chunkBody(body)[hit.chunk]
+  return text && chunk?.text === text
+    ? chunk.lines
+    : undefined
 }
 
 export interface ContextItem {

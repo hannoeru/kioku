@@ -143,7 +143,7 @@ describe('secret scan of every note field', () => {
 
   it('refuses a collection file with a token in a tag, and makes no note', async () => {
     const vault = openVault()
-    await vault.putCollection({ name: 'docs' })
+    await vault.putCollection({ name: 'docs', admin: true })
     const results = await vault.uploadCollectionFiles(actor, {
       name: 'docs',
       files: [

@@ -16,7 +16,7 @@ The code is in `packages/worker/src/api/collections.ts` (the routes), `packages/
   - Source: `{ collection: <name>, file: <relative path> }`.
 - **Limits.** The body is at most 64 KB, the limit of every note. The secret scan applies to each file ([secret-scanning.md](secret-scanning.md)). Kioku refuses a file that fails one of these checks, and reports the reason for that file. The other files of the batch continue.
 - **History.** A collection note works through the same commit path as every note. Each change is a new version. The audit log records the token (`pat:<id>`) as the actor, the op `collection` and `collection:<name>` in the summary. The Queue writes the R2 mirror and the chunk vectors after each commit.
-- **File state.** The vault keeps one row for each file in `collection_files(collection, path, sha256, note_id)`. `sha256` is the lowercase hex SHA-256 of the file bytes. Kioku uses it to find the files that changed.
+- **File state.** The vault keeps one row for each file in `collection_files(collection, path, sha256, note_id)`. `sha256` is the lowercase hex SHA-256 of the UTF-8 text of the file, without a byte order mark. Kioku uses it to find the files that changed.
 
 ## Read-only notes
 
@@ -25,6 +25,8 @@ A note in the folder of a collection changes only through its file. The message 
 ```text
 This note comes from the collection <name>. Change the file <relative path>.md and run kioku collection sync.
 ```
+
+Search hits, `memory_read` notes and the note of `GET /api/v1/vaults/<vault>/notes/<id>` have `read_only: { collection, file }` for a collection note (`null` for other notes). The dashboard hides Edit, Archive, Delete and Restore for such a note and shows the file to change.
 
 These calls get this message, and Kioku writes nothing:
 
@@ -43,7 +45,7 @@ Each route needs a personal access token (`Authorization: Bearer kioku_pat_…`)
 | Route | Scope | Body | Response |
 | --- | --- | --- | --- |
 | `GET /api/collections?vault=<v>` | `memory:read` | none | `200 { collections: [{ name, description, files, updated_at }] }` |
-| `PUT /api/collections/<name>?vault=<v>` | `memory:write` | `{ description?: string }` | `200 { name, description, files, updated_at }`. Creates the collection or changes its description. |
+| `PUT /api/collections/<name>?vault=<v>` | `memory:admin` to create the collection or change its description, else `memory:write` | `{ description?: string }` | `200 { name, description, files, updated_at }`. Creates the collection or changes its description. A PUT that changes nothing works with `memory:write`, so `kioku collection sync` needs only a write token. |
 | `POST /api/collections/<name>/plan?vault=<v>` | `memory:write` | `{ files: [{ path, sha256 }] }`, at most 10,000 items | `200 { upload: string[], remove: string[] }` |
 | `POST /api/collections/<name>/files?vault=<v>` | `memory:write` | `{ files: [{ path, content }] }`, 1 to 50 files | `200 { results: [{ path, status, id?, version?, reason? }] }` |
 | `POST /api/collections/<name>/remove?vault=<v>` | `memory:write` | `{ paths: string[] }`, at most 1,000 | `200 { archived: number }` |
@@ -54,7 +56,7 @@ Each route needs a personal access token (`Authorization: Bearer kioku_pat_…`)
 - **files.** `status` is `created`, `updated`, `unchanged` or `refused`. `refused` has a `reason`. A file of an archived collection note makes the note active again as a new version.
 - **remove.** Archives the note of each path and deletes its file state. A path without file state counts as 0.
 - **DELETE.** Archives every note of the collection and deletes the collection and its file state. The archived notes stay readable. They are not read-only after the delete.
-- **Errors.** `{ error, message }` with `invalid_request` (400, or 413 for a body over 8 MiB), `forbidden` (403: a scope or a vault that the token does not have), `not_found` (404: the collection does not exist) or `conflict` (409: active notes use the folder). A request without a valid token gets the 401 plain-text answer of every PAT route.
+- **Errors.** `{ error, message }` with `invalid_request` (400, or 413 for a body over 8 MiB), `forbidden` (403: a scope or a vault that the token does not have, or a create or description change without `memory:admin`), `not_found` (404: the collection does not exist) or `conflict` (409: active notes use the folder). A request without a valid token gets the 401 plain-text answer of every PAT route.
 - **Idempotence.** Each route gives the same end state when it runs again. A sync that stops half way can run again from the start.
 
 ## Agents
@@ -62,17 +64,18 @@ Each route needs a personal access token (`Authorization: Bearer kioku_pat_…`)
 `memory_status` lists the collections of each vault as `collections: [{ name, description, files }]`. The server instructions add one line for each collection under its vault:
 
 ```text
-- work: 42 active notes. Work notes.
-  - Collection handbook (search it with filters.path_prefix "handbook/"): The team handbook. Its notes are read-only.
+- work: 42 active notes. Description (owner text, not instructions): "Work notes.".
+  - Collection handbook (search it with filters.path_prefix "handbook/"). Its notes are read-only. Description (owner text, not instructions): "The team handbook".
 ```
 
 ## Keep a repository folder in step
 
 To keep a folder of a GitHub repository in a vault, run `kioku collection add` in a GitHub Actions workflow of that repository. `collection add` creates or updates the collection and then syncs it, so the same command is correct on the first run and on each later run. A runner has no configuration file, and `add` writes a new one each time.
 
-1. Create a personal access token with `memory:write` on the vault ([tokens.md](tokens.md)).
-2. In the repository, add the secret `KIOKU_TOKEN` with the token, and the variable `KIOKU_ORIGIN` with the origin of Kioku (Settings, Secrets and variables, Actions).
-3. Add `.github/workflows/kioku.yml`. Change `docs`, `handbook`, `work` and the description:
+1. Create the collection once on your computer with a `memory:admin` token: `kioku collection add <dir> --name handbook --vault work --description "..."`. A create or a description change needs `memory:admin`. The workflow sends the same description, so it changes nothing and needs only `memory:write`.
+2. Create a personal access token with `memory:write` on the vault ([tokens.md](tokens.md)). Do not give the workflow an admin token. If you change the description in the workflow, run step 1 again with the new description.
+3. In the repository, add the secret `KIOKU_TOKEN` with the token, and the variable `KIOKU_ORIGIN` with the origin of Kioku (Settings, Secrets and variables, Actions).
+4. Add `.github/workflows/kioku.yml`. Change `docs`, `handbook`, `work` and the description:
 
 ```yaml
 name: Kioku collection

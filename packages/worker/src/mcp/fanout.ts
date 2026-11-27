@@ -4,7 +4,7 @@ import type { Actor } from '../vault/model'
 import type { ContextItem, ContextResult, SearchResult } from '../vault/recall'
 import { env } from 'cloudflare:workers'
 import { reciprocalRankFusion } from '../search/fuse'
-import { embedSearch, searchVault, topicVector } from '../search/hybrid'
+import { embedSearch, searchNotice, searchVault, topicVector } from '../search/hybrid'
 import { budgetTokensSchema } from '../vault/inputs'
 import { vaultStub } from '../vault/stub'
 
@@ -27,9 +27,9 @@ export async function searchVaults(vaults: readonly string[], actor: Actor, inpu
   const embedded = await embedSearch(vaults, input)
   const found = await Promise.all(vaults.map(async vault => ({
     vault,
-    results: await searchVault(vault, actor, input, embedded),
+    ...await searchVault(vault, actor, input, embedded),
   })))
-  const notice = embedded.notice
+  const notice = searchNotice(embedded, found)
   const hits = found.flatMap(({ vault, results }) => results.map(hit => ({ ...hit, vault })))
   if (vaults.length === 1) {
     return {
@@ -71,10 +71,10 @@ export async function contextOfVaults(vaults: readonly string[], actor: Actor, i
   const least = budgetTokensSchema.minValue!
   if (share < least)
     throw new Error(`Refused: budget_tokens ${input.budget_tokens} gives each of ${vaults.length} vaults less than ${least} tokens. Raise budget_tokens to at least ${least * vaults.length} or ask for fewer vaults.`)
+  const vector = input.topic
+    ? await topicVector(vaults, input.topic)
+    : undefined
   const parts = await Promise.all(vaults.map(async (vault) => {
-    const vector = input.topic
-      ? await topicVector(vault, input.topic)
-      : undefined
     const context = await vaultStub(env, vault).context(actor, {
       ...input,
       budget_tokens: share,

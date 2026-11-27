@@ -422,6 +422,39 @@ describe('kioku collection', () => {
     expect(f.output.at(-1)).toContain('archived 1 notes')
   })
 
+  it('remove drops the config entry when the server does not know the collection', async () => {
+    const { f, cwd, run, file } = setup()
+    const { collections } = server(f)
+    write(cwd, 'notes/a.md', 'a')
+    await run('add', 'notes', '--name', 'notes')
+    collections.delete('notes')
+
+    await run('remove', 'notes')
+
+    expect(await readConfig(file)).toEqual({ collections: [] })
+    expect(f.output.at(-1)).toContain('archived 0 notes')
+  })
+
+  it('sync again uploads nothing for a file with a UTF-8 byte order mark', async () => {
+    const { f, cwd, run } = setup()
+    const { requests } = server(f)
+    write(cwd, 'notes/bom.md', new Uint8Array([
+      0xEF,
+      0xBB,
+      0xBF,
+      ...new TextEncoder().encode('# Windows\n'),
+    ]))
+    await run('add', 'notes', '--name', 'notes')
+    requests.length = 0
+
+    await run('sync')
+
+    expect(requests.map(request => `${request.method} ${request.path}`)).toEqual([
+      'PUT /api/collections/notes',
+      'POST /api/collections/notes/plan',
+    ])
+  })
+
   it('add stops on a server error with the message and writes no config', async () => {
     const { f, cwd, run, file } = setup()
     server(f)

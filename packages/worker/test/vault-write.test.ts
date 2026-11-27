@@ -133,6 +133,7 @@ describe('dedup before commit', () => {
     const result = await vault.write(actor, note('PRIMARY STORE', 'D1.'))
     expect(result).toEqual({
       status: 'duplicates',
+      meaning_checked: false,
       duplicates: [
         expect.objectContaining({ id: first.id, score: 1, reason: 'title' }),
       ],
@@ -146,6 +147,7 @@ describe('dedup before commit', () => {
     const result = await vault.write(actor, note('Totally different words', 'D1.', { topic_key: 'kioku/primary-store' }))
     expect(result).toEqual({
       status: 'duplicates',
+      meaning_checked: false,
       duplicates: [
         expect.objectContaining({ id: first.id, reason: 'topic_key', score: 1 }),
       ],
@@ -238,8 +240,8 @@ describe('supersession', () => {
     const vault = openVault()
     const old = await created(vault, note('Preferred database', 'Postgres everywhere.'))
     const next = await created(vault, note('Preferred database', 'SQLite in Durable Objects.', { supersedes: old.id }))
-    expect((await vault.search(actor, { query: 'Preferred database' })).map(hit => hit.id)).toEqual([next.id])
-    const history = await vault.search(actor, {
+    expect((await vault.search(actor, { query: 'Preferred database' })).results.map(hit => hit.id)).toEqual([next.id])
+    const { results: history } = await vault.search(actor, {
       query: 'Preferred database',
       filters: { status: 'superseded' },
     })

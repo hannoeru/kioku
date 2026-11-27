@@ -9,7 +9,7 @@ import type { ImportNoteInput, ImportNoteResult } from './vault/import'
 import type { AuditInput, ContextInput, EditInput, ForgetInput, ListInput, ReadInput, RestoreInput, SearchInput, UnarchiveInput, WriteInput } from './vault/inputs'
 import type { Actor, IndexJob, Note } from './vault/model'
 import type { ReadNote, ReadResult } from './vault/read'
-import type { ContextResult, NoteSummary, SearchResult } from './vault/recall'
+import type { ContextResult, NoteSummary, VaultSearch } from './vault/recall'
 import type { Duplicate, NoteChange, RejectedOp } from './vault/store'
 import { DurableObject } from 'cloudflare:workers'
 import { drizzle } from 'drizzle-orm/durable-sqlite'
@@ -21,8 +21,8 @@ import { noteStatuses, renderNote } from './markdown/note'
 import { driftReportSchema, neverChecked, repairInputSchema, snapshotTableSchema } from './ops/model'
 import { rowPage } from './ops/rows'
 import { describeSecretFindings, scanForSecrets } from './secrets/scan'
-import { applyChunksInputSchema, chunkRows, replaceChunks } from './vault/chunks'
-import { collectionFilesInputSchema, collectionNameSchema, collectionNoteMessage, collectionNotePath, collectionNoteSchema, collectionOf, collectionPlanInputSchema, collectionPutInputSchema, collectionRemoveInputSchema, getCollection, listCollections, sha256Hex } from './vault/collections'
+import { applyChunksInputSchema, chunkRows, replaceChunks, waitingForVectors } from './vault/chunks'
+import { COLLECTION_ADMIN_MESSAGE, collectionFilesInputSchema, collectionNameSchema, collectionNoteMessage, collectionNotePath, collectionNoteSchema, collectionOf, collectionPlanInputSchema, collectionPutInputSchema, collectionRemoveInputSchema, getCollection, listCollections, readOnlyOf, sha256Hex } from './vault/collections'
 import { applyEditOps } from './vault/edit-ops'
 import { auditPage, versionSummaries } from './vault/history'
 import { importNoteInputSchema, parseCollectionFile } from './vault/import'
@@ -41,18 +41,28 @@ export interface SecretRejection { status: 'rejected', message: string, rules: s
 
 export type WriteResult
   = | SecretRejection
-    | { status: 'created', id: string, version: number, path: string, superseded: string[], duplicates: Duplicate[] }
-    | { status: 'duplicates', duplicates: Duplicate[] }
+    | { status: 'created', id: string, version: number, path: string, superseded: string[], duplicates: Duplicate[], meaning_checked: boolean }
+    | { status: 'duplicates', duplicates: Duplicate[], meaning_checked: boolean }
     | { status: 'tombstoned', deleted_at: string, reason: string, duplicates: never[] }
+
+// The current note of a version conflict. The vault refuses a change of a read-only note before it compares versions.
+export type ConflictNote = Note & { read_only: null }
+
+function conflict(current: Note): { status: 'conflict', current: ConflictNote } {
+  return {
+    status: 'conflict',
+    current: { ...current, read_only: null },
+  }
+}
 
 export type EditResult
   = | SecretRejection
     | { status: 'updated' | 'unchanged', id: string, version: number, path: string }
-    | { status: 'conflict', current: Note }
+    | { status: 'conflict', current: ConflictNote }
 
 export type UnarchiveResult
   = | { status: 'unarchived', id: string, version: number, path: string }
-    | { status: 'conflict', current: Note }
+    | { status: 'conflict', current: ConflictNote }
 
 export interface ForgetResult {
   results: { id: string, result: 'archived' | 'deleted' | 'unchanged' | 'not_found' }[]
@@ -229,8 +239,9 @@ export class VaultDurableObject extends DurableObject<Env> {
         : []
     this.refuseReadOnly(supersede.map(old => old.id))
     const duplicates = this.store.duplicates(note.title, note.topic_key, note.vector, new Set(supersede.map(old => old.id)))
+    const meaning_checked = note.vector !== undefined && this.store.hasActiveVectors()
     if (duplicates.length > 0 && note.on_duplicate === 'return')
-      return { status: 'duplicates', duplicates }
+      return { status: 'duplicates', duplicates, meaning_checked }
 
     const { vector: _vector, ...fields } = note
     const committed = this.ctx.storage.transactionSync(() => this.store.create({ ...fields, contentHash: hash }, who, supersede))
@@ -243,6 +254,7 @@ export class VaultDurableObject extends DurableObject<Env> {
       path: created.path,
       superseded: supersede.map(old => old.id),
       duplicates,
+      meaning_checked,
     }
   }
 
@@ -361,7 +373,7 @@ export class VaultDurableObject extends DurableObject<Env> {
       throw new Error(`note ${id} does not exist`)
     this.refuseReadOnly([id])
     if (note.version !== if_version)
-      return { status: 'conflict', current: note }
+      return conflict(note)
 
     const draft = applyEditOps(note.body, ops)
     checkBodySize(draft.body)
@@ -400,7 +412,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     if (!current)
       throw new Error(`note ${id} does not exist`)
     if (current.version !== if_version)
-      return { status: 'conflict', current }
+      return conflict(current)
     const summary = `${ops.map(op => op.op).join(',')}; changed ${changeSummary(change)}`
     const committed = this.ctx.storage.transactionSync(() => this.store.update(current, change, who, 'edit', summary))
     await this.send([committed.job])
@@ -418,11 +430,14 @@ export class VaultDurableObject extends DurableObject<Env> {
 
   // Creates the collection or changes its description. A new collection needs a top-level folder without active notes.
   putCollection(input: CollectionPutInput): CollectionPutResult {
-    const { name, description } = parse(collectionPutInputSchema, input)
+    const { name, description, admin } = parse(collectionPutInputSchema, input)
     const { sql } = this.ctx.storage
     const now = new Date().toISOString()
-    if (getCollection(sql, name)) {
-      if (description !== undefined)
+    const known = getCollection(sql, name)
+    if (!admin && (!known || (description !== undefined && description !== known.description)))
+      return { status: 'forbidden', message: COLLECTION_ADMIN_MESSAGE }
+    if (known) {
+      if (description !== undefined && description !== known.description)
         sql.exec('UPDATE collections SET description = ?, updated_at = ? WHERE name = ?', description, now, name)
       return {
         status: 'ok',
@@ -671,7 +686,7 @@ export class VaultDurableObject extends DurableObject<Env> {
       throw new Error(`note ${id} does not exist. A hard-deleted note cannot be restored, because its versions were deleted with it.`)
     this.refuseReadOnly([id])
     if (note.version !== if_version)
-      return { status: 'conflict', current: note }
+      return conflict(note)
     const old = this.store.version(id, version)
     if (!old)
       throw new Error(`note ${id} does not exist at version ${version}`)
@@ -709,7 +724,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     if (!current)
       throw new Error(`note ${id} does not exist`)
     if (current.version !== if_version)
-      return { status: 'conflict', current }
+      return conflict(current)
     const committed = this.ctx.storage.transactionSync(() => this.store.update(current, change, who, 'restore', `from v${version}; changed ${changeSummary(change)}`))
     await this.send([committed.job])
     return {
@@ -734,6 +749,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     const ranged = (note: Note): ReadNote => ({
       ...note,
       ...sliceBody(note.body, from_line, max_lines),
+      read_only: readOnlyOf(this.ctx.storage.sql, note.path),
     })
     const result = glob === undefined
       ? this.readRefs(refs!, version, ranged)
@@ -808,15 +824,9 @@ export class VaultDurableObject extends DurableObject<Env> {
     const counts = Object.fromEntries(noteStatuses.map(status => [status, 0])) as Record<NoteStatus, number>
     for (const row of this.ctx.storage.sql.exec<{ status: NoteStatus, count: number }>('SELECT status, count(*) AS count FROM notes GROUP BY status'))
       counts[row.status] = row.count
-    // The same test as reconcilePage: a note that gets vectors needs chunks, each with a vector of its current version.
-    const { waiting } = this.ctx.storage.sql.exec<{ waiting: number }>(`SELECT count(*) AS waiting FROM notes n
-      WHERE n.type <> 'task' AND n.status <> 'archived' AND (
-        NOT EXISTS (SELECT 1 FROM chunks c WHERE c.note_id = n.id)
-        OR EXISTS (SELECT 1 FROM chunks c WHERE c.note_id = n.id AND (c.vector IS NULL OR c.embedded_version IS NOT n.version))
-      )`).one()
     return {
       notes: counts,
-      waiting_for_vectors: waiting,
+      waiting_for_vectors: waitingForVectors(this.ctx.storage.sql),
       collections: listCollections(this.ctx.storage.sql).map(({ name, description, files }) => ({ name, description, files })),
     }
   }
@@ -849,7 +859,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     return listNotes(this.ctx.storage.sql, parse(listInputSchema, input))
   }
 
-  search(actor: Actor, input: SearchInput): SearchResult[] {
+  search(actor: Actor, input: SearchInput): VaultSearch {
     parse(actorSchema, actor)
     return searchVault(this.ctx.storage.sql, parse(searchInputSchema, input))
   }
@@ -912,7 +922,7 @@ export class VaultDurableObject extends DurableObject<Env> {
       throw new Error(`note ${id} is ${note.status}, not archived, so there is nothing to un-archive.`)
     this.refuseReadOnly([id])
     if (note.version !== if_version)
-      return { status: 'conflict', current: note }
+      return conflict(note)
     const committed = this.ctx.storage.transactionSync(() => this.store.update(note, { status: 'active' }, who, 'unarchive', reason === undefined
       ? 'status active'
       : `status active: ${reason}`))

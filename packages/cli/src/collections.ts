@@ -7,7 +7,7 @@ import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, posix, resolve } from 'node:path'
 import { defineCommand } from 'citty'
 import { z } from 'zod'
-import { api, callTool, connect } from './connection.ts'
+import { api, callTool, connect, HttpFailure } from './connection.ts'
 import { batches, markdownFiles } from './files.ts'
 import { originArg } from './memory.ts'
 
@@ -100,21 +100,25 @@ async function localFiles(collection: Collection): Promise<{ files: LocalFile[],
     if (!posix.matchesGlob(file.path, collection.glob))
       continue
     const bytes = await readFile(file.full)
-    const sha256 = createHash('sha256').update(bytes).digest('hex')
+    const raw = createHash('sha256').update(bytes).digest('hex')
     if (bytes.byteLength > COLLECTION_FILE_MAX_BYTES) {
-      files.push({ path: file.path, sha256, refused: `the file is ${bytes.byteLength} bytes; the CLI sends at most ${COLLECTION_FILE_MAX_BYTES}` })
+      files.push({ path: file.path, sha256: raw, refused: `the file is ${bytes.byteLength} bytes; the CLI sends at most ${COLLECTION_FILE_MAX_BYTES}` })
       continue
     }
+    let content: string
     try {
-      files.push({
-        path: file.path,
-        sha256,
-        content: decoder.decode(bytes),
-      })
+      content = decoder.decode(bytes)
     }
     catch {
-      files.push({ path: file.path, sha256, refused: 'the file is not UTF-8 text' })
+      files.push({ path: file.path, sha256: raw, refused: 'the file is not UTF-8 text' })
+      continue
     }
+    // The server hashes the text it stores. The decoder drops a byte order mark, so the hash of the raw bytes would never match.
+    files.push({
+      path: file.path,
+      sha256: createHash('sha256').update(content, 'utf8').digest('hex'),
+      content,
+    })
   }
   return {
     files,
@@ -262,7 +266,11 @@ export async function removeCollection(deps: AgentDeps, name: string): Promise<n
   const config = await readConfig(file)
   const [collection] = selected(config, [name])
   const connection = connect(deps.session, collection!.origin, deps.env.KIOKU_TOKEN)
-  const { archived } = await api<{ archived: number }>(deps.session, connection, 'DELETE', route(collection!), { vault: collection!.vault })
+  const { archived } = await api<{ archived: number }>(deps.session, connection, 'DELETE', route(collection!), { vault: collection!.vault }).catch((error: unknown) => {
+    if (error instanceof HttpFailure && error.status === 404)
+      return { archived: 0 }
+    throw error
+  })
   await writeConfig(file, {
     collections: config.collections.filter(entry => entry.name !== name),
   })

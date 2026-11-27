@@ -26,5 +26,5 @@
 - **Mirror**: the Markdown copy of each note in R2. The Queue writes it after each commit.
 - **Personal access token (PAT)**: a bearer token with the `kioku_pat_` prefix, stored hashed, bound to vaults and scopes.
 - **Allowlist**: the numeric GitHub user IDs in `ALLOWED_GITHUB_IDS` that can sign in.
-- **Collection**: a named folder of Markdown files that the owner keeps outside Kioku, in one vault. Its name is its top-level folder, and its notes have the path `<collection>/<relative path without .md>`. `kioku collection sync` sends the changes of the files, from a laptop or from a GitHub Actions workflow. Agents and the API cannot change a collection note.
-- **Collection file**: one file of a collection, kept in the vault as a row of `collection_files` (collection, path, sha256 of the file bytes, note ID). A plan compares the sha256 of each local file with this row to find the files to upload and the files to remove.
+- **Collection**: a named folder of Markdown files that the owner keeps outside Kioku, in one vault. Its name is its top-level folder, and its notes have the path `<collection>/<relative path without .md>`. `kioku collection sync` sends the changes of the files. Agents and the API cannot change a collection note.
+- **Collection file**: one file of a collection, kept in the vault as a row of `collection_files` (collection, path, SHA-256 of the UTF-8 text, note ID). A plan compares the sha256 of each local file with this row to find the files to upload and the files to remove.

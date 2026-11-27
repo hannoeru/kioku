@@ -130,7 +130,7 @@ const compared = computed(() => before.data.value && after.data.value ? { before
         <template #actions-cell="{ row }">
           <div class="text-end">
             <UButton
-              v-if="row.original.version !== props.note.version"
+              v-if="row.original.version !== props.note.version && !props.note.read_only"
               label="Restore"
               icon="i-pixelarticons-undo"
               color="neutral"

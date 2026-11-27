@@ -33,7 +33,11 @@ export const collectionRemoveBody = z.strictObject({
   paths: z.array(filePathSchema).max(COLLECTION_REMOVE_PATHS_MAX),
 })
 
-export const collectionPutInputSchema = collectionPutBody.extend({ name: collectionNameSchema })
+// `admin`: the caller has memory:admin. A new collection and a new description change the server instructions of every connection, so they need it.
+export const collectionPutInputSchema = collectionPutBody.extend({
+  name: collectionNameSchema,
+  admin: z.boolean(),
+})
 export const collectionPlanInputSchema = collectionPlanBody.extend({ name: collectionNameSchema })
 export const collectionFilesInputSchema = collectionFilesBody.extend({ name: collectionNameSchema })
 export const collectionRemoveInputSchema = collectionRemoveBody.extend({ name: collectionNameSchema })
@@ -75,15 +79,27 @@ export interface CollectionFileResult {
 
 export type CollectionPutResult
   = | { status: 'ok', collection: Collection }
-    | { status: 'conflict', message: string }
+    | { status: 'conflict' | 'forbidden', message: string }
 
 // The note path of a collection file: "<collection>/<relative path without .md>".
 export function collectionNotePath(name: string, file: string): string {
   return `${name}/${file.replace(/\.md$/iu, '')}`
 }
 
+// A note that agents and the API cannot change, with the collection file to change instead.
+export interface ReadOnly {
+  collection: string
+  file: string
+}
+
+function collectionFile(name: string, notePath: string): string {
+  return `${notePath.slice(name.length + 1)}.md`
+}
+
+export const COLLECTION_ADMIN_MESSAGE = 'Creating a collection or changing its description needs a token with the memory:admin scope, because the description goes into the server instructions of every connection.'
+
 export function collectionNoteMessage(name: string, notePath: string): string {
-  return `This note comes from the collection ${name}. Change the file ${notePath.slice(name.length + 1)}.md and run kioku collection sync.`
+  return `This note comes from the collection ${name}. Change the file ${collectionFile(name, notePath)} and run kioku collection sync.`
 }
 
 export function listCollections(sql: SqlStorage): Collection[] {
@@ -105,6 +121,16 @@ export function collectionOf(sql: SqlStorage, path: string): string | null {
   return sql.exec('SELECT 1 FROM collections WHERE name = ?', name).toArray().length > 0
     ? name
     : null
+}
+
+export function readOnlyOf(sql: SqlStorage, path: string): ReadOnly | null {
+  const name = collectionOf(sql, path)
+  return name === null
+    ? null
+    : {
+        collection: name,
+        file: collectionFile(name, path),
+      }
 }
 
 export async function sha256Hex(content: string): Promise<string> {

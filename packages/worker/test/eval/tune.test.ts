@@ -90,7 +90,7 @@ describe.runIf(import.meta.env.MODE === 'tune')('ranking weights', () => {
         ranked: instance.search(actor, {
           ...inputs[ranking](query),
           limit: 10,
-        }).map(hit => hit.path),
+        }).results.map(hit => hit.path),
       }))
       const evaluate = (weights: Weights) => {
         Object.assign(RANKING, weights)

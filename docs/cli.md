@@ -17,7 +17,7 @@ pnpm kioku import ~/notes
 Every command that talks to a running Kioku (`search`, `get`, `status`, `collection`, `export` and `import`) uses one rule:
 
 - **Origin:** `--origin <origin>`, else the `KIOKU_ORIGIN` environment variable. The origin is an `https` origin with no path, such as `https://kioku.example.com`. `http` is allowed only for `localhost`.
-- **Token:** the `KIOKU_TOKEN` environment variable, a personal access token (`kioku_pat_…`, [tokens.md](tokens.md)). The CLI never takes a token as an argument, and it replaces the token with `***` in its output. `search`, `get`, `status` and `export` need `memory:read`. `collection add`, `sync` and `remove`, and `import`, need `memory:write`. The token must be bound to each vault that you use.
+- **Token:** the `KIOKU_TOKEN` environment variable, a personal access token (`kioku_pat_…`, [tokens.md](tokens.md)). The CLI never takes a token as an argument, and it replaces the token with `***` in its output. `search`, `get`, `status` and `export` need `memory:read`. `collection sync` and `remove`, and `import`, need `memory:write`. `collection add` needs `memory:admin`, because it creates the collection or changes its description; a later `collection sync` with the same description needs only `memory:write`. The token must be bound to each vault that you use.
 
 ```sh
 export KIOKU_ORIGIN=https://kioku.example.com
@@ -111,7 +111,7 @@ Run `collection add` again with the same name to change the folder, the descript
 
 `collection sync` syncs each collection in the configuration file, or only the named ones:
 
-1. It walks the folder in the same way as `kioku import`: it skips folders whose name starts with `.` and `node_modules`, and it does not follow symbolic links. It keeps the files that match the glob and computes the SHA-256 of each file.
+1. It walks the folder in the same way as `kioku import`: it skips folders whose name starts with `.` and `node_modules`, and it does not follow symbolic links. It keeps the files that match the glob and computes the SHA-256 of the UTF-8 text of each file (a byte order mark at the start is not part of the text).
 2. It sends `PUT /api/collections/<name>` with the description, then `POST /api/collections/<name>/plan` with the path and the SHA-256 of each file. The server returns the files that are new or changed (`upload`) and the files that it knows and that are no longer in the folder (`remove`).
 3. It uploads the `upload` files to `POST /api/collections/<name>/files`, at most 50 files and 8 MiB of JSON in each request.
 4. It sends the `remove` list to `POST /api/collections/<name>/remove`, at most 1,000 paths in each request. The server archives those notes.
@@ -125,7 +125,7 @@ A file is refused when the server refuses it (for example, the body is larger th
 
 ### collection remove
 
-`collection remove <name>` sends `DELETE /api/collections/<name>`: the server archives every note of the collection and deletes the collection. Then the CLI removes the collection from the configuration file. Your files do not change.
+`collection remove <name>` sends `DELETE /api/collections/<name>`: the server archives every note of the collection and deletes the collection. Then the CLI removes the collection from the configuration file. If the server answers 404 (the collection was deleted from another computer, or the vault is new), the CLI still removes it from the configuration file. Your files do not change.
 
 ## kioku init
 

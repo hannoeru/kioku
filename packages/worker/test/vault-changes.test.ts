@@ -27,7 +27,7 @@ describe('forget', () => {
       refs: [id],
     })).notes[0]!
     expect([archived.status, archived.version]).toEqual(['archived', 2])
-    expect(await vault.search(actor, { query: 'Archived plan' })).toEqual([])
+    expect((await vault.search(actor, { query: 'Archived plan' })).results).toEqual([])
     expect((await vault.forget(actor, {
       ids: [id],
       mode: 'archive',
@@ -82,12 +82,12 @@ describe('forget', () => {
       ['chunks', 'note_id'],
     ] as const)
       expect(await table(vault, `SELECT * FROM ${name} WHERE ${column} = ?`, id), name).toEqual([])
-    expect(await vault.search(actor, {
+    expect((await vault.search(actor, {
       query: 'pineapple',
       filters: {
         status: ['active', 'superseded', 'archived'],
       },
-    })).toEqual([])
+    })).results).toEqual([])
     expect(await table(vault, 'SELECT reason FROM tombstones'), 'one tombstone for each of the two versions').toEqual([
       { reason: 'contains a plan' },
       { reason: 'contains a plan' },

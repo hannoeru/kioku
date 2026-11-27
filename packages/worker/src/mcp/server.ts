@@ -6,6 +6,7 @@ import { env } from 'cloudflare:workers'
 import { z } from 'zod'
 import { noteStatuses } from '../markdown/note'
 import { callerFrom, signedIn } from './access'
+import { ownerDescription } from './instructions'
 import { registerNoteResources } from './resources'
 import { vaultOverviews } from './status'
 import { registerMemoryTools } from './tools'
@@ -72,13 +73,15 @@ export function createKiokuServer({ authInfo }: McpRequestContext, instructions:
       const lines = [
         `Signed in as ${output.login} (GitHub ID ${output.githubId}). Scopes: ${output.scopes.join(' ')}. Client: ${client}.`,
         ...output.vaults.map(vault => [
-          `- ${vault.name}${vault.description === ''
-            ? ''
-            : `: ${vault.description}`}`,
+          [
+            `- ${vault.name}.`,
+            ...ownerDescription(vault.description),
+          ].join(' '),
           `  Notes: ${noteStatuses.map(status => `${vault.notes[status]} ${status}`).join(', ')}. Waiting for vectors: ${vault.waiting_for_vectors}.`,
-          ...vault.collections.map(collection => `  Collection ${collection.name} (${collection.files} files, paths ${collection.name}/...)${collection.description === ''
-            ? ''
-            : `: ${collection.description}`}. Read-only; the owner changes the files and runs kioku collection sync.`),
+          ...vault.collections.map(collection => [
+            `  Collection ${collection.name} (${collection.files} files, paths ${collection.name}/...). Read-only; the owner changes the files and runs kioku collection sync.`,
+            ...ownerDescription(collection.description),
+          ].join(' ')),
         ].join('\n')),
       ]
       return {

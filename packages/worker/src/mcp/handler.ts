@@ -24,6 +24,17 @@ async function wantsInstructions(request: Request): Promise<boolean> {
   }
 }
 
+// A failed registry or vault call must not stop the connection, so the client then gets the protocol without the vault lines.
+async function connectionInstructions(vaults: readonly string[]): Promise<string> {
+  try {
+    return serverInstructions(await vaultOverviews(workerEnv, vaults))
+  }
+  catch (error) {
+    console.error('server instructions without vault lines: the vault overview failed', { vaults, error })
+    return serverInstructions([])
+  }
+}
+
 export function mcpApiHandler(publicOrigin: string) {
   const options = {
     route: '/mcp',
@@ -38,7 +49,7 @@ export function mcpApiHandler(publicOrigin: string) {
       if (!hasScopes(auth.scope, ['memory:read']))
         return insufficientScope(auth, ['memory:read'])
       const instructions = await wantsInstructions(request)
-        ? serverInstructions(await vaultOverviews(workerEnv, props.vaults))
+        ? await connectionInstructions(props.vaults)
         : undefined
       return createMcpHandler(context => createKiokuServer(context, instructions), options)(request, env, ctx)
     },

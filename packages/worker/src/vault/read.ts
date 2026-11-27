@@ -1,3 +1,4 @@
+import type { ReadOnly } from './collections'
 import type { Note } from './model'
 import type { IncomingLink, OutgoingLink } from './recall'
 
@@ -7,7 +8,7 @@ export interface LineRange {
   total: number
 }
 
-export type ReadNote = Note & { lines: LineRange, links?: { outgoing: OutgoingLink[], incoming: IncomingLink[] } }
+export type ReadNote = Note & { lines: LineRange, read_only: ReadOnly | null, links?: { outgoing: OutgoingLink[], incoming: IncomingLink[] } }
 
 export interface ReadResult {
   notes: ReadNote[]
@@ -80,6 +81,6 @@ export function globMatcher(glob: string): { prefix: string, test: (path: string
   }
 }
 
-export function wholeNote(note: Note): ReadNote {
+export function wholeNote(note: Note & { read_only: null }): ReadNote {
   return { ...note, lines: sliceBody(note.body, undefined, undefined).lines }
 }

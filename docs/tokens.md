@@ -11,7 +11,7 @@ Use OAuth for interactive clients (claude.ai, ChatGPT, Claude Code in a terminal
 3. Select the scopes:
    - `memory:read`: search and read notes.
    - `memory:write`: also write and edit notes. It includes `memory:read`.
-   - `memory:admin`: also forget notes. It includes `memory:write`.
+   - `memory:admin`: also forget notes, create a collection and change a collection description. It includes `memory:write`.
 4. Select the vaults. In M1 the only vault is `personal`.
 5. Select the expiry: 7, 30, 90 or 365 days. The default is 90 days.
 6. Click **Create token**, then **Copy**. Kioku shows the token only once. Click **I saved the token** to hide it.

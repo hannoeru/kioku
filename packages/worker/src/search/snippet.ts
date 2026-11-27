@@ -19,26 +19,11 @@ function clip(line: string, at: number): string {
     : ''}`
 }
 
-// The body lines of a chunk, found by its first line. A chunk from an older version of the note can be missing from the body.
-function chunkLines(body: string, lines: string[], chunk: string): [number, number] | undefined {
-  const first = chunk.split('\n').map(line => line.trim()).find(line => line.length > 0)
-  const at = first === undefined
-    ? -1
-    : body.indexOf(first)
-  if (at < 0)
-    return undefined
-  const from = body.slice(0, at).split('\n').length - 1
-  return [
-    from,
-    Math.min(lines.length, from + chunk.split('\n').length),
-  ]
-}
-
 // Up to two body lines that contain a term, or the first line. `line` is the 1-based body line of the first snippet line.
-// With the best chunk of a vector hit, only the lines of that chunk count.
-export function snippetOf(body: string, terms: readonly string[], chunk?: string): Snippet {
+// With the line range of the best chunk of a vector hit (0-based, the end excluded), only the lines of that chunk count.
+export function snippetOf(body: string, terms: readonly string[], range?: readonly [number, number]): Snippet {
   const lines = body.split('\n')
-  const [from, to] = (chunk && chunkLines(body, lines, chunk)) || [0, lines.length]
+  const [from, to] = range ?? [0, lines.length]
   const wanted = terms.map(term => term.toLowerCase()).filter(term => term.length > 0)
   const found: { at: number, text: string }[] = []
   let first: number | undefined

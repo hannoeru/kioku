@@ -219,7 +219,7 @@ describe('notes', () => {
     expect(list.next_cursor).toBeNull()
 
     const found = await (await api(session, `/vaults/${vault}/search?q=${word}&tags=ui`)).json<any>()
-    expect(found.notice).toBeUndefined()
+    expect(found.notice, 'the note has no vectors, and other tests share the vault').toMatch(/^\d+ notes? ha(?:s|ve) no vectors yet, so search by meaning can miss/u)
     expect(found.results.map((hit: { id: string }) => hit.id)).toEqual([written.id])
     expect((await api(session, `/vaults/${vault}/search?q=${word}&mode=keyword`)).status).toBe(400)
   })
@@ -560,8 +560,8 @@ describe('hybrid search through REST and MCP', () => {
 
     const rest = await (await api(session, `/vaults/${vault}/search?q=${encodeURIComponent(`release steps ${word}`)}&limit=5`)).json<any>()
     const mcp = await tool(await patConnection(['memory:read'], [vault]), 'memory_search', { query: `release steps ${word}`, limit: 5 })
-    expect(rest.notice).toBeUndefined()
-    expect(mcp.structuredContent.notice).toBeUndefined()
+    expect(rest.notice).toMatch(/^\d+ notes? ha(?:s|ve) no vectors yet/u)
+    expect(mcp.structuredContent.notice).toBe(rest.notice)
     expect(rest.results.map((hit: { id: string }) => hit.id)).toEqual(mcp.structuredContent.results.map((hit: { id: string }) => hit.id))
     expect(rest.results.map((hit: { id: string }) => hit.id)).toContain(vectorOnly.id)
     expect(rest.results.map((hit: { score: number }) => hit.score)).toEqual(mcp.structuredContent.results.map((hit: { score: number }) => hit.score))

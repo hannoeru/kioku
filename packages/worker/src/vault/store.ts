@@ -163,6 +163,13 @@ export class VaultStore {
     return this.db.select().from(notes).where(and(eq(notes.topicKey, topicKey), eq(notes.status, 'active'))).orderBy(sql`${notes.updatedAt} DESC`, sql`${notes.id} DESC`).all().map(toNote)
   }
 
+  // The check by meaning scans the chunk vectors of active notes. Before the first vector exists, it finds nothing.
+  hasActiveVectors(): boolean {
+    return this.sql.exec<{ found: number }>(
+      `SELECT EXISTS (SELECT 1 FROM chunks JOIN notes ON notes.id = chunks.note_id WHERE chunks.vector IS NOT NULL AND ${ACTIVE_NOTES.where}) AS found`,
+    ).one().found === 1
+  }
+
   duplicates(title: string, topicKey: string | undefined, vector: Float32Array | undefined, exclude: Set<string>): Duplicate[] {
     const found = new Map<string, Duplicate>()
     const add = (note: Note, score: number, reason: DuplicateReason) => {

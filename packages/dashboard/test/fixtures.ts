@@ -29,6 +29,7 @@ export function note(overrides: Partial<Note> = {}): Note {
     extra_frontmatter: {},
     body: 'Durable Objects hold the vault.\n',
     content_hash: 'hash',
+    read_only: null,
     links: { outgoing: [], incoming: [] },
     ...overrides,
   }
