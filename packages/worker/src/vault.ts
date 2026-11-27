@@ -676,19 +676,19 @@ export class VaultDurableObject extends DurableObject<Env> {
     const results = this.ctx.storage.transactionSync(() => ids.map((id): ForgetOutcome => {
       const note = this.store.byId(id)
       if (!note)
-        return { id, result: 'not_found' as const }
+        return { id, result: 'not_found' }
       const refusal = this.collectionRefusal(note.path)
       if (refusal !== undefined)
         return { id, result: 'refused', message: refusal }
       if (mode === 'delete') {
         const deleted = this.store.hardDelete(note, who, reason, versionHashes.get(id) ?? [])
         jobs.push(deleted.job, ...deleted.undone.map(change => change.job))
-        return { id, result: 'deleted' as const }
+        return { id, result: 'deleted' }
       }
       if (note.status === 'archived')
-        return { id, result: 'unchanged' as const }
+        return { id, result: 'unchanged' }
       jobs.push(this.store.update(note, { status: 'archived' }, who, 'archive', `status archived: ${reason}`).job)
-      return { id, result: 'archived' as const }
+      return { id, result: 'archived' }
     }))
     await this.send(jobs)
     const until = new Date(Date.now() + RESIDUAL_COPY_DAYS * 86_400_000).toISOString()
