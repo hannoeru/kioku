@@ -514,6 +514,7 @@ describe('forget', () => {
     expect(forgotten.residual_copies).toEqual({
       do_point_in_time_recovery_until: expect.any(String),
       r2_snapshots_until: expect.any(String),
+      github_backup_repository: null,
     })
     await apiError(await api(session, `/notes/${deleted.id}`), 404, 'not_found')
     await apiError(await api(session, `/notes/${deleted.id}/forget`, {

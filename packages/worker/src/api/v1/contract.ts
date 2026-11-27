@@ -1,13 +1,16 @@
 import type { NoteStatus, NoteType } from '../../markdown/note'
+import type { SnapshotSummary } from '../../ops/snapshot'
 import type { EditResult, ForgetResult, ReadNote, UnarchiveResult, WriteResult } from '../../vault'
 import type { Collection } from '../../vault/collections'
 import type { Graph } from '../../vault/graph'
 import type { NoteSummary, SearchResult } from '../../vault/recall'
+import type { BackupSettings, GithubBackupRun, GithubBackupStatus } from '../../vault/settings'
 import { z } from 'zod'
 import { memoryScopes } from '../../auth/scopes'
 import { expiryDays } from '../../tokens/store'
 import { editOpsSchema, forgetReasonSchema, listCursorSchema, listLimitSchema, pathPrefixSchema, searchLimitSchema, searchQuerySchema, searchTagsSchema, sinceSchema, versionSchema } from '../../vault/inputs'
 import { notePathSchema, noteStatusSchema, noteTypeSchema, tagsSchema, titleSchema, topicKeySchema } from '../../vault/model'
+import { backupSettingsPatchSchema } from '../../vault/settings'
 
 export const API_BASE = '/api/v1'
 export const CSRF_HEADER = 'X-Kioku-CSRF'
@@ -56,6 +59,7 @@ export interface SearchNotesResponse {
 }
 
 export type { ConsentClient, ConsentRedirect, ConsentRequest, ConsentResponse, SignInErrorReason } from '../../auth/contract'
+export { CONSENT_PATH, consentDecisionBody, RECOVER_PATH, recoverBody, SIGN_IN_ERROR_PATH } from '../../auth/contract'
 export const graphQuery = z.strictObject({
   status: z.string().transform(value => value.split(',').filter(Boolean)).pipe(z.array(noteStatusSchema).min(1)).optional(),
   type: noteTypeSchema.optional(),
@@ -243,8 +247,33 @@ export interface ImportResult {
   unchanged: number
   skipped: { path: string, reason: 'tombstoned' | 'rejected' | 'duplicate' | 'invalid', message: string }[]
 }
-export { CONSENT_PATH, consentDecisionBody, RECOVER_PATH, recoverBody, SIGN_IN_ERROR_PATH } from '../../auth/contract'
+// GET /snapshots: every snapshot in R2, newest first. A nightly snapshot is <YYYY-MM-DD>.zip, a snapshot taken from
+// POST /snapshots is <YYYY-MM-DD>T<HHMMSS>Z.zip.
+export type { SnapshotKind, SnapshotSummary } from '../../ops/snapshot'
+
 // GET /graph. The notes that match the filters (active by default) as nodes, and the links between them as edges,
 // without duplicates and self links. status is one status or a comma-separated list. Above GRAPH_NODES_MAX notes the most linked
 // stay and truncated is true. unresolved lists each link target without a note and the returned notes that link to it.
 export { GRAPH_NODES_MAX } from '../../vault/graph'
+export interface SnapshotsResponse {
+  snapshots: SnapshotSummary[]
+}
+// POST /snapshots -> 201
+export interface CreateSnapshotResponse {
+  snapshot: SnapshotSummary
+}
+// GET /snapshots/:name: application/zip as an attachment.
+
+// GET /backups: the backup settings and the state of the GitHub backup. `set_up` is false when the Worker has no
+// GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY.
+export type { BackupSettings, GithubBackupRun, GithubBackupStatus, GithubTarget, SnapshotRetention } from '../../vault/settings'
+export interface BackupsResponse {
+  settings: BackupSettings
+  github: GithubBackupStatus & { set_up: boolean }
+}
+// PATCH /backups -> BackupsResponse. `github: null` stops the GitHub backup.
+export const updateBackupsBody = backupSettingsPatchSchema
+// POST /backups/github: one backup run now. 409 when it is not set up, has no repository or is already running.
+export interface GithubBackupResponse {
+  run: GithubBackupRun
+}

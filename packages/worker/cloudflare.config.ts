@@ -28,7 +28,7 @@ const kioku = defineWorker({
   },
   triggers: [
     triggers.queue({ name: 'kioku-index', maxBatchSize: 10, maxRetries: 5 }),
-    // 03:00 in Asia/Tokyo: the nightly snapshot and reconcile (src/ops/).
+    // 03:00 in Asia/Tokyo: the nightly snapshot, snapshot retention, GitHub backup and reconcile (src/ops/).
     triggers.scheduled({ schedule: '0 18 * * *' }),
   ],
 })
@@ -68,6 +68,9 @@ export default defineConfig(({ mode }) => {
         ALLOWED_GITHUB_IDS: bindings.secret(),
         // Optional, so production declares nothing: a declared secret must exist before cf deploy, and an undeclared one is not loaded from .dev.vars.
         BREAK_GLASS_TOKEN: mode !== 'production' && bindings.secret(),
+        // Optional for the same reason: the GitHub App that backs up to GitHub (docs/backups.md).
+        GITHUB_APP_ID: mode !== 'production' && bindings.secret(),
+        GITHUB_APP_PRIVATE_KEY: mode !== 'production' && bindings.secret(),
         VAULT: bindings.durableObject({ worker: kioku, exportName: 'VaultDurableObject' as const }),
         DAILY_LIMITS: bindings.durableObject({ worker: kioku, exportName: 'DailyLimits' as const }),
         BURST_LIMITER: bindings.rateLimit({

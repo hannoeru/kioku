@@ -4,15 +4,19 @@ export type {
   ApiError,
   AuditEntry,
   AuditResponse,
+  BackupsResponse,
   ClientsResponse,
   ClientSummary,
   ConsentRedirect,
   ConsentRequest,
   ConsentResponse,
+  CreateSnapshotResponse,
   CreateTokenResponse,
   DriftReport,
   EditNoteResponse,
   ForgetNoteResponse,
+  GithubBackupResponse,
+  GithubBackupRun,
   GraphResponse,
   HealthResponse,
   ListNotesResponse,
@@ -22,6 +26,8 @@ export type {
   SearchNotesResponse,
   SessionResponse,
   SignInErrorReason,
+  SnapshotsResponse,
+  SnapshotSummary,
   StatusResponse,
   TokensResponse,
   TokenSummary,
@@ -44,6 +50,8 @@ export type ForgetNoteBody = Input<typeof Contract.forgetNoteBody>
 export type UnarchiveNoteBody = Input<typeof Contract.unarchiveNoteBody>
 export type CreateTokenBody = Input<typeof Contract.createTokenBody>
 export type ConsentDecisionBody = Input<typeof Contract.consentDecisionBody>
+export type UpdateBackupsBody = Input<typeof Contract.updateBackupsBody>
+export type SnapshotRetention = Contract.SnapshotRetention
 
 export type EditOp = EditNoteBody['ops'][number]
 export type Note = Contract.NoteResponse['note']
@@ -76,6 +84,7 @@ export const noteStatuses = ['active', 'superseded', 'archived'] as const satisf
 export const listSorts = ['updated', 'created', 'title'] as const satisfies readonly ListSort[]
 export const memoryScopes = ['memory:read', 'memory:write', 'memory:admin'] as const satisfies readonly MemoryScope[]
 export const expiryDays = [7, 30, 90, 365] as const satisfies readonly ExpiryDays[]
+export const retentionDays = [7, 30, 90, 365] as const satisfies readonly NonNullable<SnapshotRetention>[]
 
 type Exhaustive<All, Listed extends readonly unknown[]> = [All] extends [Listed[number]] ? true : never
 export const listsAreExhaustive: [
@@ -84,4 +93,5 @@ export const listsAreExhaustive: [
   Exhaustive<ListSort, typeof listSorts>,
   Exhaustive<MemoryScope, typeof memoryScopes>,
   Exhaustive<ExpiryDays, typeof expiryDays>,
-] = [true, true, true, true, true]
+  Exhaustive<NonNullable<SnapshotRetention>, typeof retentionDays>,
+] = [true, true, true, true, true, true]

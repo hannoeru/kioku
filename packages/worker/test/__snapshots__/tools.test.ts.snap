@@ -1799,13 +1799,23 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
             "do_point_in_time_recovery_until": {
               "type": "string",
             },
+            "github_backup_repository": {
+              "type": [
+                "string",
+                "null",
+              ],
+            },
             "r2_snapshots_until": {
-              "type": "string",
+              "type": [
+                "string",
+                "null",
+              ],
             },
           },
           "required": [
             "do_point_in_time_recovery_until",
             "r2_snapshots_until",
+            "github_backup_repository",
           ],
           "type": "object",
         },

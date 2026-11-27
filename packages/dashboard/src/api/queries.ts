@@ -16,6 +16,8 @@ export const keys = {
   health: ['health'] as const,
   tokens: ['tokens'] as const,
   clients: ['clients'] as const,
+  snapshots: ['snapshots'] as const,
+  backups: ['backups'] as const,
 }
 
 function sessionQuery(api: Api) {

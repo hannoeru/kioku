@@ -69,11 +69,10 @@ describe('forget', () => {
       { id, result: 'deleted' },
       { id: '01JDZ8K4M2QX7V3T9N6B5R1C0A', result: 'not_found' },
     ])
-    for (const until of Object.values(result.residual_copies)) {
-      const days = (Date.parse(until) - before) / 86_400_000
-      expect(days).toBeGreaterThanOrEqual(29.99)
-      expect(days).toBeLessThan(30.01)
-    }
+    const days = (until: string | null) => (Date.parse(until!) - before) / 86_400_000
+    expect(days(result.residual_copies.do_point_in_time_recovery_until)).toBeCloseTo(30, 1)
+    expect(days(result.residual_copies.r2_snapshots_until), 'the default retention of 30 days, plus the night until the job deletes it').toBeCloseTo(31, 1)
+    expect(result.residual_copies.github_backup_repository).toBeNull()
     for (const [name, column] of [
       ['notes', 'id'],
       ['note_versions', 'note_id'],
@@ -98,6 +97,26 @@ describe('forget', () => {
     await runInDurableObject(vault, (_instance, state) => {
       for (const fts of ['notes_fts', 'notes_fts_tri'])
         state.storage.sql.exec(`INSERT INTO ${fts} (${fts}, rank) VALUES ('integrity-check', 1)`)
+    })
+  })
+
+  it('names the GitHub backup repository and no snapshot date when the owner keeps snapshots forever', async () => {
+    const vault = openVault()
+    await vault.updateBackupSettings({
+      snapshot_retention_days: null,
+      github: { repository: 'owner/kioku-backup', branch: 'main' },
+    })
+    const { id } = await created(vault, note('Plan', 'Plan body.'))
+
+    const result = await vault.forget(actor, {
+      ids: [id],
+      mode: 'delete',
+      reason: 'user asked',
+    })
+
+    expect(result.residual_copies).toMatchObject({
+      r2_snapshots_until: null,
+      github_backup_repository: 'owner/kioku-backup',
     })
   })
 })

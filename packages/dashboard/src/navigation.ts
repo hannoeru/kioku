@@ -17,6 +17,11 @@ export const settingsLinks = [
     to: { name: 'clients' },
   },
   {
+    label: 'Backups',
+    icon: 'i-tabler-database-export',
+    to: { name: 'backups' },
+  },
+  {
     label: 'Export',
     icon: 'i-tabler-download',
     to: { name: 'export' },

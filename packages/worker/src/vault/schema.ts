@@ -116,3 +116,11 @@ export const collectionFiles = sqliteTable('collection_files', {
   }),
   index('collection_files_note').on(table.noteId),
 ])
+
+// One row (id 1) of owner settings. With no row, each setting has its default.
+export const settings = sqliteTable('settings', {
+  id: integer('id').primaryKey(),
+  snapshotRetentionDays: integer('snapshot_retention_days'),
+  githubRepository: text('github_repository'),
+  githubBranch: text('github_branch'),
+})

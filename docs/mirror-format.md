@@ -93,7 +93,7 @@ Differences from basic-memory:
 notes/<path>.md     one object per note, the note file above
 ```
 
-Each object has this custom metadata: `id` (the note ID) and `version` (the note version as a decimal string). The content type is `text/markdown; charset=utf-8`. Nothing else is under `notes/`. The nightly snapshots are under their own top-level prefix, `snapshots/`, so that one lifecycle rule can expire them without touching the mirror. See [operations.md](operations.md).
+Each object has this custom metadata: `id` (the note ID) and `version` (the note version as a decimal string). The content type is `text/markdown; charset=utf-8`. Nothing else is under `notes/`. The snapshots are under their own top-level prefix, `snapshots/`, so that the snapshot retention never touches the mirror. See [backups.md](backups.md#snapshots).
 
 ### Why the key is the path
 

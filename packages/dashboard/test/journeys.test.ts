@@ -335,7 +335,7 @@ describe('dashboard journeys', () => {
         results: [
           { id: noteId, result: 'deleted' },
         ],
-        residual_copies: { do_point_in_time_recovery_until: '2026-12-21T09:00:00.000Z', r2_snapshots_until: '2026-12-22T09:00:00.000Z' },
+        residual_copies: { do_point_in_time_recovery_until: '2026-12-21T09:00:00.000Z', r2_snapshots_until: '2026-12-22T09:00:00.000Z', github_backup_repository: 'owner/kioku-backup' },
       })
     const app = await open(`/notes/${noteId}`, server)
     button('Archive or delete').click()
@@ -355,6 +355,7 @@ describe('dashboard journeys', () => {
     expect([
       ...dialog().querySelectorAll('time'),
     ].map(time => time.getAttribute('datetime'))).toEqual(['2026-12-21T09:00:00.000Z', '2026-12-22T09:00:00.000Z'])
+    expect(dialog().textContent).toContain('In owner/kioku-backup until you rewrite its history')
 
     button('Back to notes', dialog()).click()
     await vi.waitFor(() => expect(app.router.currentRoute.value.name).toBe('notes'))
@@ -582,7 +583,7 @@ describe('dashboard journeys', () => {
     const storage = document.body.querySelector('[aria-label="Vault storage"]')?.textContent?.replace(/\s+/g, ' ')
     expect(storage).toContain('Keyword indexes Missing: notes_fts_tri')
     expect(storage).toContain('Applied migrations 7')
-    expect(storage).toContain('Last nightly snapshot None yet')
+    expect(storage).toContain('Last snapshot None yet')
     expect(pageText()).toContain('No reconcile report exists yet.')
   })
 

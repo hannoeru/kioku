@@ -572,8 +572,10 @@ describe('memory_forget', () => {
     })
     const until = Date.parse(result.structuredContent.residual_copies.do_point_in_time_recovery_until)
     expect(until - Date.now()).toBeGreaterThan(29 * 86_400_000)
-    expect(Date.parse(result.structuredContent.residual_copies.r2_snapshots_until)).toBe(until)
+    expect(Date.parse(result.structuredContent.residual_copies.r2_snapshots_until) - until, 'the 30-day snapshot retention ends one night later').toBe(86_400_000)
+    expect(result.structuredContent.residual_copies.github_backup_repository).toBeNull()
     expect(text(result)).toContain('point-in-time recovery until')
+    expect(text(result)).not.toContain('GitHub backup')
     expect((await tool(connection, 'memory_read', {
       ids: [note.id],
     })).structuredContent.missing).toEqual([note.id])

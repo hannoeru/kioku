@@ -16,11 +16,12 @@ import { vaultStub } from '../../vault/stub'
 import { exportResponse } from '../export'
 import { vaultHealth } from '../health'
 import { importFiles, readImportBody } from '../import'
+import { backupRoutes } from './backups'
 import { listClients, revokeClient } from './clients'
 import { auditQuery, createNoteBody, createTokenBody, CSRF_HEADER, editNoteBody, forgetNoteBody, graphQuery, listNotesQuery, restoreNoteBody, searchNotesQuery, unarchiveNoteBody } from './contract'
 import { ApiFailure, toApiFailure } from './errors'
 
-interface V1 {
+export interface V1 {
   Bindings: AuthBindings
   Variables: { session: GithubIdentity }
 }
@@ -30,14 +31,14 @@ type V1Context = Context<V1>
 const safeMethods = new Set(['GET', 'HEAD'])
 const versionParam = z.coerce.number().pipe(versionSchema)
 
-function parsed<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
+export function parsed<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
   const result = schema.safeParse(value)
   if (!result.success)
     throw new ApiFailure('invalid_request', z.prettifyError(result.error))
   return result.data
 }
 
-async function jsonBody<T extends z.ZodType>(c: V1Context, schema: T): Promise<z.output<T>> {
+export async function jsonBody<T extends z.ZodType>(c: V1Context, schema: T): Promise<z.output<T>> {
   if (!c.req.header('Content-Type')?.startsWith('application/json'))
     throw new ApiFailure('invalid_request', 'Send a JSON body with Content-Type: application/json.')
   let value: unknown
@@ -272,6 +273,8 @@ export function apiV1Routes(publicOrigin: string) {
     await revokeClient(c.env.OAUTH_PROVIDER, c.env.OAUTH_KV, c.get('session'), c.req.param('clientId'))
     return c.body(null, 204)
   })
+
+  app.route('/', backupRoutes())
 
   app.all('*', () => {
     throw new ApiFailure('not_found', 'No such API route.')

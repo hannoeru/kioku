@@ -44,3 +44,21 @@ export function formatRelative(iso: string, now = Date.now()): string {
   const [unit, size] = relativeUnits.find(([, size]) => Math.abs(seconds) >= size) ?? ['second', 1]
   return relative.format(Math.round(seconds / size), unit)
 }
+
+const byteUnits = ['bytes', 'KB', 'MB', 'GB'] as const
+const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
+
+export function formatBytes(bytes: number): string {
+  let value = bytes
+  let unit = 0
+  while (value >= 1024 && unit < byteUnits.length - 1) {
+    value /= 1024
+    unit++
+  }
+  return `${decimal.format(value)} ${byteUnits[unit]}`
+}
+
+// The nightly cron (0 18 * * * in UTC) in the local time of the browser.
+export function nightlyTime(): string {
+  return new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(Date.UTC(2026, 0, 1, 18))
+}
