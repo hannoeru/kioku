@@ -1,6 +1,7 @@
 import type { VaultWriter } from './commit'
 import type { Actor, IndexJob } from './model'
 import { z } from 'zod'
+import { sha256Hex } from '../auth/crypto'
 import { noteTypes } from '../markdown/note'
 import { changedFields, commitChange } from './commit'
 import { parseCollectionFile } from './import'
@@ -130,11 +131,6 @@ export function readOnlyOf(sql: SqlStorage, path: string): ReadOnly | null {
         collection: name,
         file: collectionFile(name, path),
       }
-}
-
-export async function sha256Hex(content: string): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(content)))
-  return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
 export const COLLECTION_BODY_MAX_BYTES = 512 * 1024

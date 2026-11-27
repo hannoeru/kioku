@@ -1,3 +1,5 @@
+import { sha256Hex } from '../auth/crypto'
+
 export const CHUNK_MIN_TOKENS = 400
 export const CHUNK_MAX_TOKENS = 800
 
@@ -202,9 +204,6 @@ export function chunkBody(body: string): Chunk[] {
   return chunks
 }
 
-export async function chunkHash(model: string, text: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${model}\n${text}`))
-  return [
-    ...new Uint8Array(digest),
-  ].map(byte => byte.toString(16).padStart(2, '0')).join('')
+export function chunkHash(model: string, text: string): Promise<string> {
+  return sha256Hex(`${model}\n${text}`)
 }

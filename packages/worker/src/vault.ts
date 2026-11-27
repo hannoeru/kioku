@@ -226,12 +226,12 @@ export class VaultDurableObject extends DurableObject<Env> {
   }
 
   private collectionRefusal(path: string | undefined): string | undefined {
-    const name = path === undefined
-      ? null
-      : collectionOf(this.ctx.storage.sql, path)
+    if (path === undefined)
+      return undefined
+    const name = collectionOf(this.ctx.storage.sql, path)
     return name === null
       ? undefined
-      : collectionNoteMessage(name, path!)
+      : collectionNoteMessage(name, path)
   }
 
   private async enqueue(jobs: IndexJob[]): Promise<void> {

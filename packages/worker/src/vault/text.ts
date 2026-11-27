@@ -1,3 +1,5 @@
+import { sha256Hex } from '../auth/crypto'
+
 const encoder = new TextEncoder()
 
 export function byteLength(text: string): number {
@@ -12,11 +14,8 @@ function normalizeBody(body: string): string {
   return body.normalize('NFC').replace(/\r\n?/gu, '\n').split('\n').map(line => line.trimEnd()).join('\n').trim()
 }
 
-export async function contentHash(title: string, body: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(`${normalizeTitle(title)}\n\n${normalizeBody(body)}`))
-  return [
-    ...new Uint8Array(digest),
-  ].map(byte => byte.toString(16).padStart(2, '0')).join('')
+export function contentHash(title: string, body: string): Promise<string> {
+  return sha256Hex(`${normalizeTitle(title)}\n\n${normalizeBody(body)}`)
 }
 
 const SLUG_MAX = 80

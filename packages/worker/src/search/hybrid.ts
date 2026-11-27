@@ -30,19 +30,13 @@ export interface DedupWriteResult {
 
 type Source = NonNullable<WriteInput['source']>
 
-function asError(error: unknown): Error {
-  return error instanceof Error
-    ? error
-    : new Error(String(error))
-}
-
-async function embedOrError(text: string, purpose: string): Promise<number[] | Error> {
+async function tryEmbed(text: string, purpose: string): Promise<number[] | undefined> {
   try {
     return await embedQuery(env.AI, text)
   }
   catch (error) {
     console.error(`semantic ${purpose} failed; using keyword only`, { error })
-    return asError(error)
+    return undefined
   }
 }
 
@@ -57,7 +51,9 @@ async function embedSearch(input: SearchRequest): Promise<EmbeddedSearch> {
     console.error('semantic search failed; using keyword only', { error })
     return {
       vectors: [],
-      notice: `Semantic search failed (${asError(error).message}), so this used keyword search.`,
+      notice: `Semantic search failed (${error instanceof Error
+        ? error.message
+        : String(error)}), so this used keyword search.`,
     }
   }
 }
@@ -98,11 +94,8 @@ export async function hybridSearch(actor: Actor, input: SearchRequest): Promise<
   }
 }
 
-export async function topicVector(topic: string): Promise<number[] | undefined> {
-  const found = await embedOrError(topic, 'topic search')
-  return found instanceof Error
-    ? undefined
-    : found
+export function topicVector(topic: string): Promise<number[] | undefined> {
+  return tryEmbed(topic, 'topic search')
 }
 
 function provenanceSource(source: Source | undefined, actor: Actor): Source {
@@ -116,14 +109,14 @@ function provenanceSource(source: Source | undefined, actor: Actor): Source {
 }
 
 export async function writeWithDedup(actor: Actor, { source, ...input }: Omit<WriteInput, 'vector'>): Promise<DedupWriteResult> {
-  const found = await embedOrError(dedupText(input.title, input.body), 'duplicate check')
+  const vector = await tryEmbed(dedupText(input.title, input.body), 'duplicate check')
   const written = await vaultStub(env).write(actor, {
     ...input,
     source: provenanceSource(source, actor),
-    ...(!(found instanceof Error) && { vector: found }),
+    ...(vector && { vector }),
   })
   return {
     written,
-    embedded: !(found instanceof Error),
+    embedded: vector !== undefined,
   }
 }

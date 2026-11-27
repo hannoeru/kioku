@@ -1,3 +1,5 @@
+import { base64url } from '../auth/crypto'
+
 const API = 'https://api.github.com'
 const API_VERSION = '2026-03-10'
 
@@ -48,10 +50,6 @@ function base64(bytes: Uint8Array): string {
   for (const byte of bytes)
     binary += String.fromCharCode(byte)
   return btoa(binary)
-}
-
-function base64url(bytes: Uint8Array): string {
-  return base64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
 function hex(bytes: ArrayBuffer): string {

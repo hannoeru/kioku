@@ -23,7 +23,14 @@ interface Pushed {
   changed: number
 }
 
-function manifestText(notes: { id: string, path: string, version: number, status: string }[]): string {
+interface ManifestNote {
+  id: string
+  path: string
+  version: number
+  status: string
+}
+
+function manifestText(notes: ManifestNote[]): string {
   return `${JSON.stringify({ format: EXPORT_FORMAT, notes }, null, 2)}\n`
 }
 
@@ -73,7 +80,7 @@ async function commitChanges(env: Env, token: string, repo: Repository, parent: 
       await flush()
   }
 
-  const notes: { id: string, path: string, version: number, status: string }[] = []
+  const notes: ManifestNote[] = []
   for await (const file of exportFiles(env)) {
     await add(file.name, file.data)
     notes.push({
