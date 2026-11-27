@@ -23,7 +23,7 @@ const create = useMutation({
   mutationFn: (name: string) => api.createVault({ name }),
   onSuccess: async ({ vault }) => {
     draft.name = ''
-    toast.add({ title: `Created the vault ${vault.name}.`, color: 'success', icon: 'i-pixelarticons-check' })
+    toast.add({ title: `Created the vault ${vault.name}.`, color: 'success', icon: 'i-tabler-check' })
     await vaultsChanged()
   },
 })
@@ -44,7 +44,7 @@ const saveDescription = useMutation({
   mutationFn: ({ name, text }: { name: string, text: string }) => api.editVault(name, { description: text }),
   onSuccess: async ({ vault }) => {
     describing.value = undefined
-    toast.add({ title: `Saved the description of ${vault.name}.`, color: 'success', icon: 'i-pixelarticons-check' })
+    toast.add({ title: `Saved the description of ${vault.name}.`, color: 'success', icon: 'i-tabler-check' })
     await vaultsChanged()
   },
 })
@@ -52,7 +52,7 @@ const saveDescription = useMutation({
 const setDefault = useMutation({
   mutationFn: (vault: VaultInfo) => api.setDefaultVault(vault.name),
   onSuccess: async (_result, vault) => {
-    toast.add({ title: `${vault.name} is now the default vault.`, color: 'success', icon: 'i-pixelarticons-check' })
+    toast.add({ title: `${vault.name} is now the default vault.`, color: 'success', icon: 'i-tabler-check' })
     await vaultsChanged()
   },
 })
@@ -70,7 +70,7 @@ const setDefault = useMutation({
       <UFormField label="Name" name="name" required class="min-w-56 flex-1">
         <UInput v-model="draft.name" maxlength="32" placeholder="work" autocomplete="off" class="w-full" />
       </UFormField>
-      <UButton type="submit" label="Create vault" icon="i-pixelarticons-plus" :loading="create.isPending.value" class="mt-6" />
+      <UButton type="submit" label="Create vault" icon="i-tabler-plus" :loading="create.isPending.value" class="mt-6" />
     </UForm>
     <QueryError v-if="create.error.value" :error="create.error.value" />
   </UPageCard>
@@ -89,7 +89,7 @@ const setDefault = useMutation({
       <li v-for="vault in vaults.data.value" :key="vault.name" class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <div class="min-w-0 flex-1 text-sm">
           <p class="flex items-center gap-2 font-medium text-highlighted">
-            <UIcon name="i-pixelarticons-database" class="size-4 text-muted" />
+            <UIcon name="i-tabler-database" class="size-4 text-muted" />
             {{ vault.name }}
             <UBadge v-if="vault.default" label="Default" color="primary" variant="subtle" size="sm" />
           </p>
@@ -122,7 +122,7 @@ const setDefault = useMutation({
           label="Edit description"
           color="neutral"
           variant="ghost"
-          icon="i-pixelarticons-pencil"
+          icon="i-tabler-pencil"
           :aria-label="`Edit the description of ${vault.name}`"
           @click="startDescribing(vault)"
         />

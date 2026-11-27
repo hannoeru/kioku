@@ -10,7 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@iconify-json/pixelarticons": "1.2.10",
+    "@iconify-json/tabler": "1.2.47",
     "@nuxt/ui": "4.13.1",
     "@tanstack/vue-query": "5.108.4",
     "diff": "9.0.0",

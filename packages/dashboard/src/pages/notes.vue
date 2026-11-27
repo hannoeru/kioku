@@ -95,7 +95,7 @@ defineShortcuts({
       </div>
       <UEmpty
         v-else-if="items.length === 0"
-        icon="i-pixelarticons-notebook"
+        icon="i-tabler-notebook"
         title="No notes match these filters"
         description="Change a filter, or write a note from an MCP client."
         variant="naked"

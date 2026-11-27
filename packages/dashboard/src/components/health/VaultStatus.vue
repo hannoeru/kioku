@@ -30,14 +30,14 @@ const status = useQuery(() => ({
         v-if="status.data.value.waiting_for_vectors > 0"
         color="warning"
         variant="subtle"
-        icon="i-pixelarticons-clock"
+        icon="i-tabler-clock"
         :title="`${status.data.value.waiting_for_vectors} ${status.data.value.waiting_for_vectors === 1 ? 'note waits' : 'notes wait'} for vectors.`"
         description="Search by meaning cannot find these notes until the Queue embeds them. Keyword search finds them now."
       />
       <UCard variant="subtle" aria-label="Collections">
         <template #header>
           <h2 class="flex items-center gap-2 font-semibold text-highlighted">
-            <UIcon name="i-pixelarticons-folder" class="size-5 text-muted" />
+            <UIcon name="i-tabler-folder" class="size-5 text-muted" />
             Collections
             <UBadge :label="status.data.value.collections.length" color="neutral" variant="subtle" class="ms-auto" />
           </h2>

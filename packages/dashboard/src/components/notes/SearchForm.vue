@@ -27,7 +27,7 @@ watch(() => props.value, (value) => {
   <UForm :schema="schema" :state="draft" class="grid gap-4" role="search" aria-label="Search notes" @submit="emit('search', { ...draft, q: draft.q.trim() })">
     <UFormField label="Search for" name="q">
       <UFieldGroup class="w-full">
-        <UInput v-model="draft.q" type="search" maxlength="1000" autocomplete="off" enterkeyhint="search" icon="i-pixelarticons-search" class="flex-1" size="lg" />
+        <UInput v-model="draft.q" type="search" maxlength="1000" autocomplete="off" enterkeyhint="search" icon="i-tabler-search" class="flex-1" size="lg" />
         <UButton type="submit" label="Search" size="lg" />
       </UFieldGroup>
     </UFormField>

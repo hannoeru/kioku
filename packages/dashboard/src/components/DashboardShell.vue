@@ -22,11 +22,11 @@ const toast = useToast()
 const signOut = useMutation({
   mutationFn: api.signOut,
   onError: (error) => {
-    toast.add({ title: 'Kioku could not sign you out.', description: error.message, color: 'error', icon: 'i-pixelarticons-warning-box' })
+    toast.add({ title: 'Kioku could not sign you out.', description: error.message, color: 'error', icon: 'i-tabler-alert-square-rounded' })
   },
 })
 const userItems: DropdownMenuItem[] = [
-  { label: 'Sign out', icon: 'i-pixelarticons-logout', onSelect: () => signOut.mutate() },
+  { label: 'Sign out', icon: 'i-tabler-logout', onSelect: () => signOut.mutate() },
 ]
 </script>
 

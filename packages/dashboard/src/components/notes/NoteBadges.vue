@@ -13,7 +13,7 @@ const props = defineProps<{ type: NoteType, status: NoteStatus, pinned: boolean,
       <UBadge :label="props.status" :color="props.status === 'archived' ? 'warning' : 'neutral'" variant="subtle" size="sm" />
     </li>
     <li v-if="props.pinned">
-      <UBadge label="pinned" icon="i-pixelarticons-pin" color="primary" variant="subtle" size="sm" />
+      <UBadge label="pinned" icon="i-tabler-pin" color="primary" variant="subtle" size="sm" />
     </li>
     <li v-for="tag in props.tags" :key="tag">
       <UBadge :label="`#${tag}`" color="neutral" variant="soft" size="sm" />

@@ -29,7 +29,7 @@ const actions = computed<ButtonProps[]>(() => {
   <UAlert
     color="error"
     variant="subtle"
-    icon="i-pixelarticons-alert"
+    icon="i-tabler-alert-circle"
     :title="message"
     role="alert"
     :actions="actions"

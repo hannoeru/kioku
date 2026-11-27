@@ -45,7 +45,7 @@ One Worker does all the work. `@cloudflare/workers-oauth-provider` wraps it. `/m
 
 ## Work on the dashboard
 
-- The dashboard is Vue 3 with [Nuxt UI](https://ui.nuxt.com) 4 on Tailwind CSS 4, laid out like the Nuxt UI dashboard template. The theme uses teal as the primary color, neutral grays, a 2 px radius and Pixelarticons icons (`packages/dashboard/plugins.ts`, `packages/dashboard/src/main.css`).
+- The dashboard is Vue 3 with [Nuxt UI](https://ui.nuxt.com) 4 on Tailwind CSS 4, laid out like the Nuxt UI dashboard template. The theme uses teal as the primary color, neutral grays, a 2 px radius and Tabler icons (`packages/dashboard/plugins.ts`, `packages/dashboard/src/main.css`).
 - `pnpm dev` in `packages/worker/` serves the Worker and the dashboard from one Vite server on http://localhost:8788, with hot reload for `packages/dashboard/`.
 - Vite builds the Worker and its assets from `packages/worker/`. So `packages/worker/vite.config.ts` adds the dashboard plugins from `packages/dashboard/plugins.ts`, and `packages/worker/index.html` loads `packages/dashboard/src/main.ts`. `pnpm build` puts the dashboard in the assets of the Build Output, and Workers Builds needs no extra step.
 - Nuxt UI creates some `<style>` elements at runtime, and the Content-Security-Policy blocks them. `packages/dashboard/plugins.ts` turns these off at build time, and `src/main.css` defines the color variables instead. If a Nuxt UI update changes that code, the build stops with a message that names the patch to update.

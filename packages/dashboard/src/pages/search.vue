@@ -80,7 +80,7 @@ function onFilters(next: Filters) {
               <p class="text-highlighted">
                 {{ search.data.value.results.length }} {{ search.data.value.results.length === 1 ? 'result' : 'results' }}.
               </p>
-              <UAlert v-if="search.data.value.notice" color="neutral" variant="subtle" icon="i-pixelarticons-info-box" :title="search.data.value.notice" />
+              <UAlert v-if="search.data.value.notice" color="neutral" variant="subtle" icon="i-tabler-info-square-rounded" :title="search.data.value.notice" />
             </div>
             <ul v-if="search.data.value.results.length" class="divide-y divide-default overflow-hidden rounded-lg border border-default">
               <NoteListItem
@@ -90,12 +90,12 @@ function onFilters(next: Filters) {
                 :to="{ name: 'note', params: { vault, id: item.id } }"
               />
             </ul>
-            <UEmpty v-else icon="i-pixelarticons-zoom-out" title="Nothing matched" description="Try other words." variant="naked" />
+            <UEmpty v-else icon="i-tabler-zoom-out" title="Nothing matched" description="Try other words." variant="naked" />
           </template>
         </template>
         <UEmpty
           v-else
-          icon="i-pixelarticons-search"
+          icon="i-tabler-search"
           title="Search your memory"
           description="Type what you are looking for. Search matches words and meaning, also across languages. Press ⌘K (Ctrl+K) anywhere for a quick lookup."
           variant="naked"

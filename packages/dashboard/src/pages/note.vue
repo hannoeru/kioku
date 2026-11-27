@@ -31,8 +31,8 @@ const unarchive = useMutation({
   mutationFn: (version: number) => api.unarchiveNote(vault.value, id.value, { if_version: version }),
   onSuccess: async (result) => {
     toast.add(result.status === 'unarchived'
-      ? { title: 'Active again.', description: 'Search and agents see this note again.', color: 'success', icon: 'i-pixelarticons-undo' }
-      : { title: 'This note changed. Check it and try again.', color: 'warning', icon: 'i-pixelarticons-warning-box' })
+      ? { title: 'Active again.', description: 'Search and agents see this note again.', color: 'success', icon: 'i-tabler-arrow-back-up' }
+      : { title: 'This note changed. Check it and try again.', color: 'warning', icon: 'i-tabler-alert-square-rounded' })
     await noteChanged(vault.value, id.value)
   },
   onError: (error) => {
@@ -40,16 +40,16 @@ const unarchive = useMutation({
       title: 'Kioku could not un-archive this note.',
       description: error.message,
       color: 'error',
-      icon: 'i-pixelarticons-warning-box',
+      icon: 'i-tabler-alert-square-rounded',
       actions: error instanceof ApiFailure && error.status === 401 ? [signInAgainAction(route.fullPath)] : undefined,
     })
   },
 })
 
 const tabs = computed<NavigationMenuItem[]>(() => [
-  { label: 'Read', icon: 'i-pixelarticons-book-open', name: 'note' },
-  ...(readOnly.value ? [] : [{ label: 'Edit', icon: 'i-pixelarticons-pencil', name: 'note-edit' }]),
-  { label: 'History', icon: 'i-pixelarticons-clock', name: 'note-history' },
+  { label: 'Read', icon: 'i-tabler-book', name: 'note' },
+  ...(readOnly.value ? [] : [{ label: 'Edit', icon: 'i-tabler-pencil', name: 'note-edit' }]),
+  { label: 'History', icon: 'i-tabler-clock', name: 'note-history' },
 ].map(({ name, ...tab }) => ({
   ...tab,
   to: { name, params: { vault: vault.value, id: id.value }, query: route.query },
@@ -65,13 +65,13 @@ const listLink = computed(() => ({ name: 'notes', params: { vault: vault.value }
       <UDashboardNavbar :title="note.data.value?.title ?? 'Note'" :toggle="false" :ui="{ title: 'font-serif text-lg' }">
         <template #leading>
           <UTooltip text="Back to the list">
-            <UButton icon="i-pixelarticons-close" color="neutral" variant="ghost" class="-ms-1.5" :to="listLink" aria-label="Close the note" />
+            <UButton icon="i-tabler-x" color="neutral" variant="ghost" class="-ms-1.5" :to="listLink" aria-label="Close the note" />
           </UTooltip>
         </template>
         <template #right>
           <UTooltip text="Activity of this note">
             <UButton
-              icon="i-pixelarticons-checklist"
+              icon="i-tabler-list-check"
               color="neutral"
               variant="ghost"
               :to="{ name: 'activity', params: { vault }, query: { note_id: id } }"
@@ -81,7 +81,7 @@ const listLink = computed(() => ({ name: 'notes', params: { vault: vault.value }
           <UButton
             v-if="canUnarchive"
             label="Unarchive"
-            icon="i-pixelarticons-undo"
+            icon="i-tabler-arrow-back-up"
             color="neutral"
             variant="outline"
             :loading="unarchive.isPending.value"
@@ -91,7 +91,7 @@ const listLink = computed(() => ({ name: 'notes', params: { vault: vault.value }
           <UButton
             v-if="note.data.value && !readOnly"
             label="Archive or delete"
-            icon="i-pixelarticons-archive"
+            icon="i-tabler-archive"
             color="neutral"
             variant="outline"
             :ui="{ label: 'max-sm:sr-only' }"
@@ -121,7 +121,7 @@ const listLink = computed(() => ({ name: 'notes', params: { vault: vault.value }
             v-if="note.data.value.superseded_by"
             color="warning"
             variant="subtle"
-            icon="i-pixelarticons-sync"
+            icon="i-tabler-refresh"
             title="A newer note replaces this one."
             :actions="[{ label: 'Open the newer note', color: 'warning', variant: 'outline', to: { name: 'note', params: { vault, id: note.data.value.superseded_by } } }]"
             orientation="horizontal"
@@ -130,7 +130,7 @@ const listLink = computed(() => ({ name: 'notes', params: { vault: vault.value }
             v-if="readOnly"
             color="neutral"
             variant="subtle"
-            icon="i-pixelarticons-lock"
+            icon="i-tabler-lock"
             :title="`Read-only: this note comes from the collection ${readOnly.collection}.`"
             :description="`Change the file ${readOnly.file} and run kioku collection sync.`"
           />

@@ -8,22 +8,22 @@ export interface DashboardLinks {
 export const settingsLinks = [
   {
     label: 'Vaults',
-    icon: 'i-pixelarticons-database',
+    icon: 'i-tabler-database',
     to: { name: 'vaults' },
   },
   {
     label: 'Tokens',
-    icon: 'i-pixelarticons-key',
+    icon: 'i-tabler-key',
     to: { name: 'tokens' },
   },
   {
     label: 'Connected clients',
-    icon: 'i-pixelarticons-plug',
+    icon: 'i-tabler-plug',
     to: { name: 'clients' },
   },
   {
     label: 'Export',
-    icon: 'i-pixelarticons-download',
+    icon: 'i-tabler-download',
     to: { name: 'export' },
   },
 ] satisfies NavigationMenuItem[]
@@ -34,25 +34,25 @@ export function dashboardLinks(vault: string, onSelect: () => void): DashboardLi
     main: [
       {
         label: 'Notes',
-        icon: 'i-pixelarticons-notebook',
+        icon: 'i-tabler-notebook',
         to: { name: 'notes', params },
         onSelect,
       },
       {
         label: 'Search',
-        icon: 'i-pixelarticons-search',
+        icon: 'i-tabler-search',
         to: { name: 'search', params },
         onSelect,
       },
       {
         label: 'Activity',
-        icon: 'i-pixelarticons-checklist',
+        icon: 'i-tabler-list-check',
         to: { name: 'activity', params },
         onSelect,
       },
       {
         label: 'Health',
-        icon: 'i-pixelarticons-heart',
+        icon: 'i-tabler-heart',
         to: { name: 'health', params },
         onSelect,
       },
@@ -60,7 +60,7 @@ export function dashboardLinks(vault: string, onSelect: () => void): DashboardLi
     settings: [
       {
         label: 'Settings',
-        icon: 'i-pixelarticons-settings-cog',
+        icon: 'i-tabler-settings',
         to: '/settings',
         type: 'trigger',
         defaultOpen: true,
