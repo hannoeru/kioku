@@ -2,6 +2,7 @@ import { getOAuthApi } from '@cloudflare/workers-oauth-provider'
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { listClients } from '../src/api/v1/clients'
 import worker from '../src/index'
 import { vaultRegistry } from '../src/vault/registry'
 import { Browser, s256 } from './fixtures/http'
@@ -553,6 +554,43 @@ describe('client ID metadata document flow', () => {
       client_name: 'Example CIMD client',
       client_domain: 'client.example',
     })
+  })
+
+  it('keeps the first device signed in when a second device authorizes the same CIMD client and redirect URI', async () => {
+    const clientId = 'https://agent.example/client.json'
+    const redirectUri = 'https://agent.example/callback'
+    mockOutboundFetch({
+      [clientId]: {
+        client_id: clientId,
+        client_name: 'Example agent',
+        redirect_uris: [redirectUri],
+        token_endpoint_auth_method: 'none',
+        grant_types: ['authorization_code', 'refresh_token'],
+        response_types: ['code'],
+      },
+    })
+    const first = await fullSignIn(new Browser(call), clientId, redirectUri)
+    const second = await fullSignIn(new Browser(call), clientId, redirectUri)
+    const refresh = async (refreshToken: string) => call(`${origin}/oauth/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: refreshToken,
+        client_id: clientId,
+        resource,
+      }),
+    })
+    expect((await refresh(first.tokens.refresh_token)).status).toBe(200)
+    expect((await refresh(second.tokens.refresh_token)).status).toBe(200)
+    expect(await listClients(oauthHelpers(), { githubId: owner.id, login: owner.login })).toEqual([
+      expect.objectContaining({
+        clientId,
+        clientName: 'Example agent',
+        clientDomain: 'agent.example',
+        grants: 2,
+      }),
+    ])
   })
 
   it('warns when a CIMD client sends access to a loopback host', async () => {
