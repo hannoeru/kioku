@@ -5,12 +5,16 @@ import { shallowRef } from 'vue'
 import { useApi } from '../../api/client'
 import { keys } from '../../api/queries'
 import ConfirmModal from '../../components/ConfirmModal.vue'
+import CopyButton from '../../components/CopyButton.vue'
 import QueryError from '../../components/QueryError.vue'
 import { formatEpochSeconds } from '../../lib/format'
 
 const api = useApi()
 const toast = useToast()
 const queryClient = useQueryClient()
+
+const setupUrl = `${window.location.origin}/setup`
+const setupSentence = `Read ${setupUrl} and set up Kioku for me.`
 
 const clients = useQuery({ queryKey: keys.clients, queryFn: () => api.clients().then(response => response.clients) })
 const revoking = shallowRef<ClientSummary>()
@@ -35,6 +39,20 @@ function askRevoke(client: ClientSummary) {
 </script>
 
 <template>
+  <UPageCard
+    title="Connect an agent"
+    description="Say this sentence to ChatGPT, Claude or any other agent. The agent reads the setup guide and walks you through each step."
+    variant="subtle"
+  >
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <code class="min-w-0 break-all text-sm text-highlighted" aria-label="Sentence for the agent">{{ setupSentence }}</code>
+      <CopyButton :text="setupSentence" label="Copy the sentence for the agent" />
+    </div>
+    <p class="text-sm text-muted">
+      Setup guide: <a :href="setupUrl" target="_blank" rel="noopener" class="text-primary underline underline-offset-4">{{ setupUrl }}</a>
+    </p>
+  </UPageCard>
+
   <UPageCard
     title="Connected clients"
     description="Apps that you approved with GitHub sign-in, such as Claude or ChatGPT. Revoke an app to end its access. It must ask you for consent again to come back."

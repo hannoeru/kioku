@@ -701,6 +701,26 @@ describe('dashboard journeys', () => {
     await vi.waitFor(() => expect(pageText()).not.toContain('kioku_pat_secret-value'))
     await vi.waitFor(() => expect(app.wrapper.find('button[aria-label="Revoke laptop"]').exists()).toBe(true))
   })
+  it('shows the sentence that starts agent setup on Connected clients and copies it', async () => {
+    const writeText = vi.fn(async () => {})
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      clipboard: { writeText },
+    })
+    const server = new FakeServer().on('GET /api/v1/clients', { clients: [] })
+    await open('/settings/clients', server)
+
+    const setupUrl = `${window.location.origin}/setup`
+    const sentence = `Read ${setupUrl} and set up Kioku for me.`
+    expect(pageText()).toContain('Connect an agent')
+    expect(pageText()).toContain(sentence)
+    expect(document.body.querySelector(`a[href="${setupUrl}"]`)?.textContent).toBe(setupUrl)
+
+    document.body.querySelector<HTMLButtonElement>('button[aria-label="Copy the sentence for the agent"]')!.click()
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(sentence))
+    await vi.waitFor(() => expect(button('Copied').textContent?.trim()).toBe('Copied'))
+  })
+
   it('shows the note counts, the notes waiting for vectors and the collections on Health', async () => {
     const server = new FakeServer()
       .on('GET /api/v1/status', {
