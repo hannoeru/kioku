@@ -10,9 +10,7 @@ export interface Caller {
   scopes: string[]
 }
 
-export function callerFrom(authInfo: AuthInfo | undefined, props: AuthProps | undefined): Caller | undefined {
-  if (!authInfo || !props)
-    return undefined
+export function callerFrom(authInfo: AuthInfo, props: AuthProps): Caller {
   return {
     actor: {
       clientId: authInfo.clientId,
@@ -37,8 +35,6 @@ export function requireScope(caller: Caller, scope: MemoryScope, action: string)
     throw new Error(`Refused: ${action} needs the ${scope} scope, and this connection has only ${caller.scopes.join(' ') || 'no scopes'}. Ask the user to reconnect Kioku with ${scope}, or to use a personal access token that has it.`)
 }
 
-const MEMORY_URL = 'memory://'
-
 export function memoryUrl(path: string): string {
-  return `${MEMORY_URL}${path}`
+  return `memory://${path}`
 }

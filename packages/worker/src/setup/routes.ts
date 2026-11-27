@@ -6,7 +6,7 @@ const SETUP_PATH = '/setup'
 const pages = import.meta.glob<string>('../../../../docs/agents/*.md', { query: '?raw', import: 'default', eager: true })
 
 function slugOf(file: string): string {
-  const name = file.slice(file.lastIndexOf('/') + 1, -'.md'.length)
+  const name = file.slice(0, -'.md'.length)
   if (name === 'setup')
     return ''
   if (name === 'README')
@@ -22,14 +22,15 @@ function servedPath(slug: string): string {
     : `${SETUP_PATH}/${slug}`
 }
 
-const files = Object.entries(pages).map(([file, text]) => ({
-  slug: slugOf(file),
-  text,
-}))
-const slugs = new Map(Object.keys(pages).map(file => [
-  file.slice(file.lastIndexOf('/') + 1),
-  slugOf(file),
-]))
+const files = Object.entries(pages).map(([path, text]) => {
+  const file = path.slice(path.lastIndexOf('/') + 1)
+  return {
+    file,
+    slug: slugOf(file),
+    text,
+  }
+})
+const slugs = new Map(files.map(({ file, slug }) => [file, slug]))
 
 function servedLinks(markdown: string, origin: string): string {
   return markdown.replaceAll(/\]\(([\w.-]+\.md)(#[^)]*)?\)/g, (link, file: string, anchor = '') => {

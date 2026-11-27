@@ -3,13 +3,12 @@ import type { Actor } from '../vault/model'
 import type { ImportResult } from './v1/contract'
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { normalizeClientName } from '../auth/props'
 import { embedBatches } from '../indexer/vectors'
 import { dedupText, embedQueries } from '../search/semantic'
 import { parseImportFile } from '../vault/import'
 import { vaultStub } from '../vault/stub'
 import { byteLength } from '../vault/text'
-import { authenticatePat, noStore, patError, refuseScope } from './pat'
+import { authenticatePat, noStore, patActor, patError, refuseScope } from './pat'
 import { IMPORT_FILE_MAX_BYTES, IMPORT_REQUEST_MAX_BYTES, importBody } from './v1/contract'
 
 type ImportBody = z.output<typeof importBody>
@@ -142,13 +141,7 @@ export function importRoutes() {
     const parsed = await readImportBody(c.req.raw)
     if (!parsed.ok)
       return patError('invalid_request', parsed.message, parsed.status)
-    const actor: Actor = {
-      clientId: `pat:${record.id}`,
-      clientName: normalizeClientName(record.name) ?? `pat:${record.id}`,
-      tokenId: record.id,
-      githubId: record.githubId,
-    }
-    return c.json(await importFiles(c.env, actor, parsed.body), 200, noStore)
+    return c.json(await importFiles(c.env, patActor(record), parsed.body), 200, noStore)
   })
 
   return app

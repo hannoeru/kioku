@@ -57,6 +57,13 @@ interface Commit {
 
 type Files = Map<string, string>
 
+interface TreeEntry {
+  path: string
+  type: string
+  sha: string
+  mode: string
+}
+
 export interface GitHubRequest {
   method: string
   path: string
@@ -159,8 +166,8 @@ export class FakeGitHub {
     return valid && claims.iss === this.key.appId && claims.exp * 1000 > Date.now()
   }
 
-  private treeListing(files: Files, recursive: boolean): Promise<{ path: string, type: string, sha: string, mode: string }[]> {
-    const entries = new Map<string, Promise<{ path: string, type: string, sha: string, mode: string }>>()
+  private treeListing(files: Files, recursive: boolean): Promise<TreeEntry[]> {
+    const entries = new Map<string, Promise<TreeEntry>>()
     for (const [path, sha] of files) {
       const parts = path.split('/')
       for (let depth = 1; depth < parts.length; depth++) {
