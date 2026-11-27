@@ -265,7 +265,7 @@ function joinWithOffsets(raw: string): JoinedText {
   for (let i = 0; i < raw.length; i++) {
     offsets[i] = length
     const char = raw[i]!
-    const marker = afterBreak && (char === '\t' || char === ' ' || char === '>')
+    const marker: boolean = afterBreak && (char === '\t' || char === ' ' || char === '>')
     afterBreak = char === '\n' || marker
     if (marker || /\s/u.test(char)) {
       pending = length > 0
