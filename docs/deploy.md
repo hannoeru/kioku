@@ -82,6 +82,10 @@ The workflow does these checks in sequence:
 
 A failed run sends the GitHub notice for failed workflow runs.
 
+## Placement
+
+The Worker uses [Smart Placement](https://developers.cloudflare.com/workers/configuration/placement/) (`placement: { mode: 'smart' }` in `packages/worker/cloudflare.config.ts`). Most requests make several calls to the vault Durable Object, which has the location hint `apac`, so Cloudflare can run the Worker near it instead of near the client. Static dashboard assets do not run the Worker, so placement does not change them. Cloudflare needs some traffic before it moves the Worker.
+
 ## Durable Object classes
 
 `exports` in `packages/worker/cloudflare.config.ts` declares each Durable Object class, and each deploy reconciles it with the namespaces that exist ([Durable Object class exports](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/)). To delete a class, remove it from the code and its binding, and change its entry to `exports.durableObject({ state: 'deleted' })`. The next deploy deletes the namespace and all of its data, with no prompt. A namespace with no entry fails the deploy with `orphaned_provisioned_namespace`. When the deploy output lists the entry under "Safe to remove from `exports`", remove it.

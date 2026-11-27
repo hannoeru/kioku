@@ -7,6 +7,8 @@ const kioku = defineWorker({
   compatibilityDate: '2026-11-20',
   compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public'],
   observability: { enabled: true },
+  // Runs the Worker near the vault Durable Object (location hint apac), because most requests make several calls to it.
+  placement: { mode: 'smart' },
   assets: {
     notFoundHandling: 'single-page-application',
     runWorkerFirst: [
