@@ -91,6 +91,8 @@ Kioku is my long-term memory, shared by all my AI tools. Use the Kioku connector
 2. Ask: "Remember that I prefer short answers." Open your Kioku dashboard. The new note is at the top of **Notes**.
 3. Open the other app, or a new chat, and ask: "How do I like answers?" The agent finds the note in Kioku.
 
+To let a scheduled task save to Kioku or review it each day, see [scheduled-sync.md](scheduled-sync.md).
+
 ## If something goes wrong
 
 ### The connector does not connect

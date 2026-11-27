@@ -51,6 +51,8 @@ Use the address of your Kioku with `/mcp` at the end, for example `https://kioku
 - **ChatGPT and Claude:** add Kioku as a custom connector, sign in with GitHub, and paste a short text into the app's custom instructions. [docs/chatgpt-and-claude.md](docs/chatgpt-and-claude.md) gives each step and which plans can save.
 - **Scripts and other headless agents:** create a personal access token in the dashboard under Settings, Tokens, then follow [docs/tokens.md](docs/tokens.md).
 
+To save to memory and review it on a schedule in ChatGPT, Claude or Grok, see [docs/scheduled-sync.md](docs/scheduled-sync.md).
+
 To check the connection, ask the agent to call `memory_status`. It names your account and your scopes, and counts your notes.
 
 ## Use the dashboard
@@ -80,6 +82,7 @@ The dashboard shows note text safely: it never runs HTML or scripts from a note 
 - [docs/tokens.md](docs/tokens.md): personal access tokens, the context endpoint and the Claude Code hook.
 - [docs/chatgpt-and-claude.md](docs/chatgpt-and-claude.md): connect ChatGPT and Claude, with custom instructions to paste.
 - [docs/integrations.md](docs/integrations.md): the plugins for Claude Code, Pi, ChatGPT and Codex.
+- [docs/scheduled-sync.md](docs/scheduled-sync.md): scheduled tasks in ChatGPT, Claude and Grok that save to Kioku and review it.
 - [docs/cli.md](docs/cli.md): `kioku init`, `search`, `get`, `status`, `collection`, `import`, `export` and `plugin chatgpt`.
 - [docs/deploy.md](docs/deploy.md): manual deploy, deploy on every push, and the limits on the public sign-in endpoints.
 - [docs/backups.md](docs/backups.md): snapshots, their retention, and the backup to GitHub.
