@@ -97,7 +97,8 @@ export const listSorts = ['updated', 'created', 'title'] as const
 export const listInputSchema = z.strictObject({
   path_prefix: pathPrefixSchema.optional(),
   type: noteTypeSchema.optional(),
-  status: noteStatusSchema.default('active'),
+  status: asList(noteStatusSchema).default(['active']),
+  since: sinceSchema.optional(),
   sort: z.enum(listSorts).default('updated'),
   cursor: listCursorSchema.optional(),
   limit: listLimitSchema.default(20),

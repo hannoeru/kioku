@@ -15,6 +15,7 @@ import type {
   EditVaultResponse,
   ForgetNoteBody,
   ForgetNoteResponse,
+  HealthResponse,
   ListNotesParams,
   ListNotesResponse,
   NoteResponse,
@@ -183,6 +184,7 @@ export function createApi(options: ApiOptions) {
       call<AuditResponse>('GET', `${vaultPath(vault)}/audit`, { query }),
     drift: (vault: string) =>
       call<DriftReport>('GET', `${vaultPath(vault)}/drift`),
+    health: () => call<HealthResponse>('GET', '/health'),
     exportUrl: (vault: string) => `${API_BASE}${vaultPath(vault)}/export`,
     tokens: () => call<TokensResponse>('GET', '/tokens'),
     createToken: (body: CreateTokenBody) => call<CreateTokenResponse>('POST', '/tokens', { body }),

@@ -10,7 +10,7 @@ Kioku (記憶, "memory") gives Claude, ChatGPT, Claude Code, Pi and any other MC
 
 ## What you get
 
-- **One memory for every agent.** Each agent connects to the same `/mcp` endpoint with seven tools: search, read, context, write, edit, list and forget ([docs/tools.md](docs/tools.md)).
+- **One memory for every agent.** Each agent connects to the same `/mcp` endpoint with eight tools: status, search, read, context, write, edit, list and forget ([docs/tools.md](docs/tools.md)).
 - **Search by keyword and by meaning.** A search finds the exact word and also notes that mean the same thing. It works in English and Japanese.
 - **Agents do not overwrite each other.** A write checks for duplicates first. An edit needs the current version, so a second agent gets the new text instead of replacing it.
 - **Full history.** Every change keeps a version. You can compare two versions and restore an old one. Forget archives a note, or deletes it for good.
@@ -58,7 +58,7 @@ Open your Kioku address in a browser and sign in with GitHub.
 
 - **Notes.** Filter by type, status and folder. Open a note to read it with its links, edit it, or see its history. If an agent changes a note while you edit it, the dashboard shows both versions and the differences, and you choose what to keep.
 - **Search** with ⌘K (Ctrl+K on Windows and Linux) from any page.
-- **Activity** shows every change and which agent made it. **Health** shows the result of the nightly check of the search index.
+- **Activity** shows every change and which agent made it. **Health** shows the state of the vault storage and the result of the nightly check of the search index.
 - **Archive or delete** a note from its panel.
 - **Settings.** Create vaults and choose the default one, create and revoke tokens, disconnect an app such as Claude or ChatGPT, and download a vault as a zip.
 

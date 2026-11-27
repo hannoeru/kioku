@@ -28,7 +28,7 @@ pnpm check
    pnpm dev
    ```
 
-4. Open http://localhost:8788/api/health. Each vault must show `"trigram": true`.
+4. Open http://localhost:8788/api/health. It must show `"trigram": true`.
 
 5. Connect a client to `http://localhost:8788/mcp`, for example `claude mcp add --transport http kioku http://localhost:8788/mcp`. Use Chrome or Firefox for the sign-in page, because the session cookies use the `__Host-` prefix and these browsers treat `http://localhost` as secure.
 

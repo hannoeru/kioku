@@ -1,6 +1,6 @@
 ---
 name: kioku-memory
-description: Recall and save the user's long-term memory with the Kioku MCP tools (memory_status, memory_context, memory_search, memory_read, memory_write, memory_edit, memory_forget). Use at the start of a task to recall decisions and preferences, when the user says "remember", "note that", "what do you know about", "what did we decide", or "forget", and when you learn a durable fact, decision or preference that other tools should know.
+description: Recall and save the user's long-term memory with the 8 Kioku MCP tools (memory_status, memory_context, memory_search, memory_read, memory_list, memory_write, memory_edit, memory_forget). Use at the start of a task to recall decisions and preferences, when the user says "remember", "note that", "what do you know about", "what did we decide", or "forget", and when you learn a durable fact, decision or preference that other tools should know.
 ---
 
 # Kioku memory

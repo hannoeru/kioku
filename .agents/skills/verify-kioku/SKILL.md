@@ -25,7 +25,7 @@ Run `$V` with no arguments for the full command list.
 - The plugin's `config` hook sets `PUBLIC_ORIGIN` to `http://localhost:<port>`.
 - The server listens on `127.0.0.1:<port>` with `strictPort`. The Vite cache is in the run's `vite-cache/`, and type generation is off, so the run writes nothing in `packages/worker/`.
 
-It prints the run id only when `/api/health` returns `ok: true`, with `fts` and `trigram` true for every vault. That means the vaults are migrated and usable. Then it records the process groups of the port listener in `run.json`, because Vite runs in a process group of its own. If `cf dev` exits or 120 s pass, it fails, names `dev.log` and gives the `down` command to run.
+It prints the run id only when `/api/health` returns `ok: true`, `trigram: true` and at least one vault. That means the vaults are migrated and usable. Then it records the process groups of the port listener in `run.json`, because Vite runs in a process group of its own. If `cf dev` exits or 120 s pass, it fails, names `dev.log` and gives the `down` command to run.
 
 ## Doctor
 

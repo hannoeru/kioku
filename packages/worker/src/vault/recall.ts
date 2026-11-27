@@ -130,10 +130,20 @@ export function listNotes(sql: SqlStorage, input: ListParams): { items: NoteSumm
   const sort = SORTS[input.sort]
   const filters: NoteFilter[] = [
     {
-      where: 'notes.status = ?',
-      params: [input.status],
+      where: 'notes.status IN (SELECT value FROM json_each(?))',
+      params: [
+        JSON.stringify(input.status),
+      ],
     },
   ]
+  if (input.since) {
+    filters.push({
+      where: 'notes.updated_at >= ?',
+      params: [
+        new Date(input.since).toISOString(),
+      ],
+    })
+  }
   if (input.type) {
     filters.push({
       where: 'notes.type = ?',

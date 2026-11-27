@@ -587,7 +587,7 @@ describe('collection notes are read-only', () => {
     const read = await tool(connection, 'memory_read', {
       ids: ['handbook/onboarding/first-week'],
     })
-    expect(read.structuredContent.notes[0].content.text).toContain('Meet the team')
+    expect(read.structuredContent.notes[0].text).toContain('Meet the team')
 
     const status = await tool(connection, 'memory_status')
     expect(status.structuredContent.vaults[0].collections).toEqual([

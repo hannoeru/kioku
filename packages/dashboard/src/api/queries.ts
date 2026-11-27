@@ -12,6 +12,7 @@ export const keys = {
   note: (vault: string, id: string) => ['note', vault, id] as const,
   audit: (vault: string) => ['audit', vault] as const,
   drift: (vault: string) => ['drift', vault] as const,
+  health: ['health'] as const,
   tokens: ['tokens'] as const,
   clients: ['clients'] as const,
 }

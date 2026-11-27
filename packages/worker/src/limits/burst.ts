@@ -5,6 +5,7 @@ const burstRoutes = new Set([
   '/authorize',
   '/login',
   '/recover',
+  '/api/health',
 ])
 const periodSeconds = 60
 

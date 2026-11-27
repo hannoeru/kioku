@@ -223,8 +223,8 @@ async function up() {
 
 function isReady(body) {
   try {
-    const { ok, vaults } = JSON.parse(body)
-    return ok === true && Array.isArray(vaults) && vaults.length > 0 && vaults.every(vault => vault.fts === true && vault.trigram === true)
+    const { ok, trigram, vaults } = JSON.parse(body)
+    return ok === true && trigram === true && vaults > 0
   }
   catch {
     return false

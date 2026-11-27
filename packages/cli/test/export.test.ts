@@ -70,6 +70,17 @@ describe('exportVault', () => {
     await expect(exportVault(f.session, { origin: 'https://kioku.example.com', token: 't', cwd })).rejects.toThrow(/refused KIOKU_TOKEN \(401\).*memory:read.*https:\/\/kioku\.example\.com\/settings\/tokens/)
   })
 
+  it('shows the message of a JSON error, not the raw body', async () => {
+    const f = fake()
+    f.http('/api/export', () => Response.json({ error: 'forbidden', message: 'Vault "work" is not available to this token. Available vaults: personal.' }, { status: 403 }))
+    await expect(exportVault(f.session, {
+      origin: 'https://kioku.example.com',
+      token: 't',
+      vault: 'work',
+      cwd: scratch(),
+    })).rejects.toThrow('GET https://kioku.example.com/api/export?vault=work returned HTTP 403: Vault "work" is not available to this token. Available vaults: personal.')
+  })
+
   it('needs KIOKU_TOKEN', async () => {
     const f = fake()
     await expect(exportVault(f.session, {

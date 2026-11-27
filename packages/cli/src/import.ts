@@ -1,7 +1,7 @@
 import type { Session } from './session.ts'
 import { readFile, stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { connect } from './connection.ts'
+import { connect, failureMessage } from './connection.ts'
 import { BATCH_FILES, batches, ignoredDirectory, markdownFiles } from './files.ts'
 import { readZip } from './zip.ts'
 
@@ -143,7 +143,7 @@ export async function importNotes(session: Session, options: ImportOptions): Pro
         : ''}. Create one at ${origin}/settings/tokens.`)
     }
     if (!response.ok)
-      throw new Error(`POST ${url} returned HTTP ${response.status}: ${(await response.text()).slice(0, 300)}. Batches before this one are imported; run the import again to continue, because notes that exist are reported as unchanged or duplicate.`)
+      throw new Error(`POST ${url} returned HTTP ${response.status}: ${await failureMessage(response)}. Batches before this one are imported; run the import again to continue, because notes that exist are reported as unchanged or duplicate.`)
     const part = await response.json() as ImportResult
     result.created += part.created
     result.unchanged += part.unchanged

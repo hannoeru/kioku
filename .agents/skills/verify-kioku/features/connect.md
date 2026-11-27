@@ -24,7 +24,7 @@ Preconditions:
 
 - Baseline from the README. The token from `$V token $RUN` exists.
 
-- **Health.** Run `$V http $RUN GET /api/health`. The body is `{"ok":true,"vault":{"fts":true,"trigram":true,"migrations":3}}`.
+- **Health.** Run `$V http $RUN GET /api/health`. The body is `{"ok":true,"trigram":true,"vaults":1}`, with no vault names. The dashboard gets the state of each vault from `GET /api/v1/health` with a session.
 - **Challenge.** Run `$V http $RUN POST /mcp`. The status is `401`, and `WWW-Authenticate` holds `resource_metadata="<origin>/.well-known/oauth-protected-resource/mcp", scope="memory:read memory:write"`.
 - **Discovery.** Run `$V http $RUN GET /.well-known/oauth-authorization-server`. The JSON has `client_id_metadata_document_supported: true`, `registration_endpoint: <origin>/oauth/register` and `code_challenge_methods_supported: ["S256"]`.
 - **Register.** Run `$V http $RUN POST /oauth/register -H 'content-type: application/json' -d '{"client_name":"Verify <b>Client</b>","redirect_uris":["http://127.0.0.1:9999/cb"],"token_endpoint_auth_method":"none"}'`. The status is `201`, with a `client_id`.

@@ -6,6 +6,7 @@ import { Hono } from 'hono'
 import { collectionRoutes } from './api/collections'
 import { contextRoutes } from './api/context'
 import { exportRoutes } from './api/export'
+import { publicHealth } from './api/health'
 import { importRoutes } from './api/import'
 import { reindexRoutes } from './api/reindex'
 import { API_BASE } from './api/v1/contract'
@@ -19,7 +20,6 @@ import { registrationCap, signInCap } from './limits/daily'
 import { mcpApiHandler } from './mcp/handler'
 import { resolvePersonalAccessToken, withPersonalAccessTokenAuth } from './tokens/resolve'
 import { registeredVaults, vaultNames } from './vault/registry'
-import { vaultStub } from './vault/stub'
 
 export { DailyLimits } from './limits/daily'
 export { VaultDurableObject } from './vault'
@@ -29,17 +29,7 @@ const publicOrigin = parsePublicOrigin(env.PUBLIC_ORIGIN)
 const resource = `${publicOrigin}/mcp`
 
 const app = new Hono<{ Bindings: AuthBindings }>()
-app.get('/api/health', async (c) => {
-  const vaults = await Promise.all((await registeredVaults(c.env)).map(async ({ name, default: isDefault }) => ({
-    name,
-    default: isDefault,
-    ...await vaultStub(c.env, name).health(),
-  })))
-  return c.json({
-    ok: vaults.every(vault => vault.fts && vault.trigram),
-    vaults,
-  })
-})
+app.get('/api/health', async c => c.json(await publicHealth(c.env)))
 app.use('/authorize', signInCap)
 app.use('/login', signInCap)
 app.route('/', authRoutes(publicOrigin))

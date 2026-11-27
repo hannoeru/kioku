@@ -12,6 +12,7 @@ export type {
   EditNoteResponse,
   EditVaultResponse,
   ForgetNoteResponse,
+  HealthResponse,
   ListNotesResponse,
   NoteResponse,
   NoteVersionResponse,

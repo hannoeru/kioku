@@ -41,7 +41,7 @@ The chunk hash is the SHA-256 of `@cf/baai/bge-m3`, a newline, and the embedded 
 
 1. Load the note and its chunk rows from the vault Durable Object. The rows tell which chunk hashes already have a stored vector. The vectors stay in the vault.
 2. Cut the chunks and hash them. If the rows hold these chunks with a vector each, at this note version, stop. A repeated job makes no AI call and no write.
-3. Embed only the chunk hashes that have no stored vector. One AI call takes at most 32 texts and about 16,000 estimated tokens. Workers AI refuses a bge-m3 request with more than 60,000 tokens in total. A change of status, type or path, and a chunk that moved to a new position, need no AI call.
+3. Embed only the chunk hashes that have no stored vector. One AI call takes at most 32 texts and about 16,000 estimated tokens. Workers AI refuses a bge-m3 request with more than 60,000 tokens, counted as the number of texts times the tokens of the longest text. A change of status, type or path, and a chunk that moved to a new position, need no AI call.
 4. Send the chunks and the new vectors through `applyChunks`. The vault Durable Object accepts them only for the current note version. It takes the vector of each other chunk from its old row with the same hash, and replaces the rows of the note in one transaction.
 
 If `applyChunks` answers `stale`, a newer version was committed while the job ran, or a hash lost its stored vector. The consumer loads the note again and starts over, at most three times. If it answers `not_found`, the note was deleted while the job ran, and there is nothing to do.

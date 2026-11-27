@@ -4,13 +4,12 @@ import type { ImportResult } from './v1/contract'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { normalizeClientName } from '../auth/props'
-import { hasScopes } from '../auth/scopes'
 import { embedBatches } from '../indexer/vectors'
 import { dedupText, embedQueries } from '../search/semantic'
 import { parseImportFile } from '../vault/import'
 import { vaultStub } from '../vault/stub'
 import { byteLength } from '../vault/text'
-import { authenticatePat, noStore, plainText } from './pat'
+import { authenticatePat, noStore, patError, refuseVault } from './pat'
 import { IMPORT_FILE_MAX_BYTES, IMPORT_REQUEST_MAX_BYTES, importBody } from './v1/contract'
 
 type ImportBody = z.output<typeof importBody>
@@ -140,13 +139,12 @@ export function importRoutes() {
       return access
     const { record } = access
     const vault = c.req.query('vault') ?? record.vaults[0]!
-    if (!hasScopes(record.scopes, ['memory:write']))
-      return plainText('This token does not have the memory:write scope.', 403)
-    if (!record.vaults.includes(vault))
-      return plainText(`Vault ${JSON.stringify(vault)} is not available to this token. Available vaults: ${record.vaults.join(', ')}.`, 403)
+    const refused = refuseVault(record, 'memory:write', vault)
+    if (refused)
+      return refused
     const parsed = await readImportBody(c.req.raw)
     if (!parsed.ok)
-      return c.text(parsed.message, parsed.status, noStore)
+      return patError('invalid_request', parsed.message, parsed.status)
     const actor: Actor = {
       clientId: `pat:${record.id}`,
       clientName: normalizeClientName(record.name) ?? `pat:${record.id}`,
