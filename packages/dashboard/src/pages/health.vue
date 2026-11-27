@@ -65,7 +65,7 @@ const clean = computed(() => groups.value.every(group => group.ids.length === 0)
               {{ vaultHealth.migrations }}
             </dd>
             <dt class="text-muted">
-              Last nightly snapshot
+              Last snapshot
             </dt>
             <dd class="text-highlighted">
               <time v-if="vaultHealth.last_snapshot_at" :datetime="vaultHealth.last_snapshot_at">{{ formatDateTime(vaultHealth.last_snapshot_at) }}</time>

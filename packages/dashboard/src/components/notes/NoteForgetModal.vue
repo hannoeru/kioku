@@ -89,7 +89,7 @@ async function onOpenChange(value: boolean) {
           </div>
           <div>
             <dt class="text-sm text-muted">
-              Nightly R2 snapshots
+              R2 snapshots
             </dt>
             <dd class="font-medium text-highlighted tabular">
               <time v-if="deleted.r2_snapshots_until" :datetime="deleted.r2_snapshots_until">{{ formatDate(deleted.r2_snapshots_until) }}</time>
@@ -148,7 +148,7 @@ async function onOpenChange(value: boolean) {
           </h3>
           <p class="text-sm text-muted">
             Kioku removes the note, its versions, its search index entries and its Markdown copy. A tombstone stops an import from bringing it back.
-            Backup copies stay for up to 30 days: Durable Object recovery and the nightly R2 snapshots. After the delete, this window shows the exact dates.
+            Backup copies stay for a time: Durable Object recovery for 30 days, the R2 snapshots for the snapshot retention, and the Git history of a GitHub backup until you rewrite it. After the delete, this window shows the dates.
           </p>
           <UFormField label="Reason" name="reason" required>
             <UInput v-model="remove.reason" maxlength="500" class="w-full" data-field="delete-reason" />

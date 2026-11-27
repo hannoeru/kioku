@@ -19,7 +19,7 @@ Kioku uses the [`cf` CLI](https://developers.cloudflare.com/cf/) and `packages/w
 2. **Create one GitHub App** at GitHub, Settings, Developer settings, GitHub Apps, New GitHub App:
    - Callback URLs: `<origin>/oauth/github/callback` and `http://localhost:8788/oauth/github/callback`. One app can hold both, so local development and production share it.
    - Installable: only on this account.
-   - Webhook: clear Active. Leave every permission at No access.
+   - Webhook: clear Active. Leave every permission at No access. The GitHub backup needs one more permission later ([backups.md](backups.md#set-up-the-github-backup)).
    - Copy the Client ID and generate a client secret.
 
 3. **Write the secrets** to a file outside the repository, in `.env` format:

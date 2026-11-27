@@ -1,12 +1,12 @@
 # Operations
 
-Each night a cron trigger runs two jobs: a snapshot and a reconcile. The code is in `packages/worker/src/ops/`.
+Each night a cron trigger runs four steps: a snapshot, the snapshot retention, the GitHub backup and a reconcile. The code is in `packages/worker/src/ops/` and `packages/worker/src/backup/`.
 
 ## Schedule
 
 The cron trigger in `packages/worker/cloudflare.config.ts` is `0 18 * * *`. Workers cron uses UTC, so the jobs start at 03:00 in Asia/Tokyo.
 
-The `scheduled` handler in `packages/worker/src/index.ts` calls `runNightly`. It writes the snapshot first, then runs the reconcile. When one step fails, the other step still runs. The handler logs each failure (`nightly snapshot failed` or `nightly reconcile failed`) and then throws, so Workers Logs shows the invocation as failed.
+The `scheduled` handler in `packages/worker/src/index.ts` calls `runNightly`. It writes the snapshot first, then deletes the snapshots older than the retention, then runs the GitHub backup ([backups.md](backups.md#github-backup)), then the reconcile. When one step fails, the other steps still run. The handler logs each failure (`nightly snapshot failed`, `nightly retention failed`, `nightly github_backup failed` or `nightly reconcile failed`) and then throws, so Workers Logs shows the invocation as failed. Without the GitHub App secrets or a repository, the GitHub backup step does nothing and does not fail.
 
 A daily cron on Workers Paid gets up to 15 minutes of CPU time. Workers Free gives a cron 10 ms of CPU time, which is not enough for these jobs.
 
@@ -18,7 +18,7 @@ The snapshot is one zip file in the `MIRROR` bucket:
 snapshots/<YYYY-MM-DD>.zip
 ```
 
-The date is the UTC date of the scheduled time. A second run on the same date writes the same key and replaces the file, so there is one snapshot for each day.
+The date is the UTC date of the scheduled time. A second run on the same date writes the same key and replaces the file, so there is one nightly snapshot for each day. A snapshot taken now from the Backups page has the key `snapshots/<YYYY-MM-DD>T<HHMMSS>Z.zip` and the same content ([backups.md](backups.md#snapshots)).
 
 | Zip entry | Content |
 | --- | --- |
@@ -30,6 +30,7 @@ The date is the UTC date of the scheduled time. A second run on the same date wr
 | `observations.jsonl` | One line for each row of `observations` |
 | `collections.jsonl` | One line for each row of `collections`: the name, the description and the time of the last change of each collection |
 | `collection_files.jsonl` | One line for each row of `collection_files`: the file path, the SHA-256 and the note ID of each collection file |
+| `settings.jsonl` | The row of `settings`: the snapshot retention and the repository and branch of the GitHub backup |
 | `manifest.json` | `format` (1), `created_at`, `migrations` (the number of applied Drizzle migrations) and `counts` (the number of notes and of rows in each JSONL file) |
 
 Each JSONL line is one table row as a JSON object. The keys are the SQLite column names, and the values are the stored values without change. Thus `frontmatter_json`, `actor` and `tags_json` stay JSON text inside the JSON line. The order is the SQLite `rowid` order. The snapshot does not include `chunks`, because the indexer makes them again from the bodies. It does not include the FTS tables, because they follow `notes`. A test in `packages/worker/test/ops.test.ts` compares the snapshot tables with the tables of the vault, so a new table must go into the snapshot or into the list of tables that the vault makes again.
@@ -46,28 +47,7 @@ The pages are separate RPC calls, not one transaction. A write during the snapsh
 
 ### Retention
 
-The design keeps snapshots for 30 days. An R2 lifecycle rule on the `snapshots/` prefix deletes them. Kioku does not create the rule. The owner applies it once.
-
-`cf r2 buckets lifecycle update` replaces all the rules of the bucket. So first read the current rules:
-
-```sh
-cf r2 buckets lifecycle get kioku-mirror
-```
-
-A new bucket has one rule, `Default Multipart Abort Rule`. The command below keeps that rule and adds the snapshot rule. If `get` shows other rules, add them to the array too.
-
-```sh
-cf r2 buckets lifecycle update kioku-mirror --rules '[
-  {"id":"Default Multipart Abort Rule","enabled":true,"conditions":{},"abortMultipartUploadsTransition":{"condition":{"type":"Age","maxAge":604800}}},
-  {"id":"Expire snapshots after 30 days","enabled":true,"conditions":{"prefix":"snapshots/"},"deleteObjectsTransition":{"condition":{"type":"Age","maxAge":2592000}}}
-]' --force
-```
-
-`--force` confirms the replace. Without it, `cf` asks for confirmation, and in a non-interactive shell it prints `Aborted.` and exits 0 without changing anything.
-
-Add `--dry-run` to see the request before you send it. `2592000` seconds is 30 days. Run `cf r2 buckets lifecycle get kioku-mirror` again to make sure that both rules are there. The rule does not touch `notes/`.
-
-The forget tool tells the user that snapshots keep deleted content until 30 days after the delete. That is true only when this rule exists.
+Kioku keeps each snapshot for the retention that the owner sets on the Backups page: 7, 30, 90 or 365 days, or forever. The default is 30 days. After the snapshot, the nightly job deletes the older snapshots. [backups.md](backups.md#retention) explains it, and how to remove an R2 lifecycle rule on `snapshots/`, which must not exist next to the retention.
 
 ## Reconcile
 

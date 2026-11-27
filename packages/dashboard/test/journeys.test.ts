@@ -583,7 +583,7 @@ describe('dashboard journeys', () => {
     const storage = document.body.querySelector('[aria-label="Vault storage"]')?.textContent?.replace(/\s+/g, ' ')
     expect(storage).toContain('Keyword indexes Missing: notes_fts_tri')
     expect(storage).toContain('Applied migrations 7')
-    expect(storage).toContain('Last nightly snapshot None yet')
+    expect(storage).toContain('Last snapshot None yet')
     expect(pageText()).toContain('No reconcile report exists yet.')
   })
 

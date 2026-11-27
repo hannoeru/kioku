@@ -16,7 +16,8 @@ Kioku (記憶, "memory") gives Claude, ChatGPT, Claude Code, Pi and any other MC
 - **Full history.** Every change keeps a version. You can compare two versions and restore an old one. Forget archives a note, or deletes it for good.
 - **A dashboard** on your own domain to browse, edit and search notes, review what each agent changed, and manage tokens and connected apps.
 - **Collections.** Make a folder of Markdown files a read-only collection. `kioku collection sync` sends only the changed files, from your computer or from a GitHub Actions workflow on each push. Every agent can search and read the collection, but only you change it ([docs/collections.md](docs/collections.md)).
-- **Your data stays yours.** Each note is a Markdown file with frontmatter. Kioku keeps a copy of every note in R2 and a zip snapshot every night. You can export everything as a zip at any time, and import a folder of Markdown notes.
+- **Your data stays yours.** Each note is a Markdown file with frontmatter. Kioku keeps a copy of every note in R2. You can export everything as a zip at any time, and import a folder of Markdown notes.
+- **Backups.** Each night Kioku saves a zip snapshot of the vault in R2 and keeps it as long as you choose, from 7 days to forever. It can also commit your notes as Markdown files to a GitHub repository, nightly or when you select Back up now. Download a snapshot or start a backup from Settings, Backups ([docs/backups.md](docs/backups.md)).
 - **Private by default.** Only the GitHub accounts on your allowlist can sign in. Kioku refuses notes that contain API keys, tokens or private keys ([docs/secret-scanning.md](docs/secret-scanning.md)).
 
 ## Get started
@@ -61,7 +62,7 @@ Open your Kioku address in a browser and sign in with GitHub.
 - **Graph** shows each note as a dot and each link as a line. Drag the background to move, scroll or pinch to zoom, and drag a note to pin it. Point to a note to see its title and its neighbors, and click it to open it. Color the notes by type or by folder, filter them, and show unresolved links. "Show in graph" on a note opens its local graph: only the notes within 1 to 3 links of it.
 - **Activity** shows every change and which agent made it. **Health** shows the state of the vault storage, the note counts, the notes that wait for vectors, the collections with their file counts and last change, and the result of the nightly check of the search index.
 - **Archive or delete** a note from its panel.
-- **Settings.** Create and revoke tokens, disconnect an app such as Claude or ChatGPT, and download all notes as a zip.
+- **Settings.** Create and revoke tokens, disconnect an app such as Claude or ChatGPT, manage snapshots and the GitHub backup, and download all notes as a zip.
 
 The dashboard shows note text safely: it never runs HTML or scripts from a note and never loads images from one. It loads nothing from other sites.
 
@@ -70,7 +71,7 @@ The dashboard shows note text safely: it never runs HTML or scripts from a note 
 - **Import** a folder or zip of Markdown notes with `pnpm kioku import` ([docs/cli.md](docs/cli.md#kioku-import)). It works with Obsidian vaults and basic-memory notes.
 - **Export** all notes as a zip from Settings, Export, or with `pnpm kioku export`.
 - **Keep a Git repository in step**: a GitHub Actions workflow runs `kioku collection add` on each push, so a folder of the repository is a collection ([docs/collections.md](docs/collections.md#keep-a-repository-folder-in-step)).
-- **Backups.** Each night Kioku writes a zip snapshot of the vault to your R2 bucket ([docs/operations.md](docs/operations.md#snapshot)).
+- **Backups.** Each night Kioku writes a zip snapshot of the vault to your R2 bucket, and commits the notes to your GitHub repository when you set it up ([docs/backups.md](docs/backups.md)).
 
 ## Documentation
 
@@ -81,7 +82,8 @@ The dashboard shows note text safely: it never runs HTML or scripts from a note 
 - [docs/integrations.md](docs/integrations.md): the plugins for Claude Code, Pi, ChatGPT and Codex.
 - [docs/cli.md](docs/cli.md): `kioku init`, `search`, `get`, `status`, `collection`, `import`, `export` and `plugin chatgpt`.
 - [docs/deploy.md](docs/deploy.md): manual deploy, deploy on every push, and the limits on the public sign-in endpoints.
-- [docs/operations.md](docs/operations.md): nightly snapshots and checks, and how to get back in if GitHub sign-in breaks.
+- [docs/backups.md](docs/backups.md): snapshots, their retention, and the backup to GitHub.
+- [docs/operations.md](docs/operations.md): the nightly jobs and checks, and how to get back in if GitHub sign-in breaks.
 - [docs/mirror-format.md](docs/mirror-format.md): the Markdown file format.
 - [docs/secret-scanning.md](docs/secret-scanning.md): what counts as a secret.
 - [docs/vectors.md](docs/vectors.md) and [docs/eval.md](docs/eval.md): how search by meaning works and how its quality is tested.
