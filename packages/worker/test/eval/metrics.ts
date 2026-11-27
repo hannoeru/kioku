@@ -88,6 +88,55 @@ export function modeReport(runs: QueryRun[]): ModeReport {
   }
 }
 
+export interface BaselineScore {
+  recallAt5: number
+  mrr: number
+}
+
+export interface ModeBaseline {
+  overall: BaselineScore
+  byKind: Partial<Record<QueryKind, BaselineScore>>
+}
+
+export type Baseline = Record<string, ModeBaseline>
+
+function baselineScore({ recallAt5, mrr }: Score): BaselineScore {
+  return { recallAt5, mrr }
+}
+
+export function baselineOf(reports: Record<string, ModeReport>): Baseline {
+  return Object.fromEntries(Object.entries(reports).map(([mode, report]) => [
+    mode,
+    {
+      overall: baselineScore(report.overall),
+      byKind: Object.fromEntries(Object.entries(report.byKind).map(([kind, found]) => [
+        kind,
+        baselineScore(found),
+      ])),
+    },
+  ]))
+}
+
+// Each recall@5 and MRR of `current` that is below the same value of `baseline`, as `mode kind metric current < baseline`.
+export function belowBaseline(current: Baseline, baseline: Baseline): string[] {
+  const drops: string[] = []
+  for (const [mode, expected] of Object.entries(baseline)) {
+    const found = current[mode]
+    const scores: [string, BaselineScore, BaselineScore | undefined][] = [
+      ['overall', expected.overall, found?.overall],
+      ...Object.entries(expected.byKind).map(([kind, score]): [string, BaselineScore, BaselineScore | undefined] => [kind, score, found?.byKind[kind as QueryKind]]),
+    ]
+    for (const [label, want, got] of scores) {
+      for (const metric of ['recallAt5', 'mrr'] as const) {
+        const value = got?.[metric] ?? 0
+        if (value < want[metric])
+          drops.push(`${mode} ${label} ${metric} ${value.toFixed(3)} < ${want[metric].toFixed(3)}`)
+      }
+    }
+  }
+  return drops
+}
+
 export interface LabeledPair {
   duplicate: boolean
   score: number | null

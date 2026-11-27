@@ -18,8 +18,14 @@ export const duplicateReasons = [
   'title',
   'similar_title',
   'similar_meaning',
+  'nearby_meaning',
 ] as const
 export type DuplicateReason = typeof duplicateReasons[number]
+
+// A nearby_meaning note is a hint: it does not stop a write with on_duplicate "return".
+export function blocksWrite(duplicate: Duplicate): boolean {
+  return duplicate.reason !== 'nearby_meaning'
+}
 
 export interface Duplicate {
   id: string
@@ -70,6 +76,7 @@ export interface Committed {
 const SIMILAR_TITLE_MIN = 0.6
 const SIMILAR_TITLE_HITS = 5
 export const SIMILAR_MEANING_MIN = 0.75
+export const SIMILAR_MEANING_HINT_MIN = 0.7
 export const SIMILAR_MEANING_HITS = 10
 const ACTIVE_NOTES = { where: `notes.status = 'active'`, params: [] }
 
@@ -208,11 +215,15 @@ export class VaultStore {
       ? nearestNotes(this.sql, [vector], ACTIVE_NOTES, SIMILAR_MEANING_HITS)[0]!
       : []
     for (const { id, score } of similar) {
-      const note = score >= SIMILAR_MEANING_MIN
+      const note = score >= SIMILAR_MEANING_HINT_MIN
         ? this.byId(id)
         : undefined
-      if (note)
+      if (!note)
+        continue
+      if (score >= SIMILAR_MEANING_MIN)
         add(note, Math.round(score * 100) / 100, 'similar_meaning')
+      else if (!found.has(note.id))
+        add(note, Math.round(score * 100) / 100, 'nearby_meaning')
     }
     return [
       ...found.values(),

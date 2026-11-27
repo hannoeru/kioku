@@ -2,7 +2,7 @@ import type { EvalQuery } from './types'
 import { describe, expect, it } from 'vitest'
 import { corpus } from './corpus'
 import { dedupProbes } from './dedup'
-import { modeReport, recallAt, reciprocalRank, thresholdSweep } from './metrics'
+import { belowBaseline, modeReport, recallAt, reciprocalRank, thresholdSweep } from './metrics'
 import { queries } from './queries'
 
 function query(relevant: string[], kind: EvalQuery['kind'] = 'exact'): EvalQuery {
@@ -57,6 +57,37 @@ describe('ranking metrics', () => {
     expect(report.byKind.paraphrase).toEqual({ queries: 1, recallAt5: 1, mrr: 0.5 })
     expect(report.byKind.negative).toBeUndefined()
     expect(report.negative).toEqual({ queries: 2, empty: 1, meanTop5: 1 })
+  })
+
+  it('lists each overall and per-kind value that is below the baseline, and a mode or kind that the run lost as 0', () => {
+    const baseline = {
+      hybrid: {
+        overall: { recallAt5: 0.9, mrr: 0.8 },
+        byKind: {
+          exact: { recallAt5: 1, mrr: 1 },
+          paraphrase: { recallAt5: 0.5, mrr: 0.5 },
+        },
+      },
+      typed: {
+        overall: { recallAt5: 0.9, mrr: 0.9 },
+        byKind: {},
+      },
+    }
+    expect(belowBaseline({
+      hybrid: {
+        overall: { recallAt5: 0.95, mrr: 0.79 },
+        byKind: {
+          exact: { recallAt5: 1, mrr: 1 },
+        },
+      },
+    }, baseline)).toEqual([
+      'hybrid overall mrr 0.790 < 0.800',
+      'hybrid paraphrase recallAt5 0.000 < 0.500',
+      'hybrid paraphrase mrr 0.000 < 0.500',
+      'typed overall recallAt5 0.000 < 0.900',
+      'typed overall mrr 0.000 < 0.900',
+    ])
+    expect(belowBaseline(baseline, baseline)).toEqual([])
   })
 
   it('computes precision and recall of duplicate flags at each threshold', () => {

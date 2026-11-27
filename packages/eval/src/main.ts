@@ -11,6 +11,7 @@ const MAX_ROUNDS = 3
 
 const root = resolve(import.meta.dirname, '../../..')
 const cachePath = join(root, 'packages/worker/test/eval/embeddings.json')
+const baselinePath = join(root, 'packages/worker/test/eval/baseline.json')
 const docPath = join(root, 'docs/eval.md')
 const cfBinary = join(root, 'packages/worker/node_modules/.bin/cf')
 
@@ -32,7 +33,6 @@ function runEval(): { status: number, stdout: string } {
 }
 
 async function main(): Promise<number> {
-  const embed = cfEmbed(cfBinary)
   for (let round = 1; round <= MAX_ROUNDS; round++) {
     console.log(`eval run ${round}`)
     const run = runEval()
@@ -52,6 +52,10 @@ async function main(): Promise<number> {
           : ''}`)
         console.log(`wrote the results to ${docPath}`)
       }
+      if (output.baseline) {
+        await writeFile(baselinePath, `${JSON.stringify(output.baseline, null, 2)}\n`)
+        console.log(`wrote the baseline to ${baselinePath}`)
+      }
       if (run.status !== 0)
         console.log(run.stdout)
       return run.status
@@ -59,8 +63,8 @@ async function main(): Promise<number> {
     const missing = [
       ...new Set(output.missing),
     ]
-    console.log(`embedding ${missing.length} texts that the cache does not have with ${cfBinary} ai run`)
-    const vectors = await embedAll(missing, embed, done => console.log(`  ${done}/${missing.length}`))
+    console.log(`embedding ${missing.length} texts that the cache does not have with ${cfBinary} ai run ${cache.model}`)
+    const vectors = await embedAll(missing, cfEmbed(cfBinary, cache.model), done => console.log(`  ${done}/${missing.length}`))
     missing.forEach((text, index) => {
       cache.vectors[textKey(text)] = encodeVector(vectors[index]!)
     })

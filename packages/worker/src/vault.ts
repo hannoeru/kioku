@@ -32,7 +32,7 @@ import { actorSchema, NOTE_BODY_MAX_BYTES } from './vault/model'
 import { GLOB_NOTES_MAX, globMatcher, SKIPPED_PATHS_MAX, sliceBody } from './vault/read'
 import { buildContext, listNotes, noteLinks, searchVault } from './vault/recall'
 import * as schema from './vault/schema'
-import { VaultStore } from './vault/store'
+import { blocksWrite, VaultStore } from './vault/store'
 import { VAULT_NAME } from './vault/stub'
 import { byteLength, contentHash } from './vault/text'
 
@@ -262,7 +262,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     this.refuseReadOnly(supersede.map(old => old.id))
     const duplicates = this.store.duplicates(note.title, note.topic_key, note.vector, new Set(supersede.map(old => old.id)))
     const meaning_checked = note.vector !== undefined && this.store.hasActiveVectors()
-    if (duplicates.length > 0 && note.on_duplicate === 'return')
+    if (duplicates.some(blocksWrite) && note.on_duplicate === 'return')
       return { status: 'duplicates', duplicates, meaning_checked }
 
     const { vector: _vector, ...fields } = note

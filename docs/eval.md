@@ -9,13 +9,14 @@ The retrieval eval measures how well `memory_search` finds the notes that answer
 1. Write the corpus into a new vault through the vault Durable Object `write` method, with `on_duplicate: "create"`. This is the commit path with supersession. The Worker-side lookup for similar meaning does not run here, because every corpus note must be written.
 2. Run the real Queue consumer (`worker.queue`) on the index jobs that the writes sent. It cuts the notes into chunks, embeds them and writes the vectors.
 3. Send each query to the real `memory_search` tool over `/mcp` with a personal access token, four times: `keyword` (one `lex` item with the query text), `vector` (one `vec` item), `hybrid` (the plain `query`) and `typed` (the fixed `searches` of the query, see [Typed searches](#typed-searches)). Check that no result has a `notice`, so a fallback to keyword search cannot pass unseen. Take the paths of the first 10 results.
-4. For each dedup pair, embed `dedupText(title, body)` and run `nearestNotes` in the vault over the active notes, the same scan that `memory_write` makes, and record the score of the existing note. Then send the pair to `memory_write` with `on_duplicate: "return"` and check that it flags the existing note as `similar_meaning` exactly when that score is at least `SIMILAR_MEANING_MIN`.
+4. For each dedup pair, embed `dedupText(title, body)` and run `nearestNotes` in the vault over the active notes, the same scan that `memory_write` makes, and record the score of the existing note. Then send the pair to `memory_write` with `on_duplicate: "return"` and check that it flags the existing note as `similar_meaning` exactly when that score is at least `SIMILAR_MEANING_MIN`, and as `nearby_meaning` exactly when the score is from `SIMILAR_MEANING_HINT_MIN` to less than `SIMILAR_MEANING_MIN`.
 5. Compute the metrics and print the tables.
 6. Fail when one of these gates fails:
    - Hybrid recall@5 or hybrid MRR is lower than keyword-only, over all positive queries.
    - Hybrid recall@5 or hybrid MRR is lower than keyword-only on the `exact` or the `short_ja` queries, where keyword search is strong.
    - Typed recall@5 or typed MRR is lower than hybrid, over all positive queries or on the `exact` or the `short_ja` queries.
-   - A labeled non-duplicate reaches `SIMILAR_MEANING_MIN`.
+   - A labeled non-duplicate reaches `SIMILAR_MEANING_MIN` or `SIMILAR_MEANING_HINT_MIN`.
+   - A recall@5 or an MRR of a mode, over all positive queries or for one kind, is lower than its value in `baseline.json`. These floors catch a change that makes all modes worse together, which the comparisons between modes do not catch.
 
 The run takes about 10 seconds.
 
@@ -37,6 +38,7 @@ All data is in `packages/worker/test/eval/`:
 | `queries.ts` | 102 queries. Each names the paths of the active notes that answer it, and has a fixed list of typed searches. |
 | `dedup.ts` | 30 labeled pairs for the duplicate check: 15 restatements of a corpus note and 15 notes on the same subject that state a different fact. |
 | `embeddings.json` | The bge-m3 embedding of every text that the eval sends to Workers AI. |
+| `baseline.json` | The recall@5 and MRR of each mode, over all positive queries and for each kind, from the last `pnpm eval`. The eval fails when a value is lower. |
 
 The query kinds:
 
@@ -71,7 +73,7 @@ Run from the repository root:
 pnpm eval
 ```
 
-`packages/eval` runs the eval test and reads the texts that the cache did not have. It embeds them with `cf ai run @cf/baai/bge-m3` on the account of your `cf` sign-in (`cf auth login`), 50 texts for each call. Then it runs the eval again. When nothing is missing, it removes the vectors that the run did not use, writes `embeddings.json`, and writes the result tables below. Commit `embeddings.json` and this file together.
+`packages/eval` runs the eval test and reads the texts that the cache did not have. It embeds them with `cf ai run` and the model that `embeddings.json` names in `model` (`@cf/baai/bge-m3`), on the account of your `cf` sign-in (`cf auth login`), 50 texts for each call. Then it runs the eval again. When nothing is missing, it removes the vectors that the run did not use, writes `embeddings.json`, writes `baseline.json` from the run, and writes the result tables below. Commit the three files together. A drop below the old baseline fails the run, but `pnpm eval` still writes the new baseline, so an intended drop shows in the diff of `baseline.json`.
 
 Workers AI bills the embedding calls in neurons: bge-m3 costs 1,075 neurons for each million input tokens. A full refill of about 380 texts is less than 60,000 tokens, so less than 65 neurons, far below the free 10,000 neurons a day. A run with a current cache makes no AI call.
 
@@ -147,6 +149,8 @@ Each row is the best weight set for that floor. Kioku uses 0.4, the highest floo
 
 **Dedup.** The highest labeled non-duplicate scores 0.662 (a farewell lunch for a person with a note of their own), and the lowest duplicate scores 0.665. A false positive stops a write, so the threshold leaves a margin above the highest non-duplicate. `SIMILAR_MEANING_MIN` is 0.75: precision 1.000, recall 0.600. At 0.80 the recall is 0.400, and at 0.70 it is 0.933 with a margin of only 0.04.
 
+**Dedup hint.** A note from 0.70 (`SIMILAR_MEANING_HINT_MIN`) to less than 0.75 comes back as `nearby_meaning` and does not stop the write. A false hint costs less than a false block, but the floor still stays above every labeled non-duplicate. At 0.70 the precision is 1.000 and the recall is 0.933 (14 of 15 restatements get a hint or a block). 0.67 gives the same recall with a margin of only 0.008 above the highest non-duplicate, so Kioku uses 0.70.
+
 ## Rerank experiment (M4)
 
 The design allows an optional rerank of the top 20 with a Workers AI reranker, behind a flag, if the eval shows a gain. The eval shows no gain, so Kioku does not rerank. Commit `76516d4 (branch `experiments/rerank`)` (branch `feat/m4-rerank`, kept outside `main`) holds the reference implementation that gave these numbers.
@@ -198,6 +202,46 @@ Negative queries kept the same 4.7 mean false hits in the top 5.
 3. Run `pnpm eval`. After the embeddings are current, it scores the missing pairs with `cf ai run`, one call for each query. A full refill is about 1,200 pairs in about 100 calls, at most about 170 neurons for `bge-reranker-base`.
 4. Run `pnpm eval:tune` and read the held-out rows. Ship the rerank only if held-out recall@5 and MRR both improve and no keyword-strong kind drops. Otherwise update this section with the new numbers.
 
+## Embedding model experiment
+
+`@cf/qwen/qwen3-embedding-0.6b` is the default embedding model of AI Search. It has 1,024 dimensions like bge-m3, an 8,192-token context and the same price for each token. Its input has `queries` with an `instruction` and `documents` without one, and it takes at most 32 texts in one call. The eval ran it in place of bge-m3 in November 2026. Kioku keeps bge-m3.
+
+**Method.** Commit `6113578` (branch `exp-qwen3`, kept outside `main`) holds the code. The Worker sent the chunks, the dedup text and the import dedup text as `documents`, and the plain query, each `vec` and `hyde` item and the topic as `queries` with the instruction. The fake AI keyed a query by its instruction and its text. `pnpm eval` filled a new cache (379 texts), and `pnpm eval:tune` searched the weights again with three more floors (0.2, 0.25 and 0.3), because qwen3 gives lower scores than bge-m3. Three query variants ran: the default instruction of the model ("Given a web search query, retrieve relevant passages that answer the query"), no instruction (queries sent as documents), and an instruction for Kioku ("Given a question, a name or a few keywords in English or Japanese, retrieve the personal memory notes that answer it"). All runs used less than about 110 neurons.
+
+**Tune results.** Each row is the weight set that the tune queries picked. The held-out columns are the 29 positive held-out queries.
+
+| Model and query input | Weights picked | Held-out hybrid R@5 | Held-out hybrid MRR | Negative false hits in the top 5 (hybrid) |
+| --- | --- | --- | --- | --- |
+| bge-m3 (shipped) | kw 1, vec 4, k 5, min 0.4 | 0.897 | 0.907 | 4.7 |
+| qwen3, default instruction | kw 0.5, vec 2, k 5, min 0.35 | 0.810 | 0.850 | 2.5 |
+| qwen3, no instruction | kw 0.5, vec 0.8, k 5, min 0.4 | 0.845 | 0.850 | 4.3 |
+| qwen3, Kioku instruction | kw 0.5, vec 2, k 5, min 0.4 | 0.810 | 0.815 | 2.1 |
+
+No qwen3 weight set reaches the bge-m3 held-out MRR. The best held-out row of the grid (default instruction, kw 0.5, vec 1, k 5, min 0.2) gives 0.914 and 0.872, with 4.9 negative false hits.
+
+**Held-out queries by kind.** bge-m3 with the shipped weights, against qwen3 with the default instruction and its tuned weights:
+
+| Query kind | Queries | bge-m3 hybrid R@5 / MRR | qwen3 hybrid R@5 / MRR | bge-m3 typed R@5 / MRR | qwen3 typed R@5 / MRR |
+| --- | --- | --- | --- | --- | --- |
+| exact | 8 | 1.000 / 1.000 | 1.000 / 1.000 | 1.000 / 1.000 | 1.000 / 1.000 |
+| paraphrase | 8 | 0.875 / 0.775 | 0.625 / 0.643 | 0.875 / 0.813 | 1.000 / 0.817 |
+| cross_lingual | 9 | 0.833 / 0.901 | 0.944 / 0.944 | 0.833 / 0.889 | 1.000 / 0.917 |
+| short_ja | 4 | 0.875 / 1.000 | 0.500 / 0.750 | 0.875 / 1.000 | 0.500 / 0.750 |
+| all positive | 29 | 0.897 / 0.907 | 0.810 / 0.850 | 0.897 / 0.914 | 0.931 / 0.889 |
+
+qwen3 is better on cross-lingual queries and on typed recall. It is worse on the two-character Japanese queries (all 12 queries: hybrid R@5 0.625 against 0.875) and on plain paraphrase queries (all 26: hybrid R@5 0.808 against 0.923).
+
+**Negatives and dedup.** qwen3 gives fewer false hits to negative queries (hybrid 2.5 against 4.7 in the top 5), because its floor removes more of them. Dedup is worse: the lowest duplicate scores 0.620 and the highest non-duplicate 0.666, so no threshold separates them. At 0.70 the recall is 0.800 against 0.933 for bge-m3, and at 0.65 the precision is 0.933 with a recall of 0.933.
+
+**Conclusion.** The gate was that held-out recall@5 and MRR do not drop on any kind, and that negatives and dedup do not get worse. qwen3 drops held-out hybrid recall@5 and MRR on paraphrase and short_ja queries, drops held-out typed MRR overall, and makes dedup worse. Kioku keeps bge-m3.
+
+**Repeat the experiment** for a new embedding model:
+
+1. Start a branch from `main` and port the role code from `6113578` (`git show 6113578`): the `EmbedRole` argument of `embedTexts` in `packages/worker/src/semantic/embed.ts` and its callers, the input shapes in `packages/worker/test/fakes/semantic.mjs`, and the instruction key in `packages/eval`.
+2. Set `EMBEDDING_MODEL` to the new model, and replace `embeddings.json` with `{ "model": "<model>", "dimensions": 1024, "vectors": {} }`. Check the input shape and the batch limit on its model page.
+3. Run `pnpm eval` to fill the cache, then `pnpm eval:tune`, and add floor values to its grid if the model scores lower or higher than bge-m3.
+4. Ship the model only if the held-out recall@5 and MRR do not drop on any kind, and negatives and dedup do not get worse. Then retune `RANKING` and `SIMILAR_MEANING_MIN`, and reindex each vault after the deploy (`POST /api/reindex`), because the chunk hash includes the model name. Otherwise update this section with the new numbers.
+
 ## Results
 
 <!-- eval:results -->
@@ -244,6 +288,6 @@ Negative queries kept the same 4.7 mean false hits in the top 5.
 | 0.85 | 5 | 1.000 | 0.333 |
 | 0.90 | 0 | - | 0.000 |
 
-SIMILAR_MEANING_MIN is 0.75. Pair scores (duplicate, score): d01 dup 0.739, d02 dup 0.853, d03 dup 0.878, d04 dup 0.665, d05 dup 0.756, d06 dup 0.850, d07 dup 0.745, d08 dup 0.888, d09 dup 0.798, d10 dup 0.747, d11 dup 0.863, d12 dup 0.717, d13 dup 0.842, d14 dup 0.737, d15 dup 0.795, x01 not 0.447, x02 not 0.568, x03 not -, x04 not 0.567, x05 not 0.484, x06 not 0.662, x07 not 0.556, x08 not 0.618, x09 not 0.482, x10 not -, x11 not 0.491, x12 not -, x13 not 0.524, x14 not 0.566, x15 not 0.515.
+SIMILAR_MEANING_MIN is 0.75 and SIMILAR_MEANING_HINT_MIN is 0.7. Pair scores (duplicate, score): d01 dup 0.739, d02 dup 0.853, d03 dup 0.878, d04 dup 0.665, d05 dup 0.756, d06 dup 0.850, d07 dup 0.745, d08 dup 0.888, d09 dup 0.798, d10 dup 0.747, d11 dup 0.863, d12 dup 0.717, d13 dup 0.842, d14 dup 0.737, d15 dup 0.795, x01 not 0.447, x02 not 0.568, x03 not -, x04 not 0.567, x05 not 0.484, x06 not 0.662, x07 not 0.556, x08 not 0.618, x09 not 0.482, x10 not -, x11 not 0.491, x12 not -, x13 not 0.524, x14 not 0.566, x15 not 0.515.
 
 <!-- /eval:results -->

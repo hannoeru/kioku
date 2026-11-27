@@ -101,11 +101,12 @@ Creates a note, or supersedes one. Annotations: not read-only, not destructive, 
 - Arguments: `title`, `body`, `type`; `tags`, `path`, `topic_key`; `supersedes` (an ID) or `supersede_topic: true` (with `topic_key`); `on_duplicate` (`return` or `create`, default `return`); `source`; `pinned`.
 - Output: `{ status, message, vault, id?, version?, path?, url?, superseded?, duplicates[], deleted_at?, rules? }`.
 - `status` is one of:
-  - `created`: the note is written. `duplicates` lists similar notes that `on_duplicate: "create"` let through.
-  - `duplicates`: nothing is written. `duplicates` lists the candidates with `score` and `reason` (`topic_key`, `title`, `similar_title` or `similar_meaning`).
+  - `created`: the note is written. `duplicates` lists similar notes that `on_duplicate: "create"` let through, and the `nearby_meaning` notes. If one of them says the same thing, update it with `memory_edit` or replace it with `supersedes`.
+  - `duplicates`: nothing is written. `duplicates` lists the candidates with `score` and `reason` (`topic_key`, `title`, `similar_title`, `similar_meaning` or `nearby_meaning`).
 - Dedup has two parts:
   - Keyword dedup finds the same `topic_key`, the same title (case-insensitive), or a title with trigram similarity of 0.6 or more. It does not catch short Japanese title variants such as 東京の天気 and 東京の天気予報.
   - Semantic dedup catches them. Before the write, the Worker embeds the title and the first paragraph of the body and sends the vector with the write. The vault Durable Object scores the chunk vectors of the active notes and adds each note with a cosine score of 0.75 or more (`SIMILAR_MEANING_MIN` in `packages/worker/src/vault/store.ts`) with reason `similar_meaning`.
+  - A note with a cosine score from 0.7 (`SIMILAR_MEANING_HINT_MIN`) to less than 0.75 gets reason `nearby_meaning`. It is a hint: it does not stop the write, so a result with only `nearby_meaning` notes has status `created`. A note that a keyword reason already found keeps that reason. In the retrieval eval, no labeled non-duplicate scores 0.7 or more, and 14 of the 15 labeled restatements do ([eval.md](eval.md#duplicate-detection-similar_meaning)).
 - If the embedding fails, the write continues with keyword dedup only, and `message` says so. If no active note of the vault has a chunk vector, semantic dedup cannot find anything, and `message` says that only keyword dedup ran.
 - A note gets its vectors from the Queue job, a few seconds after its write. If two writes of near-duplicate notes come in that time, only keyword dedup can catch the second one.
   - `tombstoned`: nothing is written, because the user deleted the same content before.

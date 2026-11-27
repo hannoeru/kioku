@@ -1,4 +1,4 @@
-import type { ModeReport, QueryRun } from './metrics'
+import type { Baseline, ModeReport, QueryRun } from './metrics'
 import type { EvalQuery, QueryKind } from './types'
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
@@ -6,11 +6,12 @@ import { expect, it } from 'vitest'
 import { dedupText } from '../../src/search/semantic'
 import { embedTexts } from '../../src/semantic/embed'
 import { nearestNotes, unitVector } from '../../src/semantic/vectors'
-import { SIMILAR_MEANING_HITS, SIMILAR_MEANING_MIN } from '../../src/vault/store'
+import { SIMILAR_MEANING_HINT_MIN, SIMILAR_MEANING_HITS, SIMILAR_MEANING_MIN } from '../../src/vault/store'
 import { tool } from '../fixtures/mcp'
+import baseline from './baseline.json'
 import { dedupProbes } from './dedup'
 import { expectCacheCurrent, loadEvalVault } from './harness'
-import { holdOut, modeReport, modeTable, negativeTable, sweepTable, thresholdSweep } from './metrics'
+import { baselineOf, belowBaseline, holdOut, modeReport, modeTable, negativeTable, sweepTable, thresholdSweep } from './metrics'
 import { queries } from './queries'
 import { lex, vec } from './types'
 
@@ -79,7 +80,7 @@ it('hybrid search ranks the eval set at least as well as keyword-only search, ty
     pairs.push({ ...probe, score: hits.find(hit => hit.id === vault.ids.get(probe.existing))?.score ?? null })
   }
   const sweep = thresholdSweep(pairs, [
-    ...new Set([...THRESHOLDS, SIMILAR_MEANING_MIN]),
+    ...new Set([...THRESHOLDS, SIMILAR_MEANING_HINT_MIN, SIMILAR_MEANING_MIN]),
   ].sort((a, b) => a - b))
 
   for (const pair of pairs) {
@@ -89,9 +90,14 @@ it('hybrid search ranks the eval set at least as well as keyword-only search, ty
       type: pair.type,
       on_duplicate: 'return',
     })
-    const flagged = written.structuredContent.duplicates.some((duplicate: { id: string, reason: string }) =>
-      duplicate.id === vault.ids.get(pair.existing) && duplicate.reason === 'similar_meaning')
-    expect(flagged, `${pair.id}: memory_write flags ${pair.existing} as similar_meaning exactly when its score is at least SIMILAR_MEANING_MIN`).toBe(pair.score !== null && pair.score >= SIMILAR_MEANING_MIN)
+    const reason = written.structuredContent.duplicates.find((duplicate: { id: string }) => duplicate.id === vault.ids.get(pair.existing))?.reason
+    const score = pair.score ?? 0
+    const expected = score >= SIMILAR_MEANING_MIN
+      ? 'similar_meaning'
+      : score >= SIMILAR_MEANING_HINT_MIN
+        ? 'nearby_meaning'
+        : undefined
+    expect(reason, `${pair.id}: memory_write flags ${pair.existing} as similar_meaning from SIMILAR_MEANING_MIN and as nearby_meaning from SIMILAR_MEANING_HINT_MIN`).toBe(expected)
   }
 
   await expectCacheCurrent()
@@ -102,9 +108,12 @@ it('hybrid search ranks the eval set at least as well as keyword-only search, ty
       typed: heldOut('typed'),
     }),
     negative: negativeTable(reports),
-    dedup: `${sweepTable(sweep)}\n\nSIMILAR_MEANING_MIN is ${SIMILAR_MEANING_MIN}. Pair scores (duplicate, score): ${pairs.map(pair => `${pair.id} ${pair.duplicate ? 'dup' : 'not'} ${pair.score?.toFixed(3) ?? '-'}`).join(', ')}.`,
+    dedup: `${sweepTable(sweep)}\n\nSIMILAR_MEANING_MIN is ${SIMILAR_MEANING_MIN} and SIMILAR_MEANING_HINT_MIN is ${SIMILAR_MEANING_HINT_MIN}. Pair scores (duplicate, score): ${pairs.map(pair => `${pair.id} ${pair.duplicate ? 'dup' : 'not'} ${pair.score?.toFixed(3) ?? '-'}`).join(', ')}.`,
   })}`)
+  const current = baselineOf(reports)
+  console.warn(`KIOKU_EVAL_BASELINE ${JSON.stringify(current)}`)
 
+  expect(belowBaseline(current, baseline as Baseline), 'no recall@5 or MRR is below test/eval/baseline.json; pnpm eval rewrites it, so commit an intended drop').toEqual([])
   const { keyword, hybrid, typed } = reports
   expect(typed!.overall.recallAt5, 'typed recall@5 is not below hybrid').toBeGreaterThanOrEqual(hybrid!.overall.recallAt5)
   expect(typed!.overall.mrr, 'typed MRR is not below hybrid').toBeGreaterThanOrEqual(hybrid!.overall.mrr)
@@ -120,4 +129,6 @@ it('hybrid search ranks the eval set at least as well as keyword-only search, ty
   }
   const atMin = sweep.find(row => row.threshold === SIMILAR_MEANING_MIN)!
   expect(atMin.precision ?? 1, 'no labeled non-duplicate reaches SIMILAR_MEANING_MIN').toBe(1)
+  const atHint = sweep.find(row => row.threshold === SIMILAR_MEANING_HINT_MIN)!
+  expect(atHint.precision ?? 1, 'no labeled non-duplicate reaches SIMILAR_MEANING_HINT_MIN').toBe(1)
 })
