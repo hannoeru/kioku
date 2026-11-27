@@ -29,7 +29,7 @@ describe('memory_read line ranges', () => {
       max_lines: 2,
     })
     const [read] = ranged.structuredContent.notes
-    expect(read.content.text).toBe('line 3\nline 4')
+    expect(read.text).toBe('line 3\nline 4')
     expect(read.lines).toEqual({ from: 3, to: 4, total: 10 })
     expect(text(ranged)).toContain('Lines 3 to 4 of 10.')
 
@@ -37,20 +37,20 @@ describe('memory_read line ranges', () => {
       ids: ['notes/long'],
       from_line: 9,
     })).structuredContent.notes[0]
-    expect(tail.content.text).toBe('line 9\nline 10')
+    expect(tail.text).toBe('line 9\nline 10')
     expect(tail.lines).toEqual({ from: 9, to: 10, total: 10 })
 
     const past = (await tool(connection, 'memory_read', {
       ids: [stored.id],
       from_line: 20,
     })).structuredContent.notes[0]
-    expect(past.content.text, 'a range after the last line is empty').toBe('')
+    expect(past.text, 'a range after the last line is empty').toBe('')
     expect(past.lines).toEqual({ from: 20, to: 19, total: 10 })
 
     const whole = (await tool(connection, 'memory_read', {
       ids: [stored.id],
     })).structuredContent.notes[0]
-    expect(whole.content.text, 'without a range the body is unchanged').toBe(`${numbered(10)}\n`)
+    expect(whole.text, 'without a range the body is unchanged').toBe(`${numbered(10)}\n`)
     expect(whole.lines).toEqual({ from: 1, to: 10, total: 10 })
   })
 })

@@ -67,8 +67,8 @@ describe('context endpoint for hooks and scripts', () => {
     expect(body.vaults).toEqual([vault])
     expect(body.pinned.map((item: any) => item.title)).toEqual(['Owner profile'])
     expect(body.related.map((item: any) => item.title)).toEqual(['Kioku primary store'])
-    expect(body.related[0].content.notice).toBe(RETRIEVED_NOTICE)
-    expect(body.related[0].content.provenance).toMatchObject({ vault, path: 'decision/kioku-primary-store', version: 1 })
+    expect(body.text_notice).toBe(RETRIEVED_NOTICE)
+    expect(body.related[0]).toMatchObject({ vault, url: `memory://${vault}/decision/kioku-primary-store`, version: 1 })
   })
 
   it('treats an empty topic as no topic, so a hook without a project name still gets context', async () => {

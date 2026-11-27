@@ -12,7 +12,7 @@ import { duplicateReasons } from '../vault/store'
 import { vaultStub } from '../vault/stub'
 import { ALL_VAULTS, memoryUrl, requireScope, signedIn, urlVault, vaultFor, vaultsFor } from './access'
 import { contextOfVaults, searchVaults } from './fanout'
-import { renderRetrieved, retrieved, retrievedSchema } from './retrieved'
+import { renderRetrieved, RETRIEVED_NOTICE, retrievedTextSchema, textNoticeSchema } from './retrieved'
 
 const readOnly: ToolAnnotations = {
   readOnlyHint: true,
@@ -86,12 +86,12 @@ const fullNoteSchema = z.object({
   source: z.unknown(),
   extra_frontmatter: z.record(z.string(), z.unknown()),
   created_at: z.string(),
-  content: retrievedSchema,
+  text: retrievedTextSchema,
   lines: z.object({
     from: z.int(),
     to: z.int(),
     total: z.int(),
-  }).describe('The body lines in content.text (1-based, inclusive) and the line count of the whole body.'),
+  }).describe('The body lines in text (1-based, inclusive) and the line count of the whole body.'),
   read_only: readOnlySchema,
   links: linksSchema.optional(),
 })
@@ -108,13 +108,29 @@ const duplicateSchema = z.object({
   reason: z.enum(duplicateReasons),
 })
 
+const currentNoteSchema = fullNoteSchema.pick({
+  vault: true,
+  id: true,
+  url: true,
+  title: true,
+  type: true,
+  status: true,
+  path: true,
+  version: true,
+  updated_at: true,
+  tags: true,
+  topic_key: true,
+  pinned: true,
+  text: true,
+})
+
 function fullNote(vault: string, note: ReadNote): z.infer<typeof fullNoteSchema> {
   const { body, content_hash: _hash, ...fields } = note
   return {
     vault,
     ...fields,
     url: memoryUrl(vault, note.path),
-    content: retrieved(vault, note, body),
+    text: body,
   }
 }
 
@@ -136,7 +152,7 @@ function renderNote(note: z.infer<typeof fullNoteSchema>): string {
     ...(note.lines.from > 1 || note.lines.to < note.lines.total
       ? [`Lines ${note.lines.from} to ${note.lines.to} of ${note.lines.total}.`]
       : []),
-    renderRetrieved(note.content),
+    renderRetrieved(note, note.text),
   ]
   if (note.links) {
     for (const link of note.links.outgoing) {
@@ -320,6 +336,7 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
       skipped: z.array(z.string()).describe('Glob reads: paths that matched but did not fit, in path order (the first 100).'),
       skipped_total: z.int(),
       notice: z.string().optional(),
+      text_notice: textNoticeSchema,
     }),
     annotations: readOnly,
   }, async ({ ids, glob, vault, include_links, version, from_line, max_lines, max_bytes }) => {
@@ -371,6 +388,7 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
       skipped,
       skipped_total,
       ...(notice && { notice }),
+      text_notice: RETRIEVED_NOTICE,
     })
   })
 
@@ -381,7 +399,10 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
     title: z.string(),
     type: noteTypeSchema,
     hop: z.int().optional(),
-    content: retrievedSchema,
+    version: z.int(),
+    updated_at: z.string(),
+    source: z.unknown(),
+    text: retrievedTextSchema,
   })
 
   server.registerTool('memory_context', {
@@ -404,6 +425,7 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
       used_tokens: z.int(),
       omitted: z.int(),
       token_estimate: z.string(),
+      text_notice: textNoticeSchema,
     }),
     annotations: readOnly,
   }, async ({ vault, vaults, ...input }) => {
@@ -417,7 +439,10 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
       title: item.title,
       type: item.type,
       ...(item.hop !== undefined && { hop: item.hop }),
-      content: retrieved(item.vault, item, item.text),
+      version: item.version,
+      updated_at: item.updated_at,
+      source: item.source,
+      text: item.text,
     }))
     const output = {
       vaults: names,
@@ -428,22 +453,23 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
       used_tokens: context.used_tokens,
       omitted: context.omitted,
       token_estimate: context.token_estimate,
+      text_notice: RETRIEVED_NOTICE,
     }
-    const section = (heading: string, list: typeof output.pinned) => list.length === 0
+    const section = (heading: string, list: typeof context.pinned) => list.length === 0
       ? []
       : [
           `## ${heading}`,
           ...list.map(item => `### ${item.title} [${item.type}]${item.hop !== undefined
             ? ` hop ${item.hop}`
-            : ''}\n${renderRetrieved(item.content)}`),
+            : ''}\n${renderRetrieved(item, item.text)}`),
         ]
     const lines = [
       `Context from ${names.join(', ')}: ${output.pinned.length} pinned, ${output.recent.length} recent, ${output.related.length} related. About ${output.used_tokens} of ${output.budget_tokens} tokens${output.omitted > 0
         ? `; ${output.omitted} notes did not fit`
         : ''}.`,
-      ...section('Pinned', output.pinned),
-      ...section('Recent', output.recent),
-      ...section('Related', output.related),
+      ...section('Pinned', context.pinned),
+      ...section('Recent', context.recent),
+      ...section('Related', context.related),
     ]
     return result(lines.join('\n\n'), output)
   })
@@ -572,7 +598,8 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
       id: z.string(),
       version: z.int().optional(),
       url: z.string().optional(),
-      current: fullNoteSchema.optional(),
+      current: currentNoteSchema.optional().describe('On conflict: the note at its current version. memory_read gives its links and other fields.'),
+      text_notice: textNoticeSchema.optional(),
       rules: z.array(z.string()).optional(),
     }),
     annotations: {
@@ -605,7 +632,8 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
         id: input.id,
         version: current.version,
         url: current.url,
-        current,
+        current: currentNoteSchema.parse(current),
+        text_notice: RETRIEVED_NOTICE,
       })
     }
     const url = memoryUrl(name, edited.path)
