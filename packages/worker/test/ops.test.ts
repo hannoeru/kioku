@@ -4,7 +4,7 @@ import type { VaultDurableObject } from '../src/vault'
 import type { IndexJob } from '../src/vault/model'
 import { createExecutionContext, createMessageBatch, createScheduledController, getQueueResult, runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import worker from '../src/index'
 import { mirrorKey } from '../src/indexer/mirror'
 import { parseNoteFile, renderNote } from '../src/markdown/note'
@@ -283,6 +283,40 @@ describe('reconcile', () => {
     await runQueue(held.splice(0))
     expect((await stub.indexNote(archived.id))!.chunks).toEqual([])
     expect((await reconcileVault(env, vault)).missing_vectors).toEqual([])
+  })
+
+  it('reads a page of notes with their vector state in one SQL query, and flags the same notes as waiting_for_vectors', async () => {
+    const vault = testVaultName()
+    const stub = openVault(vault)
+    const held = await holdJobs(stub)
+    const current = await created(stub, note('Indexed', 'Has vectors.'))
+    const task = await created(stub, note('Renew the domain', 'Before December.', { type: 'task' }))
+    await runQueue(held.splice(0))
+    const waiting = await created(stub, note('Not indexed yet', 'No chunks.'))
+    await stub.edit(actor, {
+      id: current.id,
+      if_version: 1,
+      ops: [
+        { op: 'append', text: 'Newer text.' },
+      ],
+    })
+    held.splice(0)
+
+    const { page, queries } = await runInDurableObject(stub, (instance, state) => {
+      const exec = vi.spyOn(state.storage.sql, 'exec')
+      const page = instance.reconcilePage(null)
+      const queries = exec.mock.calls.length
+      exec.mockRestore()
+      return { page, queries }
+    })
+
+    expect(queries).toBe(1)
+    expect(Object.fromEntries(page.notes.map(entry => [entry.id, entry.vectors_current]))).toEqual({
+      [current.id]: false,
+      [task.id]: true,
+      [waiting.id]: false,
+    })
+    expect((await stub.status()).waiting_for_vectors).toBe(2)
   })
 })
 

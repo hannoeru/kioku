@@ -17,12 +17,11 @@ import { drizzle } from 'drizzle-orm/durable-sqlite'
 import { migrate } from 'drizzle-orm/durable-sqlite/migrator'
 import { z } from 'zod'
 import migrations from '../drizzle/migrations.js'
-import { hasVectors } from './indexer/vectors'
 import { noteStatuses, renderNote } from './markdown/note'
 import { driftReportSchema, neverChecked, repairInputSchema, snapshotTableSchema } from './ops/model'
 import { rowPage } from './ops/rows'
 import { describeSecretFindings, scanForSecrets } from './secrets/scan'
-import { applyChunksInputSchema, chunkRows, replaceChunks, waitingForVectors } from './vault/chunks'
+import { applyChunksInputSchema, chunkRows, replaceChunks, vectorStates, waitingForVectors } from './vault/chunks'
 import { collectionFilesInputSchema, collectionNameSchema, collectionNoteMessage, collectionOf, collectionPlanInputSchema, collectionPutInputSchema, collectionRemoveInputSchema, CollectionSync, readOnlyOf } from './vault/collections'
 import { changedFields, commitChange } from './vault/commit'
 import { applyEditOps } from './vault/edit-ops'
@@ -731,19 +730,9 @@ export class VaultDurableObject extends DurableObject<Env> {
   }
 
   reconcilePage(after: string | null): ReconcilePage {
-    const notes = this.store.after(after, RECONCILE_BATCH)
+    const notes = vectorStates(this.ctx.storage.sql, after, RECONCILE_BATCH)
     return {
-      notes: notes.map((note) => {
-        const chunks = chunkRows(this.ctx.storage.sql, note.id)
-        return {
-          id: note.id,
-          path: note.path,
-          version: note.version,
-          vectors_current: hasVectors(note)
-            ? chunks.length > 0 && chunks.every(row => row.embedded && row.embedded_version === note.version)
-            : chunks.length === 0,
-        }
-      }),
+      notes,
       next: notes.length < RECONCILE_BATCH
         ? null
         : notes.at(-1)!.id,
