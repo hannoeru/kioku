@@ -16,6 +16,7 @@ The retrieval eval measures how well `memory_search` finds the notes that answer
    - Hybrid recall@5 or hybrid MRR is lower than keyword-only on the `exact` or the `short_ja` queries, where keyword search is strong.
    - Typed recall@5 or typed MRR is lower than hybrid, over all positive queries or on the `exact` or the `short_ja` queries.
    - A labeled non-duplicate reaches `SIMILAR_MEANING_MIN`.
+   - A recall@5 or an MRR of a mode, over all positive queries or for one kind, is lower than its value in `baseline.json`. These floors catch a change that makes all modes worse together, which the comparisons between modes do not catch.
 
 The run takes about 10 seconds.
 
@@ -37,6 +38,7 @@ All data is in `packages/worker/test/eval/`:
 | `queries.ts` | 102 queries. Each names the paths of the active notes that answer it, and has a fixed list of typed searches. |
 | `dedup.ts` | 30 labeled pairs for the duplicate check: 15 restatements of a corpus note and 15 notes on the same subject that state a different fact. |
 | `embeddings.json` | The bge-m3 embedding of every text that the eval sends to Workers AI. |
+| `baseline.json` | The recall@5 and MRR of each mode, over all positive queries and for each kind, from the last `pnpm eval`. The eval fails when a value is lower. |
 
 The query kinds:
 
@@ -71,7 +73,7 @@ Run from the repository root:
 pnpm eval
 ```
 
-`packages/eval` runs the eval test and reads the texts that the cache did not have. It embeds them with `cf ai run @cf/baai/bge-m3` on the account of your `cf` sign-in (`cf auth login`), 50 texts for each call. Then it runs the eval again. When nothing is missing, it removes the vectors that the run did not use, writes `embeddings.json`, and writes the result tables below. Commit `embeddings.json` and this file together.
+`packages/eval` runs the eval test and reads the texts that the cache did not have. It embeds them with `cf ai run @cf/baai/bge-m3` on the account of your `cf` sign-in (`cf auth login`), 50 texts for each call. Then it runs the eval again. When nothing is missing, it removes the vectors that the run did not use, writes `embeddings.json`, writes `baseline.json` from the run, and writes the result tables below. Commit the three files together. A drop below the old baseline fails the run, but `pnpm eval` still writes the new baseline, so an intended drop shows in the diff of `baseline.json`.
 
 Workers AI bills the embedding calls in neurons: bge-m3 costs 1,075 neurons for each million input tokens. A full refill of about 380 texts is less than 60,000 tokens, so less than 65 neurons, far below the free 10,000 neurons a day. A run with a current cache makes no AI call.
 

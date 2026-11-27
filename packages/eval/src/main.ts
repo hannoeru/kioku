@@ -11,6 +11,7 @@ const MAX_ROUNDS = 3
 
 const root = resolve(import.meta.dirname, '../../..')
 const cachePath = join(root, 'packages/worker/test/eval/embeddings.json')
+const baselinePath = join(root, 'packages/worker/test/eval/baseline.json')
 const docPath = join(root, 'docs/eval.md')
 const cfBinary = join(root, 'packages/worker/node_modules/.bin/cf')
 
@@ -51,6 +52,10 @@ async function main(): Promise<number> {
           ? `\n\n${output.report.dedup}`
           : ''}`)
         console.log(`wrote the results to ${docPath}`)
+      }
+      if (output.baseline) {
+        await writeFile(baselinePath, `${JSON.stringify(output.baseline, null, 2)}\n`)
+        console.log(`wrote the baseline to ${baselinePath}`)
       }
       if (run.status !== 0)
         console.log(run.stdout)

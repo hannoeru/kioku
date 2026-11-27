@@ -1,4 +1,4 @@
-import type { ModeReport, QueryRun } from './metrics'
+import type { Baseline, ModeReport, QueryRun } from './metrics'
 import type { EvalQuery, QueryKind } from './types'
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
@@ -8,9 +8,10 @@ import { embedTexts } from '../../src/semantic/embed'
 import { nearestNotes, unitVector } from '../../src/semantic/vectors'
 import { SIMILAR_MEANING_HITS, SIMILAR_MEANING_MIN } from '../../src/vault/store'
 import { tool } from '../fixtures/mcp'
+import baseline from './baseline.json'
 import { dedupProbes } from './dedup'
 import { expectCacheCurrent, loadEvalVault } from './harness'
-import { holdOut, modeReport, modeTable, negativeTable, sweepTable, thresholdSweep } from './metrics'
+import { baselineOf, belowBaseline, holdOut, modeReport, modeTable, negativeTable, sweepTable, thresholdSweep } from './metrics'
 import { queries } from './queries'
 import { lex, vec } from './types'
 
@@ -104,7 +105,10 @@ it('hybrid search ranks the eval set at least as well as keyword-only search, ty
     negative: negativeTable(reports),
     dedup: `${sweepTable(sweep)}\n\nSIMILAR_MEANING_MIN is ${SIMILAR_MEANING_MIN}. Pair scores (duplicate, score): ${pairs.map(pair => `${pair.id} ${pair.duplicate ? 'dup' : 'not'} ${pair.score?.toFixed(3) ?? '-'}`).join(', ')}.`,
   })}`)
+  const current = baselineOf(reports)
+  console.warn(`KIOKU_EVAL_BASELINE ${JSON.stringify(current)}`)
 
+  expect(belowBaseline(current, baseline as Baseline), 'no recall@5 or MRR is below test/eval/baseline.json; pnpm eval rewrites it, so commit an intended drop').toEqual([])
   const { keyword, hybrid, typed } = reports
   expect(typed!.overall.recallAt5, 'typed recall@5 is not below hybrid').toBeGreaterThanOrEqual(hybrid!.overall.recallAt5)
   expect(typed!.overall.mrr, 'typed MRR is not below hybrid').toBeGreaterThanOrEqual(hybrid!.overall.mrr)

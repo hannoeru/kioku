@@ -1,0 +1,98 @@
+{
+  "keyword": {
+    "overall": {
+      "recallAt5": 0.5277777777777778,
+      "mrr": 0.4899206349206349
+    },
+    "byKind": {
+      "exact": {
+        "recallAt5": 1,
+        "mrr": 0.96
+      },
+      "paraphrase": {
+        "recallAt5": 0.46153846153846156,
+        "mrr": 0.3836996336996337
+      },
+      "cross_lingual": {
+        "recallAt5": 0.25925925925925924,
+        "mrr": 0.22654320987654322
+      },
+      "short_ja": {
+        "recallAt5": 0.2916666666666667,
+        "mrr": 0.3333333333333333
+      }
+    }
+  },
+  "vector": {
+    "overall": {
+      "recallAt5": 0.8833333333333333,
+      "mrr": 0.8916666666666667
+    },
+    "byKind": {
+      "exact": {
+        "recallAt5": 0.86,
+        "mrr": 0.86
+      },
+      "paraphrase": {
+        "recallAt5": 0.9230769230769231,
+        "mrr": 0.875
+      },
+      "cross_lingual": {
+        "recallAt5": 0.8888888888888888,
+        "mrr": 0.9444444444444444
+      },
+      "short_ja": {
+        "recallAt5": 0.8333333333333334,
+        "mrr": 0.875
+      }
+    }
+  },
+  "hybrid": {
+    "overall": {
+      "recallAt5": 0.9333333333333333,
+      "mrr": 0.9127160493827161
+    },
+    "byKind": {
+      "exact": {
+        "recallAt5": 1,
+        "mrr": 1
+      },
+      "paraphrase": {
+        "recallAt5": 0.9230769230769231,
+        "mrr": 0.8538461538461538
+      },
+      "cross_lingual": {
+        "recallAt5": 0.9074074074074074,
+        "mrr": 0.868312757201646
+      },
+      "short_ja": {
+        "recallAt5": 0.875,
+        "mrr": 0.9583333333333334
+      }
+    }
+  },
+  "typed": {
+    "overall": {
+      "recallAt5": 0.9333333333333333,
+      "mrr": 0.95
+    },
+    "byKind": {
+      "exact": {
+        "recallAt5": 1,
+        "mrr": 1
+      },
+      "paraphrase": {
+        "recallAt5": 0.9230769230769231,
+        "mrr": 0.9038461538461539
+      },
+      "cross_lingual": {
+        "recallAt5": 0.9074074074074074,
+        "mrr": 0.9444444444444444
+      },
+      "short_ja": {
+        "recallAt5": 0.875,
+        "mrr": 0.9583333333333334
+      }
+    }
+  }
+}

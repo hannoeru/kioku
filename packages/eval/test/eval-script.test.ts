@@ -52,12 +52,21 @@ describe('eval output', () => {
       'KIOKU_EVAL_MISSING "line one\\nline two"',
       'KIOKU_EVAL_MISSING "東京"',
       'KIOKU_EVAL_REPORT {"modes":"| a |","negative":"| b |"}',
+      'KIOKU_EVAL_BASELINE {"hybrid":{"overall":{"recallAt5":0.9,"mrr":0.8},"byKind":{"exact":{"recallAt5":1,"mrr":1}}}}',
       ' ✓ test/eval/eval.test.ts',
     ].join('\n')
     expect(parseEvalOutput(stdout)).toEqual({
       used: ['k1', 'k2'],
       missing: ['line one\nline two', '東京'],
       report: { modes: '| a |', negative: '| b |' },
+      baseline: {
+        hybrid: {
+          overall: { recallAt5: 0.9, mrr: 0.8 },
+          byKind: {
+            exact: { recallAt5: 1, mrr: 1 },
+          },
+        },
+      },
     })
   })
 
