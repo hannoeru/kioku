@@ -1,10 +1,9 @@
+@import url('https://fonts.googleapis.com/css2?family=DM%20Sans:wght@300;400;500;600;700;800&display=swap');
 @import 'tailwindcss' theme(static) source('..');
 @import '@nuxt/ui';
 
 @theme static {
-  --font-sans:
-    'Avenir Next', 'Segoe UI Variable Text', 'Segoe UI', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP',
-    'Yu Gothic UI', Meiryo, system-ui, sans-serif;
+  --font-sans: 'DM Sans', sans-serif;
   --font-serif:
     'Iowan Old Style', 'Palatino Linotype', Palatino, 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', serif;
   --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, 'Osaka-Mono', monospace;
