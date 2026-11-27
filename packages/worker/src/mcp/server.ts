@@ -1,11 +1,9 @@
-import type { McpRequestContext } from '@modelcontextprotocol/server'
-import type { AuthProps } from '../auth/props'
+import type { Caller } from './access'
 import { McpServer } from '@modelcontextprotocol/server'
-import { getMcpAuthContext } from 'agents/mcp/server'
 import { env } from 'cloudflare:workers'
 import { z } from 'zod'
 import { noteStatuses } from '../markdown/note'
-import { callerFrom, signedIn } from './access'
+import { signedIn } from './access'
 import { ownerDescription } from './instructions'
 import { registerNoteResources } from './resources'
 import { vaultOverviews } from './status'
@@ -36,12 +34,10 @@ const statusOutput = z.object({
 
 // instructions is set only for a request that returns them (initialize, server/discover), because building them costs one
 // vault call for each vault of the connection.
-export function createKiokuServer({ authInfo }: McpRequestContext, instructions: string | undefined): McpServer {
+export function createKiokuServer(caller: Caller | undefined, instructions: string | undefined): McpServer {
   const server = new McpServer({ name: 'kioku', version: '0.1.0' }, instructions === undefined
     ? {}
     : { instructions })
-  const props = getMcpAuthContext()?.props as AuthProps | undefined
-  const caller = callerFrom(authInfo, props)
 
   server.registerTool(
     'memory_status',

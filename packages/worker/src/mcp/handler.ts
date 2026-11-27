@@ -1,10 +1,11 @@
 import type { OAuthResourceAuth, OAuthResourceContext } from '@cloudflare/workers-oauth-provider'
 import type { AuthProps } from '../auth/props'
 import { insufficientScope } from '@cloudflare/workers-oauth-provider'
-import { createMcpHandler } from 'agents/mcp/server'
+import { createMcpHandler, hostHeaderValidationResponse, localhostAllowedOrigins, originValidationResponse } from '@modelcontextprotocol/server'
 import { env as workerEnv } from 'cloudflare:workers'
 import { parseSignInConfig } from '../auth/config'
 import { defaultScopes, hasScopes } from '../auth/scopes'
+import { callerFrom } from './access'
 import { serverInstructions } from './instructions'
 import { createKiokuServer } from './server'
 import { vaultOverviews } from './status'
@@ -35,11 +36,23 @@ async function connectionInstructions(vaults: readonly string[]): Promise<string
   }
 }
 
+const corsHeaders = {
+  'Access-Control-Allow-Headers': 'Content-Type, Accept, Authorization, mcp-session-id, MCP-Protocol-Version, Mcp-Method, Mcp-Name',
+  'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Expose-Headers': 'mcp-session-id',
+  'Access-Control-Max-Age': '86400',
+}
+
+function withCors(response: Response): Response {
+  const headers = new Headers(response.headers)
+  for (const [name, value] of Object.entries(corsHeaders))
+    headers.set(name, value)
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
+}
+
 export function mcpApiHandler(publicOrigin: string) {
-  const options = {
-    route: '/mcp',
-    allowedHostnames: [new URL(publicOrigin).hostname],
-  }
+  const allowedHostnames = [new URL(publicOrigin).hostname]
 
   return {
     async fetch(request: Request, env: Env, ctx: ExecutionContext) {
@@ -48,10 +61,23 @@ export function mcpApiHandler(publicOrigin: string) {
         return invalidToken(auth)
       if (!hasScopes(auth.scope, ['memory:read']))
         return insufficientScope(auth, ['memory:read'])
+      if (new URL(request.url).pathname !== '/mcp')
+        return withCors(new Response('Not Found', { status: 404 }))
+      // The DNS rebinding guard: a browser page can reach /mcp only from a localhost origin.
+      const rejection = hostHeaderValidationResponse(request, allowedHostnames) ?? originValidationResponse(request, localhostAllowedOrigins())
+      if (rejection)
+        return withCors(rejection)
+      const caller = auth.clientId === undefined
+        ? undefined
+        : callerFrom({
+            token: auth.token,
+            clientId: auth.clientId,
+            scopes: [...auth.scope],
+          }, props)
       const instructions = await wantsInstructions(request)
         ? await connectionInstructions(props.vaults)
         : undefined
-      return createMcpHandler(context => createKiokuServer(context, instructions), options)(request, env, ctx)
+      return withCors(await createMcpHandler(() => createKiokuServer(caller, instructions)).fetch(request))
     },
   }
 }
