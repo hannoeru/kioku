@@ -9,6 +9,7 @@ function apiFor(server: FakeServer) {
   const api = createApi({
     fetch: server.fetch,
     signIn: path => signIns.push(path),
+    navigate: () => {},
     currentPath: () => '/search?q=記憶',
   })
   return { api, signIns }

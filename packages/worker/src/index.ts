@@ -12,6 +12,8 @@ import { reindexRoutes } from './api/reindex'
 import { API_BASE } from './api/v1/contract'
 import { apiV1Routes } from './api/v1/routes'
 import { parsePublicOrigin, parseSignInConfig } from './auth/config'
+import { consentRoutes } from './auth/consent'
+import { CONSENT_PATH } from './auth/contract'
 import { recoverRoutes } from './auth/recover'
 import { authRoutes } from './auth/routes'
 import { defaultScopes, memoryScopes } from './auth/scopes'
@@ -28,9 +30,10 @@ const resource = `${publicOrigin}/mcp`
 
 const app = new Hono<{ Bindings: AuthBindings }>()
 app.get('/api/health', async c => c.json(await publicHealth(c.env)))
-app.use('/authorize', signInCap)
+app.use(CONSENT_PATH, signInCap)
 app.use('/login', signInCap)
 app.route('/', authRoutes(publicOrigin))
+app.route('/', consentRoutes(publicOrigin))
 app.route('/', recoverRoutes(publicOrigin))
 app.route('/', exportRoutes())
 app.route('/', importRoutes())

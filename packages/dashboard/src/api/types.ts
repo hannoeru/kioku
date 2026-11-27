@@ -6,6 +6,9 @@ export type {
   AuditResponse,
   ClientsResponse,
   ClientSummary,
+  ConsentRedirect,
+  ConsentRequest,
+  ConsentResponse,
   CreateTokenResponse,
   DriftReport,
   EditNoteResponse,
@@ -18,6 +21,7 @@ export type {
   RestoreNoteResponse,
   SearchNotesResponse,
   SessionResponse,
+  SignInErrorReason,
   StatusResponse,
   TokensResponse,
   TokenSummary,
@@ -39,6 +43,7 @@ export type RestoreNoteBody = Input<typeof Contract.restoreNoteBody>
 export type ForgetNoteBody = Input<typeof Contract.forgetNoteBody>
 export type UnarchiveNoteBody = Input<typeof Contract.unarchiveNoteBody>
 export type CreateTokenBody = Input<typeof Contract.createTokenBody>
+export type ConsentDecisionBody = Input<typeof Contract.consentDecisionBody>
 
 export type EditOp = EditNoteBody['ops'][number]
 export type Note = Contract.NoteResponse['note']
@@ -53,6 +58,8 @@ export type ExpiryDays = NonNullable<CreateTokenBody['expires_in_days']>
 export const API_BASE: typeof Contract.API_BASE = '/api/v1'
 export const CSRF_HEADER: typeof Contract.CSRF_HEADER = 'X-Kioku-CSRF'
 export const GRAPH_NODES_MAX: typeof Contract.GRAPH_NODES_MAX = 5_000
+export const CONSENT_PATH: typeof Contract.CONSENT_PATH = '/oauth/consent'
+export const RECOVER_PATH: typeof Contract.RECOVER_PATH = '/api/recover'
 
 export const noteTypes = [
   'fact',

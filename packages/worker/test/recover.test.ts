@@ -28,11 +28,13 @@ async function call(input: string, init: RequestInit = {}, testEnv: Env = enable
   return response
 }
 
+const recoverUrl = `${origin}/api/recover`
+
 function submit(token: string, headers: Record<string, string> = { Origin: origin }, testEnv: Env = enabledEnv): Promise<Response> {
-  return call(`${origin}/recover`, {
+  return call(recoverUrl, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...headers },
-    body: new URLSearchParams({ token }),
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify({ token }),
   }, testEnv)
 }
 
@@ -74,33 +76,34 @@ afterEach(() => {
   seen.length = 0
 })
 
-describe('break-glass sign-in at /recover', () => {
-  it('answers 404 to GET and POST when BREAK_GLASS_TOKEN is not set', async () => {
-    expect((await call(`${origin}/recover`, {}, baseEnv)).status).toBe(404)
-    expect((await submit(breakGlassToken, { Origin: origin }, baseEnv)).status).toBe(404)
+describe('break-glass sign-in at POST /api/recover', () => {
+  it('answers 404 when BREAK_GLASS_TOKEN is not set', async () => {
+    const response = await submit(breakGlassToken, { Origin: origin }, baseEnv)
+    expect(response.status).toBe(404)
+    expect(await response.json()).toEqual({ error: 'not_found', message: 'Break-glass sign-in is off on this server.' })
     expect(await breakGlassAudit()).toEqual([])
   })
 
-  it('shows a password form that is not cached, cannot be framed and keeps the Origin header on its own POST', async () => {
-    const response = await call(`${origin}/recover`)
-
-    expect(response.status).toBe(200)
-    expect(response.headers.get('Content-Type')).toContain('text/html')
-    expect(response.headers.get('Cache-Control')).toBe('no-store')
-    expect(response.headers.get('Content-Security-Policy')).toContain('frame-ancestors \'none\'')
-    expect(response.headers.get('Referrer-Policy')).toBe('same-origin')
-    const page = await response.text()
-    expect(page).toContain('<form method="post" action="/recover">')
-    expect(page).toContain('type="password"')
-  })
-
-  it('refuses a wrong token with 403, sets no session and logs the refusal', async () => {
+  it('refuses a wrong token with an uncached 403, sets no session and logs the refusal', async () => {
     const response = await submit(`${breakGlassToken}x`)
 
     expect(response.status).toBe(403)
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
     expect(response.headers.getSetCookie()).toEqual([])
-    expect(await response.text()).toContain('Wrong token.')
+    expect(await response.json()).toEqual({ error: 'forbidden', message: 'Wrong token.' })
     expect(logs.some(line => line.includes('"result":"wrong_token"'))).toBe(true)
+    expect(await breakGlassAudit()).toEqual([])
+  })
+
+  it('refuses the correct token in a body that is not JSON, so a cross-site form cannot post it', async () => {
+    const response = await call(recoverUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Origin': origin },
+      body: new URLSearchParams({ token: breakGlassToken }),
+    })
+
+    expect(response.status).toBe(403)
+    expect(response.headers.getSetCookie()).toEqual([])
     expect(await breakGlassAudit()).toEqual([])
   })
 
@@ -119,14 +122,13 @@ describe('break-glass sign-in at /recover', () => {
 
   it('signs in the first allowlisted GitHub ID as break-glass, opens /api/v1/session and writes an audit row', async () => {
     const browser = new Browser((input, init) => call(input, init))
-    const response = await browser.fetch(`${origin}/recover`, {
+    const response = await browser.fetch(recoverUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Origin': origin },
-      body: new URLSearchParams({ token: breakGlassToken }),
+      headers: { 'Content-Type': 'application/json', 'Origin': origin },
+      body: JSON.stringify({ token: breakGlassToken }),
     })
 
-    expect(response.status).toBe(303)
-    expect(response.headers.get('Location')).toBe('/')
+    expect(response.status).toBe(204)
     expect(response.headers.getSetCookie()[0]).toMatch(/^__Host-kioku_session=.+; Max-Age=43200; Path=\/; HttpOnly; Secure; SameSite=Lax$/)
 
     const session = await browser.fetch(`${origin}/api/v1/session`)
@@ -157,6 +159,7 @@ describe('break-glass sign-in at /recover', () => {
 
     expect(limited.status).toBe(429)
     expect(limited.headers.get('Retry-After')).toBe('60')
+    expect(await limited.json()).toEqual({ error: 'rate_limited', message: 'Too many requests from this address. Try again in a minute.' })
     expect(limited.headers.getSetCookie()).toEqual([])
   })
 
@@ -167,7 +170,7 @@ describe('break-glass sign-in at /recover', () => {
 
     const accepted = await submit(breakGlassToken)
 
-    expect(accepted.status).toBe(303)
+    expect(accepted.status).toBe(204)
     expect(accepted.headers.getSetCookie()[0]).toMatch(/^__Host-kioku_session=/)
     expect(await breakGlassAudit()).toHaveLength(1)
   })

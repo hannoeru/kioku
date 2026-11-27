@@ -77,15 +77,18 @@ export class FakeServer {
 export interface Mounted {
   wrapper: VueWrapper
   signIns: string[]
+  navigations: string[]
   router: ReturnType<typeof createDashboardRouter>
 }
 
 export async function mountApp(url: string, server: FakeServer): Promise<Mounted> {
   const signIns: string[] = []
+  const navigations: string[] = []
   const history = createMemoryHistory()
   const api = createApi({
     fetch: server.fetch,
     signIn: returnTo => signIns.push(returnTo),
+    navigate: url => navigations.push(url),
     currentPath: () => url,
   })
   const queryClient = new QueryClient({
@@ -113,7 +116,12 @@ export async function mountApp(url: string, server: FakeServer): Promise<Mounted
   })
   await router.isReady().catch(() => {})
   await settle()
-  return { wrapper, signIns, router }
+  return {
+    wrapper,
+    signIns,
+    navigations,
+    router,
+  }
 }
 
 export async function settle(): Promise<void> {

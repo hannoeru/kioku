@@ -1,10 +1,11 @@
+import { CONSENT_PATH, RECOVER_PATH } from '../auth/contract'
 import { tooManyRequests } from './response'
 
 const burstRoutes = new Set([
   '/oauth/register',
-  '/authorize',
+  CONSENT_PATH,
   '/login',
-  '/recover',
+  RECOVER_PATH,
   '/api/health',
 ])
 const periodSeconds = 60

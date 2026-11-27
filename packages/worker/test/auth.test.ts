@@ -1,3 +1,4 @@
+import type { ConsentRequest, ConsentResponse } from '../src/auth/contract'
 import { getOAuthApi } from '@cloudflare/workers-oauth-provider'
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
@@ -97,7 +98,7 @@ interface Authorization {
 async function startAuthorization(browser: Browser, clientId: string, redirectUri = claudeCallback, scope = 'memory:read memory:write'): Promise<{ response: Response, authorization: Authorization }> {
   const verifier = crypto.randomUUID() + crypto.randomUUID()
   const state = crypto.randomUUID()
-  const url = new URL(`${origin}/authorize`)
+  const url = new URL(`${origin}/oauth/consent`)
   url.search = new URLSearchParams({
     response_type: 'code',
     client_id: clientId,
@@ -120,38 +121,43 @@ async function startAuthorization(browser: Browser, clientId: string, redirectUr
   }
 }
 
-function consentHandle(page: string): string {
-  const handle = /name="handle" value="([^"]+)"/.exec(page)?.[1]
-  if (!handle)
-    throw new Error('consent page has no handle')
-  return handle
+async function consentOf(response: Response): Promise<ConsentRequest> {
+  expect(response.status).toBe(200)
+  const body = await response.json<ConsentResponse>()
+  if (body.kind !== 'consent')
+    throw new Error(`expected a consent request, got ${JSON.stringify(body)}`)
+  return body
 }
 
-async function submitConsent(browser: Browser, page: string, decision: 'approve' | 'deny', scopes = ['memory:read', 'memory:write']): Promise<Response> {
-  const form = new URLSearchParams({
-    handle: consentHandle(page),
-    decision,
-  })
-  for (const scope of scopes)
-    form.append('scope', scope)
-  return browser.fetch(`${origin}/authorize`, {
+async function submitConsent(browser: Browser, consent: ConsentRequest, decision: 'approve' | 'deny', scopes = ['memory:read', 'memory:write']): Promise<Response> {
+  return browser.fetch(`${origin}/oauth/consent`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: form,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ handle: consent.handle, decision, scopes }),
   })
+}
+
+// The consent API answers JSON with the next address, and the GitHub callback answers a 302.
+async function locationOf(response: Response): Promise<URL> {
+  if (response.status === 302)
+    return new URL(response.headers.get('Location') ?? '', origin)
+  expect(response.status).toBe(200)
+  const body = await response.clone().json<ConsentResponse>()
+  if (body.kind !== 'redirect')
+    throw new Error(`expected a redirect, got ${JSON.stringify(body)}`)
+  return new URL(body.redirectTo)
 }
 
 async function signInAtGithub(browser: Browser, githubRedirect: Response): Promise<Response> {
-  const location = new URL(githubRedirect.headers.get('Location') ?? '')
+  const location = await locationOf(githubRedirect)
   expect(location.origin + location.pathname).toBe('https://github.com/login/oauth/authorize')
   const code = `github-code-${crypto.randomUUID()}`
   githubChallenges.set(code, location.searchParams.get('code_challenge') ?? '')
   return browser.fetch(`${origin}/oauth/github/callback?code=${code}&state=${location.searchParams.get('state')}`)
 }
 
-function clientRedirect(response: Response, authorization: Authorization): URLSearchParams {
-  expect(response.status).toBe(302)
-  const location = new URL(response.headers.get('Location') ?? '')
+async function clientRedirect(response: Response, authorization: Authorization): Promise<URLSearchParams> {
+  const location = await locationOf(response)
   expect(location.origin + location.pathname).toBe(authorization.redirectUri)
   expect(location.searchParams.get('state')).toBe(authorization.state)
   return location.searchParams
@@ -175,10 +181,9 @@ async function exchangeCode(authorization: Authorization, code: string) {
 
 async function fullSignIn(browser: Browser, clientId: string, redirectUri = claudeCallback) {
   const { response: consent, authorization } = await startAuthorization(browser, clientId, redirectUri)
-  expect(consent.status).toBe(200)
-  const githubRedirect = await submitConsent(browser, await consent.text(), 'approve')
+  const githubRedirect = await submitConsent(browser, await consentOf(consent), 'approve')
   const callback = await signInAtGithub(browser, githubRedirect)
-  const code = clientRedirect(callback, authorization).get('code') ?? ''
+  const code = (await clientRedirect(callback, authorization)).get('code') ?? ''
   const tokens = await (await exchangeCode(authorization, code)).json<{ access_token: string, refresh_token: string, scope: string }>()
   return { authorization, tokens }
 }
@@ -267,27 +272,30 @@ describe('dynamic client registration flow', () => {
     const clientId = await registerClient()
     const browser = new Browser(call)
     const { response: consent, authorization } = await startAuthorization(browser, clientId)
-    expect(consent.status).toBe(200)
-    expect(consent.headers.get('X-Frame-Options')).toBe('DENY')
-    const page = await consent.text()
-    expect(page).toContain('Test &lt;b&gt;client&lt;/b&gt;')
-    expect(page).not.toContain('<b>client</b>')
-    expect(page).toContain('Not verified')
-    expect(page).toContain('claude.ai')
-    expect(page).toContain('memory:read')
-    expect(page).toContain('memory:write')
-    expect(page).not.toContain('Warning:')
+    expect(consent.headers.get('Cache-Control')).toBe('no-store')
+    expect(consent.headers.getSetCookie().find(cookie => cookie.startsWith('__Host-oauth-consent-'))).toMatch(/Max-Age=600/)
+    const page = await consentOf(consent)
+    expect(page.client).toEqual({
+      id: clientId,
+      name: 'Test <b>client</b>',
+      domain: null,
+      redirectHost: 'claude.ai',
+      redirectIsLoopback: false,
+    })
+    expect(page.scopes).toEqual(['memory:read', 'memory:write'])
+    expect(page.login).toBeNull()
 
     const githubRedirect = await submitConsent(browser, page, 'approve')
-    expect(githubRedirect.status).toBe(302)
-    const github = new URL(githubRedirect.headers.get('Location') ?? '')
+    expect(githubRedirect.headers.get('Cache-Control')).toBe('no-store')
+    const github = await locationOf(githubRedirect)
     expect(github.searchParams.get('client_id')).toBe(testEnv.GITHUB_CLIENT_ID)
     expect(github.searchParams.get('redirect_uri')).toBe(`${origin}/oauth/github/callback`)
     expect(github.searchParams.get('state')).toMatch(/^[\w-]{40,}$/)
     expect(github.searchParams.get('code_challenge_method')).toBe('S256')
 
     const callback = await signInAtGithub(browser, githubRedirect)
-    const params = clientRedirect(callback, authorization)
+    expect(callback.status).toBe(302)
+    const params = await clientRedirect(callback, authorization)
     expect(params.get('iss')).toBe(origin)
     expect(browser.cookies.has('__Host-kioku_session')).toBe(true)
     const sessionCookie = callback.headers.getSetCookie().find(cookie => cookie.startsWith('__Host-kioku_session='))
@@ -361,8 +369,8 @@ describe('dynamic client registration flow', () => {
   it('rejects a code exchange without the right PKCE verifier', async () => {
     const browser = new Browser(call)
     const { response: consent, authorization } = await startAuthorization(browser, await registerClient())
-    const callback = await signInAtGithub(browser, await submitConsent(browser, await consent.text(), 'approve'))
-    const code = clientRedirect(callback, authorization).get('code') ?? ''
+    const callback = await signInAtGithub(browser, await submitConsent(browser, await consentOf(consent), 'approve'))
+    const code = (await clientRedirect(callback, authorization)).get('code') ?? ''
     const response = await exchangeCode({ ...authorization, verifier: 'wrong-verifier-wrong-verifier-wrong-verifier' }, code)
     expect(response.status).toBe(400)
     expect(await response.json()).toMatchObject({ error: 'invalid_grant' })
@@ -422,8 +430,8 @@ describe('dynamic client registration flow', () => {
   it('answers a token without memory:read with insufficient_scope', async () => {
     const browser = new Browser(call)
     const { response: consent, authorization } = await startAuthorization(browser, await registerClient())
-    const callback = await signInAtGithub(browser, await submitConsent(browser, await consent.text(), 'approve', []))
-    const tokens = await (await exchangeCode(authorization, clientRedirect(callback, authorization).get('code') ?? '')).json<{ access_token: string }>()
+    const callback = await signInAtGithub(browser, await submitConsent(browser, await consentOf(consent), 'approve', []))
+    const tokens = await (await exchangeCode(authorization, (await clientRedirect(callback, authorization)).get('code') ?? '')).json<{ access_token: string }>()
     const response = await mcpCall(tokens.access_token, 'tools/list')
     expect(response.status).toBe(403)
     expect(response.headers.get('WWW-Authenticate')).toContain('error="insufficient_scope"')
@@ -433,8 +441,8 @@ describe('dynamic client registration flow', () => {
   it('accepts memory:admin as covering memory:read', async () => {
     const browser = new Browser(call)
     const { response: consent, authorization } = await startAuthorization(browser, await registerClient(), claudeCallback, 'memory:admin')
-    const callback = await signInAtGithub(browser, await submitConsent(browser, await consent.text(), 'approve', ['memory:admin']))
-    const tokens = await (await exchangeCode(authorization, clientRedirect(callback, authorization).get('code') ?? '')).json<{ access_token: string }>()
+    const callback = await signInAtGithub(browser, await submitConsent(browser, await consentOf(consent), 'approve', ['memory:admin']))
+    const tokens = await (await exchangeCode(authorization, (await clientRedirect(callback, authorization)).get('code') ?? '')).json<{ access_token: string }>()
     expect((await mcpCall(tokens.access_token, 'tools/list')).status).toBe(200)
   })
 })
@@ -520,14 +528,11 @@ describe('client ID metadata document flow', () => {
     })
     const browser = new Browser(call)
     const { response: consent, authorization } = await startAuthorization(browser, clientId, redirectUri)
-    expect(consent.status).toBe(200)
-    const page = await consent.text()
-    expect(page).toContain('Example CIMD client')
-    expect(page).toContain('Client domain: <strong>client.example</strong>')
-    expect(page).not.toContain('Not verified')
+    const page = await consentOf(consent)
+    expect(page.client).toMatchObject({ name: 'Example CIMD client', domain: 'client.example' })
 
     const callback = await signInAtGithub(browser, await submitConsent(browser, page, 'approve'))
-    const tokens = await (await exchangeCode(authorization, clientRedirect(callback, authorization).get('code') ?? '')).json<{ access_token: string }>()
+    const tokens = await (await exchangeCode(authorization, (await clientRedirect(callback, authorization)).get('code') ?? '')).json<{ access_token: string }>()
     const result = await rpcResult(await mcpCall(tokens.access_token, 'tools/call', { name: 'memory_status', arguments: {} }))
     expect(result.result.structuredContent).toMatchObject({
       clientId,
@@ -591,8 +596,7 @@ describe('client ID metadata document flow', () => {
       },
     })
     const { response } = await startAuthorization(new Browser(call), clientId, 'http://127.0.0.1:53111/callback')
-    expect(response.status).toBe(200)
-    expect(await response.text()).toContain('Warning:')
+    expect((await consentOf(response)).client).toMatchObject({ redirectHost: '127.0.0.1', redirectIsLoopback: true })
   })
 })
 
@@ -601,8 +605,8 @@ describe('allowlist', () => {
     githubUser = { id: 2002, login: owner.login }
     const browser = new Browser(call)
     const { response: consent, authorization } = await startAuthorization(browser, await registerClient())
-    const callback = await signInAtGithub(browser, await submitConsent(browser, await consent.text(), 'approve'))
-    const params = clientRedirect(callback, authorization)
+    const callback = await signInAtGithub(browser, await submitConsent(browser, await consentOf(consent), 'approve'))
+    const params = await clientRedirect(callback, authorization)
     expect(params.get('error')).toBe('access_denied')
     expect(params.get('code')).toBeNull()
     expect(browser.cookies.has('__Host-kioku_session')).toBe(false)
@@ -616,8 +620,8 @@ describe('allowlist', () => {
     try {
       const browser = new Browser(call)
       const { response: consent, authorization } = await startAuthorization(browser, await registerClient())
-      const callback = await signInAtGithub(browser, await submitConsent(browser, await consent.text(), 'approve'))
-      expect(clientRedirect(callback, authorization).get('error')).toBe('access_denied')
+      const callback = await signInAtGithub(browser, await submitConsent(browser, await consentOf(consent), 'approve'))
+      expect((await clientRedirect(callback, authorization)).get('error')).toBe('access_denied')
     }
     finally {
       testEnv.ALLOWED_GITHUB_IDS = previous
@@ -628,8 +632,8 @@ describe('allowlist', () => {
 describe('state and redirect URI checks', () => {
   async function approvedGithubRedirect(browser: Browser) {
     const { response: consent } = await startAuthorization(browser, await registerClient())
-    const githubRedirect = await submitConsent(browser, await consent.text(), 'approve')
-    const location = new URL(githubRedirect.headers.get('Location') ?? '')
+    const githubRedirect = await submitConsent(browser, await consentOf(consent), 'approve')
+    const location = await locationOf(githubRedirect)
     const code = `github-code-${crypto.randomUUID()}`
     githubChallenges.set(code, location.searchParams.get('code_challenge') ?? '')
     return `${origin}/oauth/github/callback?code=${code}&state=${location.searchParams.get('state')}`
@@ -642,8 +646,8 @@ describe('state and redirect URI checks', () => {
     expect((await browser.fetch(callbackUrl)).status).toBe(302)
     browser.cookies = cookies
     const replay = await browser.fetch(callbackUrl)
-    expect(replay.status).toBe(400)
-    expect(replay.headers.get('Location')).toBeNull()
+    expect(replay.status).toBe(302)
+    expect(replay.headers.get('Location')).toBe('/sign-in-error?reason=expired')
   })
 
   it('stores state for ten minutes and rejects it once expired', async () => {
@@ -661,36 +665,51 @@ describe('state and redirect URI checks', () => {
 
     await env.OAUTH_KV.delete(keys[0]?.name ?? '')
     const expired = await browser.fetch(callbackUrl)
-    expect(expired.status).toBe(400)
-    expect(await expired.text()).toContain('expired')
+    expect(expired.status).toBe(302)
+    expect(expired.headers.get('Location')).toBe('/sign-in-error?reason=expired')
   })
 
   it('rejects state from another browser', async () => {
     const callbackUrl = await approvedGithubRedirect(new Browser(call))
     const response = await new Browser(call).fetch(callbackUrl)
-    expect(response.status).toBe(400)
-    expect(await response.text()).toContain('not started in this browser')
+    expect(response.status).toBe(302)
+    expect(response.headers.get('Location')).toBe('/sign-in-error?reason=other_browser')
   })
 
   it('rejects a redirect URI that differs by one character without redirecting', async () => {
     const clientId = await registerClient()
     const { response } = await startAuthorization(new Browser(call), clientId, `${claudeCallback.slice(0, -1)}K`)
     expect(response.status).toBe(400)
-    expect(response.headers.get('Location')).toBeNull()
+    expect(await response.json()).toEqual({ error: 'invalid_request', message: 'Invalid redirect URI' })
   })
 
   it('offers memory:read and memory:write on the consent page to a client that asks for no scope', async () => {
     const { response } = await startAuthorization(new Browser(call), await registerClient(), claudeCallback, '')
-    const scopes = [
-      ...(await response.text()).matchAll(/name="scope" value="([^"]+)" checked/g),
-    ].map(match => match[1])
-    expect(scopes).toEqual(['memory:read', 'memory:write'])
+    expect((await consentOf(response)).scopes).toEqual(['memory:read', 'memory:write'])
   })
 
   it('rejects a consent form posted from another browser', async () => {
     const { response: consent } = await startAuthorization(new Browser(call), await registerClient())
-    const response = await submitConsent(new Browser(call), await consent.text(), 'approve')
+    const response = await submitConsent(new Browser(call), await consentOf(consent), 'approve')
     expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({
+      error: 'invalid_request',
+      message: expect.stringContaining('not started in this browser'),
+    })
+  })
+
+  it('refuses a consent decision that is not JSON, so a cross-site form cannot post it', async () => {
+    const browser = new Browser(call)
+    const { response: consent } = await startAuthorization(browser, await registerClient())
+    const { handle } = await consentOf(consent)
+    const response = await browser.fetch(`${origin}/oauth/consent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ handle, decision: 'approve', scopes: 'memory:read' }),
+    })
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ error: 'invalid_request' })
+    expect(vi.mocked(globalThis.fetch)).not.toHaveBeenCalled()
   })
 })
 
@@ -698,8 +717,8 @@ describe('consent', () => {
   it('returns access_denied to the client when the user clicks Deny', async () => {
     const browser = new Browser(call)
     const { response: consent, authorization } = await startAuthorization(browser, await registerClient())
-    const denied = await submitConsent(browser, await consent.text(), 'deny')
-    const params = clientRedirect(denied, authorization)
+    const denied = await submitConsent(browser, await consentOf(consent), 'deny')
+    const params = await clientRedirect(denied, authorization)
     expect(params.get('error')).toBe('access_denied')
     expect(params.get('code')).toBeNull()
     expect(vi.mocked(globalThis.fetch)).not.toHaveBeenCalled()
@@ -712,22 +731,21 @@ describe('consent', () => {
 
     const secondClient = await registerClient('https://chatgpt.com/connector/oauth/callback', 'Second client')
     const { response: consent, authorization } = await startAuthorization(browser, secondClient, 'https://chatgpt.com/connector/oauth/callback')
-    expect(consent.status).toBe(200)
-    const page = await consent.text()
-    expect(page).toContain('Second client')
-    expect(page).toContain('Signed in as <strong>owner</strong>')
+    const page = await consentOf(consent)
+    expect(page.client.name).toBe('Second client')
+    expect(page.login).toBe('owner')
 
     vi.mocked(globalThis.fetch).mockClear()
     const approved = await submitConsent(browser, page, 'approve')
-    expect(clientRedirect(approved, authorization).get('code')).toBeTruthy()
+    expect((await clientRedirect(approved, authorization)).get('code')).toBeTruthy()
     expect(vi.mocked(globalThis.fetch)).not.toHaveBeenCalled()
     expect(browser.cookies.has('__Host-oauth-approvals')).toBe(true)
 
     const again = await startAuthorization(browser, secondClient, 'https://chatgpt.com/connector/oauth/callback', 'memory:read')
-    expect(clientRedirect(again.response, again.authorization).get('code')).toBeTruthy()
+    expect((await clientRedirect(again.response, again.authorization)).get('code')).toBeTruthy()
 
     const wider = await startAuthorization(browser, secondClient, 'https://chatgpt.com/connector/oauth/callback', 'memory:read memory:admin')
-    expect(wider.response.status).toBe(200)
+    expect((await consentOf(wider.response)).scopes).toEqual(['memory:read', 'memory:admin'])
   })
 
   it('shows consent again to a client that the owner revoked in the dashboard, and skips it again after a new approval', async () => {
@@ -736,9 +754,9 @@ describe('consent', () => {
     await fullSignIn(browser, await registerClient())
     const client = await registerClient(callbackUri, 'Revoked client')
     const first = await startAuthorization(browser, client, callbackUri)
-    clientRedirect(await submitConsent(browser, await first.response.text(), 'approve'), first.authorization)
+    await clientRedirect(await submitConsent(browser, await consentOf(first.response), 'approve'), first.authorization)
     const remembered = await startAuthorization(browser, client, callbackUri)
-    expect(clientRedirect(remembered.response, remembered.authorization).get('code')).toBeTruthy()
+    expect((await clientRedirect(remembered.response, remembered.authorization)).get('code')).toBeTruthy()
 
     const session = await (await browser.fetch(`${origin}/api/v1/session`)).json<{ csrfToken: string }>()
     const revoked = await browser.fetch(`${origin}/api/v1/clients/${encodeURIComponent(client)}`, {
@@ -749,13 +767,12 @@ describe('consent', () => {
     expect(browser.cookies.has('__Host-oauth-approvals')).toBe(true)
 
     const again = await startAuthorization(browser, client, callbackUri)
-    expect(again.response.status).toBe(200)
-    const page = await again.response.text()
-    expect(page).toContain('Revoked client')
+    const page = await consentOf(again.response)
+    expect(page.client.name).toBe('Revoked client')
 
-    clientRedirect(await submitConsent(browser, page, 'approve'), again.authorization)
+    await clientRedirect(await submitConsent(browser, page, 'approve'), again.authorization)
     const skipped = await startAuthorization(browser, client, callbackUri)
-    expect(clientRedirect(skipped.response, skipped.authorization).get('code')).toBeTruthy()
+    expect((await clientRedirect(skipped.response, skipped.authorization)).get('code')).toBeTruthy()
   })
 
   it('names the client in the grant metadata, so the dashboard can list it', async () => {
@@ -768,9 +785,13 @@ describe('consent', () => {
 
   it('shows no vault choice on the consent page', async () => {
     const { response } = await startAuthorization(new Browser(call), await registerClient())
-    const page = await response.text()
-    expect(page).not.toContain('name="vault"')
-    expect(page).not.toContain('Vaults')
+    expect(Object.keys(await consentOf(response)).sort()).toEqual([
+      'client',
+      'handle',
+      'kind',
+      'login',
+      'scopes',
+    ])
   })
 
   it('ignores a session cookie signed with another secret', async () => {
@@ -780,7 +801,7 @@ describe('consent', () => {
     testEnv.COOKIE_SECRET = 'another-cookie-secret-that-is-long-enough'
     try {
       const { response } = await startAuthorization(browser, await registerClient())
-      expect(await response.text()).toContain('After you allow, you sign in with GitHub.')
+      expect((await consentOf(response)).login).toBeNull()
     }
     finally {
       testEnv.COOKIE_SECRET = previous

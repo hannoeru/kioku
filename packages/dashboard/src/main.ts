@@ -14,6 +14,7 @@ z.config({ jitless: true })
 const api = createApi({
   fetch: (input, init) => fetch(input, init),
   signIn: returnTo => window.location.assign(signInUrl(returnTo)),
+  navigate: url => window.location.assign(url),
   currentPath: () => window.location.pathname + window.location.search,
 })
 

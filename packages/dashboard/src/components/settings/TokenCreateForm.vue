@@ -3,6 +3,7 @@ import type { CreateTokenBody } from '../../api/types'
 import { reactive } from 'vue'
 import * as z from 'zod'
 import { expiryDays, memoryScopes } from '../../api/types'
+import { scopeItems } from '../../lib/scopes'
 
 const props = defineProps<{ busy: boolean }>()
 const emit = defineEmits<{ create: [body: CreateTokenBody] }>()
@@ -20,11 +21,6 @@ const draft = reactive<Draft>({
   expires: 90,
 })
 
-const scopeItems = [
-  { value: 'memory:read', label: 'memory:read', description: 'Search and read notes' },
-  { value: 'memory:write', label: 'memory:write', description: 'Write and edit notes' },
-  { value: 'memory:admin', label: 'memory:admin', description: 'Archive and delete notes' },
-] satisfies { value: (typeof memoryScopes)[number], label: string, description: string }[]
 const expiryItems = expiryDays.map(days => ({ value: days, label: `${days} days` }))
 
 function submit() {
@@ -38,7 +34,7 @@ function submit() {
       <UInput v-model="draft.name" maxlength="100" placeholder="Claude Code on my laptop" autocomplete="off" class="w-full max-w-md" />
     </UFormField>
     <UFormField label="Access" name="scopes">
-      <UCheckboxGroup v-model="draft.scopes" :items="scopeItems" />
+      <UCheckboxGroup v-model="draft.scopes" :items="scopeItems(memoryScopes)" />
     </UFormField>
     <UFormField label="Expires after" name="expires">
       <USelect v-model="draft.expires" :items="expiryItems" class="w-40" />

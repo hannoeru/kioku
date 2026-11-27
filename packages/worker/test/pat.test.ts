@@ -213,8 +213,8 @@ describe('dashboard sign-in', () => {
     const replay = new Browser(call)
     replay.cookies = cookies
     const response = await replay.fetch(callbackUrl)
-    expect(response.status).toBe(400)
-    expect(response.headers.get('Location')).toBeNull()
+    expect(response.status).toBe(302)
+    expect(response.headers.get('Location')).toBe('/sign-in-error?reason=expired')
     expect(replay.cookies.has('__Host-kioku_session')).toBe(false)
   })
 
@@ -223,8 +223,7 @@ describe('dashboard sign-in', () => {
     const callbackUrl = await startLogin(browser)
     laterBy(601)
     const response = await browser.fetch(callbackUrl)
-    expect(response.status).toBe(400)
-    expect(await response.text()).toContain('expired')
+    expect(response.headers.get('Location')).toBe('/sign-in-error?reason=expired')
     expect(browser.cookies.has('__Host-kioku_session')).toBe(false)
   })
 
@@ -232,8 +231,7 @@ describe('dashboard sign-in', () => {
     const callbackUrl = await startLogin(new Browser(call))
     const other = new Browser(call)
     const response = await other.fetch(callbackUrl)
-    expect(response.status).toBe(400)
-    expect(await response.text()).toContain('not started in this browser')
+    expect(response.headers.get('Location')).toBe('/sign-in-error?reason=other_browser')
     expect(other.cookies.has('__Host-kioku_session')).toBe(false)
   })
 
@@ -241,7 +239,7 @@ describe('dashboard sign-in', () => {
     githubUser = { id: 2002, login: owner.login }
     const browser = new Browser(call)
     const response = await browser.fetch(await startLogin(browser))
-    expect(response.status).toBe(403)
+    expect(response.headers.get('Location')).toBe('/sign-in-error?reason=not_allowed')
     expect(browser.cookies.has('__Host-kioku_session')).toBe(false)
   })
 
@@ -251,7 +249,7 @@ describe('dashboard sign-in', () => {
     callbackUrl.searchParams.delete('code')
     callbackUrl.searchParams.set('error', 'access_denied')
     const response = await browser.fetch(callbackUrl.href)
-    expect(response.status).toBe(403)
+    expect(response.headers.get('Location')).toBe('/sign-in-error?reason=cancelled')
     expect(browser.cookies.has('__Host-kioku_session')).toBe(false)
   })
 
@@ -267,18 +265,17 @@ describe('dashboard sign-in', () => {
     'javascript:alert(1)',
     'tokens',
     '',
-  ])('rejects return_to %j without redirecting', async (returnTo) => {
+  ])('rejects return_to %j with the sign-in error page instead of a redirect to it', async (returnTo) => {
     const response = await call(`${origin}/login?return_to=${encodeURIComponent(returnTo)}`)
-    expect(response.status).toBe(400)
-    expect(response.headers.get('Location')).toBeNull()
+    expect(response.status).toBe(302)
+    expect(response.headers.get('Location')).toBe('/sign-in-error?reason=return_to')
     expect((await env.OAUTH_KV.list({ prefix: 'kioku-login:' })).keys).toEqual([])
   })
 
   it('rejects a return_to that normalizes to another host for a signed-in browser too', async () => {
     const browser = await signIn()
     const response = await browser.fetch(`${origin}/login?return_to=${encodeURIComponent('/.//evil.example')}`)
-    expect(response.status).toBe(400)
-    expect(response.headers.get('Location')).toBeNull()
+    expect(response.headers.get('Location')).toBe('/sign-in-error?reason=return_to')
   })
 })
 

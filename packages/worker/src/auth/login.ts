@@ -1,5 +1,6 @@
 import type { Context } from 'hono'
 import type { SignInConfig } from './config'
+import type { SignInErrorReason } from './contract'
 import type { GithubIdentity } from './github'
 import type { AuthBindings } from './routes'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
@@ -19,8 +20,8 @@ const recordSchema = z.object({
 })
 
 export class LoginError extends Error {
-  constructor(message: string, readonly status: 400 | 403 = 400) {
-    super(message)
+  constructor(readonly reason: SignInErrorReason) {
+    super(`sign-in failed: ${reason}`)
   }
 }
 
@@ -68,19 +69,19 @@ export async function finishLogin(c: Context<{ Bindings: AuthBindings }>, config
   const bound = getCookie(c, cookieName, 'host')
   deleteCookie(c, cookieName, { prefix: 'host', httpOnly: true, sameSite: 'Lax' })
   if (!bound || !await sameSecret(bound, state))
-    throw new LoginError('This sign-in was not started in this browser.')
+    throw new LoginError('other_browser')
 
   const key = kvPrefix + await sha256Hex(state)
   const record = recordSchema.safeParse(await c.env.OAUTH_KV.get(key, 'json'))
   if (!record.success || record.data.expiresAt <= Math.floor(Date.now() / 1000))
-    throw new LoginError('This sign-in expired or was already used. Start again.')
+    throw new LoginError('expired')
   await c.env.OAUTH_KV.delete(key)
 
   const code = c.req.query('code')
   if (c.req.query('error') || !code)
-    throw new LoginError('GitHub sign-in was cancelled.', 403)
+    throw new LoginError('cancelled')
   const identity = await fetchGithubIdentity(config, redirectUri, code, record.data.verifier)
   if (!config.allowedGithubIds.has(identity.githubId))
-    throw new LoginError('This GitHub account may not use this server.', 403)
+    throw new LoginError('not_allowed')
   return { identity, returnTo: record.data.returnTo }
 }

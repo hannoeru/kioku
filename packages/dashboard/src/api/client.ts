@@ -4,6 +4,9 @@ import type {
   AuditParams,
   AuditResponse,
   ClientsResponse,
+  ConsentDecisionBody,
+  ConsentRedirect,
+  ConsentResponse,
   CreateTokenBody,
   CreateTokenResponse,
   DriftReport,
@@ -30,7 +33,7 @@ import type {
   VersionsResponse,
 } from './types'
 import { inject } from 'vue'
-import { API_BASE, CSRF_HEADER } from './types'
+import { API_BASE, CONSENT_PATH, CSRF_HEADER, RECOVER_PATH } from './types'
 
 export class ApiFailure extends Error {
   constructor(readonly status: number, readonly code: ApiError['error'], message: string) {
@@ -41,6 +44,7 @@ export class ApiFailure extends Error {
 export interface ApiOptions {
   fetch: typeof fetch
   signIn: (returnTo: string) => void
+  navigate: (url: string) => void
   currentPath: () => string
 }
 
@@ -138,6 +142,23 @@ export function createApi(options: ApiOptions) {
     return await response.json().catch(() => undefined) as T
   }
 
+  // The sign-in pages work without a session, so a 401 or 403 is an answer to show, not a reason to sign in.
+  async function signInCall<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+    const response = await options.fetch(path, {
+      method,
+      headers: body === undefined
+        ? { Accept: 'application/json' }
+        : { 'Accept': 'application/json', 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: body === undefined
+        ? undefined
+        : JSON.stringify(body),
+    })
+    if (!response.ok)
+      throw await failure(response)
+    return await response.json().catch(() => undefined) as T
+  }
+
   const notePath = (id: string) => `/notes/${encodeURIComponent(id)}`
 
   async function session(): Promise<SessionResponse> {
@@ -186,6 +207,10 @@ export function createApi(options: ApiOptions) {
     revokeToken: (id: string) => call<unknown>('DELETE', `/tokens/${encodeURIComponent(id)}`),
     clients: () => call<ClientsResponse>('GET', '/clients'),
     revokeClient: (clientId: string) => call<unknown>('DELETE', `/clients/${encodeURIComponent(clientId)}`),
+    consent: (query: URLSearchParams) => signInCall<ConsentResponse>('GET', `${CONSENT_PATH}?${query}`),
+    decideConsent: (body: ConsentDecisionBody) => signInCall<ConsentRedirect>('POST', CONSENT_PATH, body),
+    recover: (token: string) => signInCall<void>('POST', RECOVER_PATH, { token }),
+    navigate: options.navigate,
   }
 }
 

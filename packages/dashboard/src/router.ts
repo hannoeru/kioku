@@ -5,6 +5,13 @@ import { createRouter } from 'vue-router'
 import { ApiFailure } from './api/client'
 import { loadSession } from './api/queries'
 
+declare module 'vue-router' {
+  interface RouteMeta {
+    // A sign-in page: it works without a session and shows no dashboard shell.
+    signIn?: boolean
+  }
+}
+
 export function createDashboardRouter(api: Api, queryClient: QueryClient, history: RouterHistory) {
   const router = createRouter({
     history,
@@ -92,6 +99,24 @@ export function createDashboardRouter(api: Api, queryClient: QueryClient, histor
         ],
       },
       {
+        path: '/authorize',
+        name: 'consent',
+        component: () => import('./pages/consent.vue'),
+        meta: { signIn: true },
+      },
+      {
+        path: '/recover',
+        name: 'recover',
+        component: () => import('./pages/recover.vue'),
+        meta: { signIn: true },
+      },
+      {
+        path: '/sign-in-error',
+        name: 'sign-in-error',
+        component: () => import('./pages/sign-in-error.vue'),
+        meta: { signIn: true },
+      },
+      {
         path: '/:rest(.*)*',
         name: 'not-found',
         component: () => import('./pages/not-found.vue'),
@@ -99,7 +124,9 @@ export function createDashboardRouter(api: Api, queryClient: QueryClient, histor
     ],
   })
 
-  router.beforeEach(async () => {
+  router.beforeEach(async (to) => {
+    if (to.meta.signIn)
+      return true
     try {
       await loadSession(queryClient, api)
     }

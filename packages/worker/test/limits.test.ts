@@ -35,7 +35,7 @@ function login(address = ip(), cookie?: string): Promise<Response> {
 }
 
 async function authorize(clientId: string, address = ip()): Promise<Response> {
-  const url = new URL(`${origin}/authorize`)
+  const url = new URL(`${origin}/oauth/consent`)
   for (const [key, value] of Object.entries({
     response_type: 'code',
     client_id: clientId,
@@ -139,7 +139,10 @@ describe('daily cap on new client registrations', () => {
 
     const consent = await authorize(client_id)
     expect(consent.status).toBe(200)
-    expect(await consent.text()).toContain('Limits test')
+    expect(await consent.json()).toMatchObject({
+      kind: 'consent',
+      client: { name: 'Limits test' },
+    })
 
     const connection = await oauthConnection(['memory:read'])
     const status = await rpc(connection, 'tools/call', { name: 'memory_status', arguments: {} })
@@ -159,7 +162,9 @@ describe('daily cap on sign-in starts', () => {
     expect(await refused.text()).toBe('This server accepts 100 new sign-in attempts per UTC day. Try again after 00:00 UTC.')
 
     const { client_id } = await (await register()).json<{ client_id: string }>()
-    expect((await authorize(client_id)).status).toBe(429)
+    const consent = await authorize(client_id)
+    expect(consent.status).toBe(429)
+    expect(await consent.json()).toEqual({ error: 'rate_limited', message: 'This server accepts 100 new sign-in attempts per UTC day. Try again after 00:00 UTC.' })
 
     const session = (await sessionCookie(parseSignInConfig(testEnv), owner)).split(';')[0]
     const signedIn = await login(ip(), session)
