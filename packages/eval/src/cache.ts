@@ -3,11 +3,11 @@ import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { z } from 'zod'
 
-export const MODEL = '@cf/baai/bge-m3'
 export const DIMENSIONS = 1024
 
+// `model` is the Workers AI model of the vectors. `pnpm eval` embeds the missing texts with it.
 const cacheSchema = z.object({
-  model: z.literal(MODEL),
+  model: z.string(),
   dimensions: z.literal(DIMENSIONS),
   vectors: z.record(z.string().regex(/^[0-9a-f]{64}$/), z.string()),
 })

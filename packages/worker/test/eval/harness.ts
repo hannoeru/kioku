@@ -5,6 +5,7 @@ import { createExecutionContext, createMessageBatch, getQueueResult, runInDurabl
 import { env } from 'cloudflare:workers'
 import { expect, vi } from 'vitest'
 import worker from '../../src/index'
+import { EMBEDDING_MODEL } from '../../src/semantic/embed'
 import { patConnection, testEnv } from '../fixtures/mcp'
 import { actor, openVault } from '../fixtures/vault'
 import { corpus } from './corpus'
@@ -75,6 +76,7 @@ async function runIndexer(jobs: IndexJob[]): Promise<void> {
 }
 
 export async function loadEvalVault(scopes: Parameters<typeof patConnection>[0] = ['memory:write']): Promise<EvalVault> {
+  expect(cache.model, 'embeddings.json holds the vectors of EMBEDDING_MODEL').toBe(EMBEDDING_MODEL)
   await ai.useEmbeddingCache(cache.vectors)
   const connection = await patConnection(scopes)
   const name = connection.vaults[0]!

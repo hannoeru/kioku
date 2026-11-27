@@ -33,7 +33,6 @@ function runEval(): { status: number, stdout: string } {
 }
 
 async function main(): Promise<number> {
-  const embed = cfEmbed(cfBinary)
   for (let round = 1; round <= MAX_ROUNDS; round++) {
     console.log(`eval run ${round}`)
     const run = runEval()
@@ -64,8 +63,8 @@ async function main(): Promise<number> {
     const missing = [
       ...new Set(output.missing),
     ]
-    console.log(`embedding ${missing.length} texts that the cache does not have with ${cfBinary} ai run`)
-    const vectors = await embedAll(missing, embed, done => console.log(`  ${done}/${missing.length}`))
+    console.log(`embedding ${missing.length} texts that the cache does not have with ${cfBinary} ai run ${cache.model}`)
+    const vectors = await embedAll(missing, cfEmbed(cfBinary, cache.model), done => console.log(`  ${done}/${missing.length}`))
     missing.forEach((text, index) => {
       cache.vectors[textKey(text)] = encodeVector(vectors[index]!)
     })

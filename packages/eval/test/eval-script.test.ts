@@ -5,10 +5,12 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
 import { describe, expect, it } from 'vitest'
-import { decodeVector, DIMENSIONS, encodeVector, keepOnly, MODEL, textKey } from '../src/cache.ts'
+import { decodeVector, DIMENSIONS, encodeVector, keepOnly, textKey } from '../src/cache.ts'
 import { replaceResults, RESULTS_END, RESULTS_START } from '../src/docs.ts'
 import { parseEvalOutput } from '../src/markers.ts'
 import { BATCH_SIZE, embedAll, parseEmbedOutput } from '../src/workers-ai.ts'
+
+const MODEL = '@cf/qwen/qwen3-embedding-0.6b'
 
 const vector = Array.from({ length: DIMENSIONS }, (_, index) => Math.fround(Math.sin(index)))
 
@@ -81,13 +83,13 @@ describe('workers AI output', () => {
     expect(parseEmbedOutput(JSON.stringify({
       meta: {},
       data: [vector],
-    }), 1)).toEqual([vector])
+    }), 1, MODEL)).toEqual([vector])
   })
 
-  it('rejects a count that does not match the texts', () => {
+  it('rejects a count that does not match the texts, and names the model of the cache', () => {
     expect(() => parseEmbedOutput(JSON.stringify({
       data: [vector],
-    }), 2)).toThrow(`${MODEL} returned 1 embeddings for 2 texts`)
+    }), 2, MODEL)).toThrow(`${MODEL} returned 1 embeddings for 2 texts`)
   })
 
   it('sends the texts in batches the model accepts and keeps their order', async () => {
