@@ -212,6 +212,13 @@ describe('extractDerived limits', () => {
     expect(observation?.tags).toHaveLength(DERIVED_LIMITS.items)
   })
 
+  it('skips an observation whose text is longer than the text limit, which a collection file can hold', () => {
+    const long = 'a '.repeat(DERIVED_LIMITS.text)
+    expect(valid(`- [c] ${long}\n- [c] short\n`).observations).toEqual([
+      { category: 'c', text: 'short', tags: [] },
+    ])
+  })
+
   it('keeps at most the item limit of distinct links', () => {
     const links = Array.from({ length: DERIVED_LIMITS.items + 1 }, (_, i) => `[[${i.toString(36)}]]`).join(' ')
     expect(valid(links).links).toHaveLength(DERIVED_LIMITS.items)

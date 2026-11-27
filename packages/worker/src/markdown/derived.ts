@@ -136,10 +136,13 @@ function parseObservation({ raw, codeBlanked }: Line): Observation | null {
   if (!category || category.length > DERIVED_LIMITS.label || TIMESTAMP_CATEGORY.test(category) || isTaskMarker(category))
     return null
   const content = match[0].length
+  const text = joinBlockLines(raw.slice(content))
+  if (text.length > DERIVED_LIMITS.text)
+    return null
   const tags = codeBlanked.slice(content).split(/\s+/).filter(word => word.startsWith('#')).flatMap(word => word.split('#').filter(Boolean))
   return {
     category,
-    text: joinBlockLines(raw.slice(content)),
+    text,
     tags: [
       ...new Set(tags.filter(tag => tag.length <= DERIVED_LIMITS.label)),
     ].slice(0, DERIVED_LIMITS.items),
