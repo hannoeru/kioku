@@ -57,13 +57,15 @@ export function extractDerived(body: string): Derived {
   }
 
   const readInline = (line: Line) => {
+    let joined: JoinedText | undefined
     for (const { start, closeAt } of wikilinkSpans(line.codeBlanked)) {
       const target = linkTarget(line.raw.slice(start + 2, closeAt))
       if (target) {
+        joined ??= joinWithOffsets(line.raw)
         addLink({
           rel: INLINE_LINK_REL,
           to_title: target,
-          context: contextAround(line.raw, start),
+          context: contextAround(joined, start),
         })
       }
     }
@@ -240,13 +242,50 @@ function linkTarget(inner: string): string {
   return joinBlockLines(inner.split('|')[0] ?? '')
 }
 
-function contextAround(raw: string, start: number): string {
-  const offset = joinBlockLines(raw.slice(0, start)).length
-  const text = joinBlockLines(raw)
+function contextAround({ text, offsets }: JoinedText, start: number): string {
+  const offset = offsets[start]!
   const from = Math.max(0, offset - CONTEXT_BEFORE)
   return text.slice(from, offset + CONTEXT_AFTER).trim()
 }
 
+interface JoinedText {
+  text: string
+  // offsets[i] is the length of the joined text of raw.slice(0, i).
+  offsets: Uint32Array
+}
+
+// Joins the lines of a block: a line break with the indent and quote markers after it, and each run of whitespace, become
+// one space, without a space at the start or end. One pass, so that each link of a long line costs no more than a lookup.
+function joinWithOffsets(raw: string): JoinedText {
+  const offsets = new Uint32Array(raw.length + 1)
+  const out: string[] = []
+  let length = 0
+  let afterBreak = false
+  let pending = false
+  for (let i = 0; i < raw.length; i++) {
+    offsets[i] = length
+    const char = raw[i]!
+    const marker = afterBreak && (char === '\t' || char === ' ' || char === '>')
+    afterBreak = char === '\n' || marker
+    if (marker || /\s/u.test(char)) {
+      pending = length > 0
+      continue
+    }
+    if (pending) {
+      out.push(' ')
+      length++
+      pending = false
+    }
+    out.push(char)
+    length++
+  }
+  offsets[raw.length] = length
+  return {
+    text: out.join(''),
+    offsets,
+  }
+}
+
 function joinBlockLines(text: string): string {
-  return text.replace(/\n[\t >]*/g, ' ').replace(/\s+/g, ' ').trim()
+  return joinWithOffsets(text).text
 }
