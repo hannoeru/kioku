@@ -11,7 +11,7 @@ export interface GraphTheme {
   font: string
 }
 
-export const typeHues: Record<NoteType, string> = {
+const typeHues: Record<NoteType, string> = {
   fact: 'sky',
   decision: 'emerald',
   preference: 'fuchsia',
@@ -23,7 +23,7 @@ export const typeHues: Record<NoteType, string> = {
   task: 'lime',
 }
 
-export const folderHues = [
+const folderHues = [
   'sky',
   'amber',
   'fuchsia',
@@ -36,7 +36,8 @@ export const folderHues = [
   'violet',
 ] as const
 
-export function readTheme(root: HTMLElement = document.documentElement): GraphTheme {
+export function readTheme(): GraphTheme {
+  const root = document.documentElement
   const style = getComputedStyle(root)
   const value = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback
   const dark = root.classList.contains('dark')

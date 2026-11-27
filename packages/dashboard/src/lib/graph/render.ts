@@ -88,7 +88,7 @@ function drawEdges(ctx: CanvasRenderingContext2D, scene: Scene, theme: GraphThem
 
 function drawNodes(ctx: CanvasRenderingContext2D, scene: Scene, theme: GraphTheme): void {
   const { k } = scene.transform
-  const groups = new Map<string, PlacedNode[]>()
+  const groups = new Map<string, { color: string, alpha: number, nodes: PlacedNode[] }>()
   const ghosts: PlacedNode[] = []
   for (const placed of scene.nodes) {
     if (!visible(scene, placed))
@@ -97,23 +97,22 @@ function drawNodes(ctx: CanvasRenderingContext2D, scene: Scene, theme: GraphThem
       ghosts.push(placed)
       continue
     }
-    const key = `${placed.color}|${isBright(scene, placed.node.id)
+    const alpha = isBright(scene, placed.node.id)
       ? 1
-      : 0}`
-    const group = groups.get(key) ?? []
-    group.push(placed)
+      : FADED
+    const key = `${placed.color}|${alpha}`
+    const group = groups.get(key) ?? { color: placed.color, alpha, nodes: [] }
+    group.nodes.push(placed)
     groups.set(key, group)
   }
-  for (const [key, group] of groups) {
+  for (const { color, alpha, nodes } of groups.values()) {
     ctx.beginPath()
-    for (const { x, y, r } of group) {
+    for (const { x, y, r } of nodes) {
       ctx.moveTo(x + r, y)
       ctx.arc(x, y, r, 0, Math.PI * 2)
     }
-    ctx.globalAlpha = key.endsWith('|1')
-      ? 1
-      : FADED
-    ctx.fillStyle = group[0]!.color
+    ctx.globalAlpha = alpha
+    ctx.fillStyle = color
     ctx.fill()
   }
   if (ghosts.length > 0) {

@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { computed, reactive, watch } from 'vue'
 import { useApi } from '../../api/client'
-import { keys } from '../../api/queries'
+import { keys, useBackups } from '../../api/queries'
 import { formatBackupTime, formatInZone } from '../../lib/format'
 import QueryError from '../QueryError.vue'
 
@@ -10,7 +10,7 @@ const api = useApi()
 const toast = useToast()
 const queryClient = useQueryClient()
 
-const backups = useQuery({ queryKey: keys.backups, queryFn: () => api.backups() })
+const backups = useBackups()
 const settings = computed(() => backups.data.value?.settings)
 
 const timeItems = Array.from({ length: 96 }, (_, quarter) => {

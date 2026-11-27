@@ -155,7 +155,7 @@ function nodeAt(x: number, y: number): LayoutNode | null {
   if (!layout)
     return null
   const [worldX, worldY] = toWorld(transform, x, y)
-  const index = hitTest(layout.nodes as { x: number, y: number, r: number }[], worldX, worldY, 4 / transform.k)
+  const index = hitTest(layout.nodes, worldX, worldY, 4 / transform.k)
   return index < 0 ? null : layout.nodes[index]!
 }
 
@@ -249,7 +249,7 @@ function onPointerUp(event: PointerEvent): void {
   if (gesture?.kind === 'drag') {
     if (gesture.moved)
       endDrag()
-    else
+    else if (!gesture.node.node.ghost)
       emit('open', gesture.node.node.id)
   }
   const [rest] = [...pointers.values()]
@@ -278,7 +278,7 @@ function fit(): void {
 
 function center(id: string): void {
   const node = layout?.byId.get(id)
-  if (!node || node.x === undefined || node.y === undefined)
+  if (!node)
     return
   transform = centerOn(transform, node.x, node.y, width, height)
   autoFit = false

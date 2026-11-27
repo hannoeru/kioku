@@ -55,7 +55,7 @@ const request = computed(() => consent.data.value?.kind === 'consent'
   ? consent.data.value
   : undefined)
 const pending = computed(() => decide.isPending.value || leaving.value
-  ? decide.variables.value?.decision ?? 'approve'
+  ? decide.variables.value?.decision
   : undefined)
 
 function onDecide(decision: ConsentDecisionBody['decision'], scopes: string[]) {

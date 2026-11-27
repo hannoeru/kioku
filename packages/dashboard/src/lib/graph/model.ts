@@ -1,4 +1,5 @@
 import type { GraphResponse, NoteStatus, NoteType } from '../../api/types'
+import { noteTypes } from '../../api/types'
 
 export type GraphNote = GraphResponse['nodes'][number]
 
@@ -141,17 +142,17 @@ export const colorModes = ['type', 'folder'] as const
 export type ColorMode = typeof colorModes[number]
 
 export const UNRESOLVED_KEY = 'unresolved'
-export const OTHER_KEY = 'other'
-export const NO_FOLDER_KEY = ''
+const OTHER_KEY = 'other'
+const NO_FOLDER_KEY = ''
 
-export function topFolder(path: string): string {
+function topFolder(path: string): string {
   const slash = path.indexOf('/')
   return slash < 0
     ? NO_FOLDER_KEY
     : path.slice(0, slash)
 }
 
-export function colorKey(node: ViewNode, mode: ColorMode): string {
+function colorKey(node: ViewNode, mode: ColorMode): string {
   if (node.ghost)
     return UNRESOLVED_KEY
   return mode === 'type'
@@ -179,7 +180,7 @@ export interface Legend {
   colorOf: (node: ViewNode) => string
 }
 
-export function legendOf(nodes: ViewNode[], mode: ColorMode, palette: Palette, types: readonly NoteType[]): Legend {
+export function legendOf(nodes: ViewNode[], mode: ColorMode, palette: Palette): Legend {
   const counts = new Map<string, number>()
   const collections = new Set<string>()
   for (const node of nodes) {
@@ -193,7 +194,7 @@ export function legendOf(nodes: ViewNode[], mode: ColorMode, palette: Palette, t
   ])
   const entries: LegendEntry[] = []
   if (mode === 'type') {
-    for (const type of types) {
+    for (const type of noteTypes) {
       const count = counts.get(type) ?? 0
       colors.set(type, palette.types[type])
       if (count > 0) {

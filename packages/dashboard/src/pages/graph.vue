@@ -5,7 +5,7 @@ import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useApi } from '../api/client'
 import { keys } from '../api/queries'
-import { GRAPH_NODES_MAX, noteTypes } from '../api/types'
+import { GRAPH_NODES_MAX } from '../api/types'
 import GraphCanvas from '../components/graph/GraphCanvas.vue'
 import GraphFiltersPanel from '../components/graph/GraphFilters.vue'
 import GraphLegend from '../components/graph/GraphLegend.vue'
@@ -35,7 +35,7 @@ const view = computed(() => graph.data.value && buildView(graph.data.value, {
   focus: filters.value.focus,
   depth: filters.value.depth,
 }))
-const legend = computed(() => legendOf(view.value?.nodes ?? [], filters.value.color, theme.value.palette, noteTypes))
+const legend = computed(() => legendOf(view.value?.nodes ?? [], filters.value.color, theme.value.palette))
 const found = computed(() => searchNodes(view.value?.nodes ?? [], filters.value.q ?? ''))
 const matches = computed(() => new Set(found.value.map(node => node.id)))
 const selected = shallowRef<string | null>(null)
@@ -70,21 +70,18 @@ function apply(next: GraphFilters) {
   router.replace({ name: 'graph', query: graphQuery(next) })
 }
 
+function showFullGraph() {
+  apply({ ...filters.value, focus: undefined, depth: 1 })
+}
+
 function noteLink(id: string) {
   return { name: 'note', params: { id } }
 }
 
-function open(id: string) {
-  if (!id.startsWith('ghost:'))
-    router.push(noteLink(id))
-}
-
 function find() {
   const best = found.value[0]
-  if (!best)
-    return
-  selected.value = best.id
-  canvas.value?.center(best.id)
+  if (best)
+    highlight(best.id)
 }
 
 function highlight(id: string) {
@@ -117,7 +114,7 @@ function highlight(id: string) {
               {{ focusNote.title }}
             </ULink>
             <USelect v-model="depth" :items="depthItems" icon="i-tabler-route" aria-label="Depth" class="w-full" />
-            <UButton label="Show the full graph" icon="i-tabler-chart-dots-3" color="neutral" variant="outline" block @click="apply({ ...filters, focus: undefined, depth: 1 })" />
+            <UButton label="Show the full graph" icon="i-tabler-chart-dots-3" color="neutral" variant="outline" block @click="showFullGraph" />
           </div>
           <GraphFiltersPanel :filters="filters" :matches="found.length" @change="apply" @find="find" />
           <GraphLegend v-if="legend.entries.length" :entries="legend.entries" :title="filters.color === 'type' ? 'Note types' : 'Folders'" />
@@ -135,7 +132,7 @@ function highlight(id: string) {
             icon="i-tabler-chart-dots-3"
             title="This note is not in the graph"
             description="The filters leave it out, or it does not exist."
-            :actions="[{ label: 'Show the full graph', color: 'neutral', variant: 'outline', onClick: () => apply({ ...filters, focus: undefined, depth: 1 }) }]"
+            :actions="[{ label: 'Show the full graph', color: 'neutral', variant: 'outline', onClick: showFullGraph }]"
             variant="naked"
             class="h-full justify-center"
           />
@@ -166,7 +163,7 @@ function highlight(id: string) {
               :focus="filters.focus ?? null"
               :selected="selected"
               :label="canvasLabel"
-              @open="open"
+              @open="router.push(noteLink($event))"
               @pinned="pinned = $event"
             />
             <UAlert
