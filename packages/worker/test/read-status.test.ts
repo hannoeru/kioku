@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { vaultRegistry } from '../src/vault/registry'
 import { patConnection, rpc, text, tool } from './fixtures/mcp'
 import { storeVectors, vectorOf } from './fixtures/semantic'
@@ -221,6 +221,35 @@ describe('server instructions', () => {
     expect(instructions).toContain(`- ${other}: 0 active notes.`)
     expect(instructions).not.toContain('read-only')
     expect(instructions.split(/\s+/).length).toBeLessThanOrEqual(250)
+  })
+
+  it('fall back to the protocol without vault lines, and log, when a vault overview fails', async () => {
+    const name = testVaultName()
+    const connection = await patConnection(['memory:read'], [name])
+    const target = env as unknown as Record<string, unknown>
+    const registry = env.VAULT_REGISTRY
+    target.VAULT_REGISTRY = {
+      getByName: () => ({
+        list: () => Promise.reject(new Error('registry is down')),
+      }),
+    }
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const result = await rpc(connection, 'initialize', {
+        protocolVersion: '2025-11-25',
+        capabilities: {},
+        clientInfo: { name: 'test', version: '1.0.0' },
+      })
+      expect(result.instructions).toContain('Search before you write')
+      expect(result.instructions).not.toContain(`- ${name}`)
+      expect(error).toHaveBeenCalledWith('server instructions without vault lines: the vault overview failed', expect.objectContaining({
+        vaults: [name],
+      }))
+    }
+    finally {
+      target.VAULT_REGISTRY = registry
+      error.mockRestore()
+    }
   })
 
   it('say that notes from Git are read-only and name the repository of a synced vault', async () => {

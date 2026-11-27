@@ -161,7 +161,7 @@ The server publishes the resource template `memory://{vault}/{+path}` (MIME type
 
 ## Server instructions
 
-The server sends `instructions` in the result of `initialize` (2025 protocol) and `server/discover` (2026 protocol). `handler.ts` reads the JSON-RPC method of each request and builds the instructions only for these two, because they cost one registry call and one call to each vault of the connection. Change the text in `packages/worker/src/mcp/instructions.ts`.
+The server sends `instructions` in the result of `initialize` (2025 protocol) and `server/discover` (2026 protocol). `handler.ts` reads the JSON-RPC method of each request and builds the instructions only for these two, because they cost one registry call and one call to each vault of the connection. If one of these calls fails, the instructions are the protocol without the vault lines, and the Worker logs the error, so the client can still connect. Change the text in `packages/worker/src/mcp/instructions.ts`.
 
 The instructions are the protocol, then one line for each vault of the connection, and under it one line for each collection of the vault:
 
