@@ -5,7 +5,7 @@ import { computed, reactive, watch } from 'vue'
 import * as z from 'zod'
 import { useApi } from '../../api/client'
 import { keys } from '../../api/queries'
-import { formatDateTime, formatRelative } from '../../lib/format'
+import { formatBackupTime, formatDateTime, formatRelative } from '../../lib/format'
 import QueryError from '../QueryError.vue'
 
 const DOCS_URL = 'https://github.com/hannoeru/kioku/blob/main/docs/backups.md'
@@ -17,6 +17,7 @@ const queryClient = useQueryClient()
 const backups = useQuery({ queryKey: keys.backups, queryFn: () => api.backups() })
 const github = computed(() => backups.data.value?.github)
 const target = computed(() => backups.data.value?.settings.github ?? null)
+const backupTime = computed(() => backups.data.value ? formatBackupTime(backups.data.value.settings) : 'the backup time')
 
 const schema = z.object({
   repository: z.string().trim().regex(/^[a-z\d][a-z\d-]{0,38}\/(?!\.{1,2}$)[\w.-]{1,100}$/i, 'Write <owner>/<name>, for example octocat/kioku-backup.'),
@@ -86,7 +87,7 @@ const canRun = computed(() => github.value?.set_up === true && target.value !== 
 <template>
   <UPageCard title="Backup to GitHub" variant="subtle">
     <p class="text-sm text-muted">
-      Kioku commits each note as a Markdown file in <code class="text-highlighted">notes/</code>, the same files as the export, and a <code class="text-highlighted">kioku-manifest.json</code>. Each run makes one commit with only the changed files. Other files in the repository stay as they are.
+      Every night at {{ backupTime }}, Kioku commits each note as a Markdown file in <code class="text-highlighted">notes/</code>, the same files as the export, and a <code class="text-highlighted">kioku-manifest.json</code>. Each run makes one commit with only the changed files. Other files in the repository stay as they are.
     </p>
 
     <QueryError v-if="backups.error.value" :error="backups.error.value" @retry="backups.refetch()" />
@@ -151,7 +152,7 @@ const canRun = computed(() => github.value?.set_up === true && target.value !== 
                 Nothing changed since the commit before.
               </template>
               <template v-else-if="!github.last_run && github.set_up">
-                The first backup runs tonight, or back up now.
+                The first backup runs at {{ backupTime }}, or back up now.
               </template>
               <template v-else-if="!github.last_run">
                 The backup starts after the setup above.

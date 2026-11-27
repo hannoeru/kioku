@@ -26,9 +26,16 @@ const manual: SnapshotSummary = {
   size: 2_700_000,
 }
 
-function backups(overrides: { settings?: Partial<BackupsResponse['settings']>, github?: Partial<BackupsResponse['github']> } = {}): BackupsResponse {
+function backups(overrides: { settings?: Partial<BackupsResponse['settings']>, github?: Partial<BackupsResponse['github']>, next_run_at?: string } = {}): BackupsResponse {
   return {
-    settings: { snapshot_retention_days: 30, github: null, ...overrides.settings },
+    settings: {
+      snapshot_retention_days: 30,
+      github: null,
+      backup_time: '03:00',
+      time_zone: 'Asia/Tokyo',
+      ...overrides.settings,
+    },
+    nightly: { next_run_at: overrides.next_run_at ?? '2026-11-27T18:00:00.000Z' },
     github: {
       set_up: true,
       running_since: null,
@@ -52,7 +59,90 @@ function downloadLinks(): string[] {
   ].map(link => link.getAttribute('href')!)
 }
 
+function option(label: string): HTMLElement {
+  return [
+    ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+  ].find(element => element.textContent?.trim() === label)!
+}
+
 describe('backups page', () => {
+  it('shows the backup time, the next run in its time zone, and the time in the snapshot and GitHub sections', async () => {
+    const server = new FakeServer()
+      .on('GET /api/v1/backups', backups({
+        settings: { github: target },
+      }))
+      .on('GET /api/v1/snapshots', { snapshots: [] })
+    await open(server)
+
+    await vi.waitFor(() => expect(document.body.querySelector('[aria-label="Next run"]')).not.toBeNull())
+    const next = document.body.querySelector('[aria-label="Next run"] time')!
+    expect(next.getAttribute('datetime')).toBe('2026-11-27T18:00:00.000Z')
+    expect(next.textContent, 'the time in Asia/Tokyo').toContain('3:00')
+    expect(next.textContent).toContain('28')
+    expect(document.body.querySelector('button[aria-label="Backup time"]')!.textContent).toContain('03:00')
+    expect(document.body.querySelector('button[aria-label="Time zone"]')!.textContent).toContain('Asia/Tokyo')
+    expect(pageText()).toContain('Kioku saves one every night at 03:00 (Asia/Tokyo).')
+    expect(pageText()).toContain('The first nightly snapshot comes at 03:00 (Asia/Tokyo)')
+    expect(pageText()).toContain('Every night at 03:00 (Asia/Tokyo), Kioku commits each note')
+    expect(pageText()).toContain('The first backup runs at 03:00 (Asia/Tokyo), or back up now.')
+    expect(pageText()).toContain('already passed today')
+  })
+
+  it('saves a new backup time and the time zone of the browser, then shows the next run from the server', async () => {
+    const browserZone = new Intl.DateTimeFormat().resolvedOptions().timeZone
+    const zone = browserZone === 'Europe/Berlin'
+      ? 'America/New_York'
+      : 'Europe/Berlin'
+    const server = new FakeServer()
+      .on('GET /api/v1/backups', backups({
+        settings: { time_zone: zone },
+      }))
+      .on('GET /api/v1/snapshots', { snapshots: [] })
+      .on('PATCH /api/v1/backups', backups({
+        settings: { backup_time: '23:45', time_zone: browserZone },
+        next_run_at: '2026-11-28T23:45:00.000Z',
+      }))
+    await open(server)
+    await vi.waitFor(() => expect(document.body.querySelector('button[aria-label="Backup time"]')).not.toBeNull())
+    expect(button('Save').disabled, 'nothing changed').toBe(true)
+
+    document.body.querySelector<HTMLButtonElement>('button[aria-label="Backup time"]')!.click()
+    await vi.waitFor(() => expect(document.body.querySelectorAll('[role="option"]')).toHaveLength(96))
+    option('23:45').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    button(`Use the zone of this browser, ${browserZone}`).click()
+    await vi.waitFor(() => expect(button('Save').disabled).toBe(false))
+    button('Save').click()
+
+    await vi.waitFor(() => expect(server.callsTo('PATCH /api/v1/backups')[0]?.body).toEqual({ backup_time: '23:45', time_zone: browserZone }))
+    await vi.waitFor(() => expect(pageText()).toContain(`The backups now run every night at 23:45 (${browserZone}).`))
+    expect(document.body.querySelector('[aria-label="Next run"] time')!.getAttribute('datetime')).toBe('2026-11-28T23:45:00.000Z')
+  })
+
+  it('finds a time zone by search in the list of every IANA zone', async () => {
+    const server = new FakeServer()
+      .on('GET /api/v1/backups', backups())
+      .on('GET /api/v1/snapshots', { snapshots: [] })
+      .on('PATCH /api/v1/backups', backups({
+        settings: { time_zone: 'Pacific/Auckland' },
+      }))
+    const app = await open(server)
+    await vi.waitFor(() => expect(document.body.querySelector('button[aria-label="Time zone"]')).not.toBeNull())
+
+    document.body.querySelector<HTMLButtonElement>('button[aria-label="Time zone"]')!.click()
+    await vi.waitFor(() => expect(document.body.querySelectorAll('[role="option"]').length, 'every IANA zone').toBeGreaterThan(300))
+    const search = document.body.querySelector<HTMLInputElement>('input[placeholder="Search time zones"]')!
+    search.value = 'auckland'
+    search.dispatchEvent(new Event('input', { bubbles: true }))
+    await vi.waitFor(() => expect([
+      ...document.body.querySelectorAll('[role="option"]'),
+    ].map(element => element.textContent?.trim())).toEqual(['Pacific/Auckland']))
+    option('Pacific/Auckland').click()
+    await vi.waitFor(() => expect(document.body.querySelector('button[aria-label="Time zone"]')!.textContent).toContain('Pacific/Auckland'))
+    await app.wrapper.find('form[aria-label="Backup time"]').trigger('submit')
+
+    await vi.waitFor(() => expect(server.callsTo('PATCH /api/v1/backups')[0]?.body).toEqual({ backup_time: '03:00', time_zone: 'Pacific/Auckland' }))
+  })
+
   it('lists the snapshots with download links and takes a snapshot now', async () => {
     const server = new FakeServer()
       .on('GET /api/v1/backups', backups())

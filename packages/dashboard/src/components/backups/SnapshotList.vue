@@ -5,7 +5,7 @@ import { computed } from 'vue'
 import { useApi } from '../../api/client'
 import { keys } from '../../api/queries'
 import { retentionDays } from '../../api/types'
-import { formatBytes, formatDateTime } from '../../lib/format'
+import { formatBackupTime, formatBytes, formatDateTime } from '../../lib/format'
 import QueryError from '../QueryError.vue'
 
 const api = useApi()
@@ -13,6 +13,7 @@ const toast = useToast()
 const queryClient = useQueryClient()
 
 const backups = useQuery({ queryKey: keys.backups, queryFn: () => api.backups() })
+const backupTime = computed(() => backups.data.value ? formatBackupTime(backups.data.value.settings) : 'the backup time')
 const snapshots = useQuery({ queryKey: keys.snapshots, queryFn: () => api.snapshots().then(response => response.snapshots) })
 
 const FOREVER = 'forever'
@@ -79,10 +80,10 @@ const kindLabel = { nightly: 'Nightly', manual: 'Taken by hand' } as const
   <UPageCard title="Snapshots" variant="subtle" :ui="{ container: 'p-0 sm:p-0 gap-y-0', wrapper: 'items-stretch', title: 'px-4 pt-4 sm:px-6 sm:pt-6' }">
     <div class="grid gap-4 border-b border-default px-4 pb-4 sm:px-6 sm:pb-6">
       <p class="text-sm text-muted">
-        A snapshot is one zip with every note and every version, the audit log and the collections. Kioku restores nothing from it by itself; download one to keep a copy or to look into it.
+        A snapshot is one zip with every note and every version, the audit log and the collections. Kioku saves one every night at {{ backupTime }}. It restores nothing from it by itself; download one to keep a copy or to look into it.
       </p>
       <div class="flex flex-wrap items-start justify-between gap-4">
-        <UFormField label="Keep snapshots for" name="retention" :help="retention === FOREVER ? 'Snapshots stay in R2 until you delete them there.' : 'The nightly job deletes older snapshots.'">
+        <UFormField label="Keep snapshots for" name="retention" :help="retention === FOREVER ? 'Snapshots stay in R2 until you delete them there.' : `The nightly job at ${backupTime} deletes older snapshots.`">
           <USelect
             v-model="retention"
             :items="retentionItems"
@@ -115,7 +116,7 @@ const kindLabel = { nightly: 'Nightly', manual: 'Taken by hand' } as const
       v-else-if="snapshots.data.value?.length === 0"
       icon="i-tabler-file-zip"
       title="No snapshots yet."
-      description="The first nightly snapshot comes tonight, or take one now."
+:description="`The first nightly snapshot comes at ${backupTime}, or take one now.`"
       variant="naked"
       class="py-8"
     />

@@ -58,7 +58,21 @@ export function formatBytes(bytes: number): string {
   return `${decimal.format(value)} ${byteUnits[unit]}`
 }
 
-// The nightly cron (0 18 * * * in UTC) in the local time of the browser.
-export function nightlyTime(): string {
-  return new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(Date.UTC(2026, 0, 1, 18))
+// A time in the time zone of the backup time, with the name of the zone, for example "Nov 28, 2026, 3:00 AM GMT+9".
+export function formatInZone(iso: string, timeZone: string): string {
+  return new Intl.DateTimeFormat(undefined, {
+    timeZone,
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    weekday: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  }).format(new Date(iso))
+}
+
+// The backup time as the owner set it, for example "03:00 (Asia/Tokyo)".
+export function formatBackupTime(settings: { backup_time: string, time_zone: string }): string {
+  return `${settings.backup_time} (${settings.time_zone})`
 }
