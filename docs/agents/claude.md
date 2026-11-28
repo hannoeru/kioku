@@ -16,13 +16,23 @@ Claude connects to Kioku from Anthropic's servers, not from your computer. A Kio
 
 ## Connect
 
+Fastest on a Free, Pro or Max plan: open this link. It opens **Add custom connector** with the name `Kioku` and your connector URL filled in. Check the values, click **Add**, then sign in with GitHub and approve the connection as described in [Allow saving](README.md#allow-saving).
+
+https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Kioku&connectorUrl={{mcp_url_encoded}}
+
+The served copy of this page at `<origin>/setup/claude` has your address in the link. To do it by hand:
+
 1. In Claude, open **Customize**, then **Connectors**.
 2. Click **+ Add**, then **Add custom connector**.
 3. Enter the name `Kioku` and your connector URL, for example `https://kioku.example.workers.dev/mcp`. Click **Continue**.
 4. Choose **Sign in now**. For the OAuth client, keep **Use Claude's published identity (Recommended)**. Click **Add**.
 5. Kioku opens. Sign in with GitHub, then approve the connection as described in [Allow saving](README.md#allow-saving).
 
-On Team and Enterprise plans, an owner does steps 1 to 4 under **Organization settings**, **Connectors**, **Add**, **Custom**, **Web**. Then each member opens **Customize**, **Connectors**, finds Kioku and clicks **Connect**.
+On Team and Enterprise plans, an owner adds Kioku for the organization first. This link opens the organization's **Add custom connector** form with Kioku filled in:
+
+https://claude.ai/admin-settings/connectors?modal=add-custom-connector&connectorName=Kioku&connectorUrl={{mcp_url_encoded}}
+
+Or the owner does steps 1 to 4 under **Organization settings**, **Connectors**, **Add**, **Custom**, **Web**. Then each member opens **Customize**, **Connectors**, finds Kioku and clicks **Connect**.
 
 A connector is not on in every chat. To use Kioku in a chat, click **+** in the lower left, then **Connectors**, and turn on Kioku.
 

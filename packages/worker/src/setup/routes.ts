@@ -75,7 +75,12 @@ export function setupRoutes(publicOrigin: string) {
   const row = setup.match(/^\| (\d+\.\d+\.\d+) [^|]*\| (\d{4}-\d{2}-\d{2}) \|$/m)
   if (!row)
     throw new Error('docs/agents/setup.md has no version row "| <x.y.z> (changelog: ...) | <YYYY-MM-DD> |".')
-  const values = { origin: publicOrigin, version: row[1]!, published_date: row[2]! }
+  const values = {
+    origin: publicOrigin,
+    mcp_url_encoded: encodeURIComponent(`${publicOrigin}/mcp`),
+    version: row[1]!,
+    published_date: row[2]!,
+  }
 
   const app = new Hono()
   const markdown = {

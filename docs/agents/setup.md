@@ -7,7 +7,7 @@
 
 | Version | Published |
 | --- | --- |
-| 0.1.0 (changelog: `{{origin}}/setup/changelog`) | 2026-11-27 |
+| 0.2.0 (changelog: `{{origin}}/setup/changelog`) | 2026-11-29 |
 
 ## Introduction
 
@@ -47,7 +47,7 @@ Kioku's MCP server is `{{origin}}/mcp`. It signs in with OAuth and GitHub, so no
 
 If you can change your own MCP settings (for example, a coding agent with a shell), connect it yourself. If not, give the user the steps for your platform from its page, one step at a time:
 
-- Claude (claude.ai, desktop and mobile): {{origin}}/setup/claude
+- Claude (claude.ai, desktop and mobile): {{origin}}/setup/claude. On a Free, Pro or Max plan, give the user this link. It opens the Add custom connector form with Kioku filled in: https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Kioku&connectorUrl={{mcp_url_encoded}}
 - Claude Code: {{origin}}/setup/claude-code
 - ChatGPT (web and desktop): {{origin}}/setup/chatgpt
 - Codex: {{origin}}/setup/codex

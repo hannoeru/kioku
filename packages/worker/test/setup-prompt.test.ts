@@ -15,13 +15,15 @@ describe('the setup prompt', () => {
     expect(body).not.toContain('{{')
     expect(body).toContain(`Read ${origin}/setup and set up Kioku for me.`)
     expect(body).toContain(`Kioku's MCP server is \`${origin}/mcp\``)
-    expect(body).toContain(`| 0.1.0 (changelog: \`${origin}/setup/changelog\`) | 2026-11-27 |`)
-    expect(body).toContain('Setup v0.1.0, 2026-11-27.')
-    expect(body).toContain('- [version] 0.1.0, published 2026-11-27')
+    expect(body).toContain(`| 0.2.0 (changelog: \`${origin}/setup/changelog\`) | 2026-11-29 |`)
+    expect(body).toContain('Setup v0.2.0, 2026-11-29.')
+    expect(body).toContain('- [version] 0.2.0, published 2026-11-29')
+    expect(body).toContain(`https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Kioku&connectorUrl=${encodeURIComponent(`${origin}/mcp`)}`)
     expect(body).toBe(setupSource
       .replaceAll('{{origin}}', origin)
-      .replaceAll('{{version}}', '0.1.0')
-      .replaceAll('{{published_date}}', '2026-11-27'))
+      .replaceAll('{{mcp_url_encoded}}', encodeURIComponent(`${origin}/mcp`))
+      .replaceAll('{{version}}', '0.2.0')
+      .replaceAll('{{published_date}}', '2026-11-29'))
   })
 
   it('serves the changelog with the origin filled in', async () => {
@@ -56,6 +58,9 @@ describe('the setup prompt', () => {
     }
     const setup = await (await call(`${origin}/setup`)).text()
     expect(setup).toContain(`${origin}/setup/claude`)
+    const claude = await (await call(`${origin}/setup/claude`)).text()
+    expect(claude).toContain(`https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Kioku&connectorUrl=${encodeURIComponent(`${origin}/mcp`)}`)
+    expect(claude).toContain(`https://claude.ai/admin-settings/connectors?modal=add-custom-connector&connectorName=Kioku&connectorUrl=${encodeURIComponent(`${origin}/mcp`)}`)
     const index = await (await call(`${origin}/setup/agents`)).text()
     expect(index).toContain(`](${origin}/setup/chatgpt)`)
     expect((await call(`${origin}/setup/missing`)).status).toBe(404)
