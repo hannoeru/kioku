@@ -23,7 +23,7 @@ Add Kioku to your global configuration, `~/.config/opencode/opencode.jsonc`, so 
 }
 ```
 
-Keep the `oauth.scope`. Without it, OpenCode asks for the scope in Kioku's `401`, which names only `memory:read`, and the agent cannot save. `opencode mcp add kioku --global --url https://<your-host>/mcp` adds the server without it, so add the scope to the file after the command.
+Keep the `oauth.scope`. Kioku's `401` names `memory:read memory:write`, and `oauth.scope` makes the request explicit, whatever OpenCode asks for by default. `opencode mcp add kioku --global --url https://<your-host>/mcp` adds the server without it, so add the scope to the file after the command.
 
 OAuth is on by default for a remote server. OpenCode registers itself with a Client ID Metadata Document or with dynamic client registration, which Kioku both supports. Run `opencode mcp auth kioku`, or `/mcps` in OpenCode, and sign in with GitHub in the browser.
 

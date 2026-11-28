@@ -17,7 +17,7 @@ codex plugin marketplace add ./kioku-chatgpt-plugin
 
 - `.agents/plugins/marketplace.json`
 - `plugins/kioku/plugin.json`: the plugin and its listing.
-- `plugins/kioku/mcp.json`: the server, with OAuth (`client.mode: "cimd"`) and `baseScopes` `memory:read` and `memory:write`. Kioku's `401` names only `memory:read`, so without `baseScopes` the sign-in would be read-only.
+- `plugins/kioku/mcp.json`: the server, with OAuth (`client.mode: "cimd"`) and `baseScopes` `memory:read` and `memory:write`. `baseScopes` makes the request for both scopes explicit, whatever ChatGPT asks for by default.
 - `plugins/kioku/skills/kioku-memory/`: the skill.
 
 Restart the ChatGPT desktop app, open Plugins, choose the Kioku source and install the plugin. ChatGPT asks you to sign in with GitHub.
@@ -30,7 +30,7 @@ A local marketplace loads only in the ChatGPT desktop app and Codex. On ChatGPT 
 codex mcp add kioku --url https://<your-host>/mcp
 ```
 
-Then set the scopes in `~/.codex/config.toml`. Without them, Codex asks for the scopes in Kioku's `401`, which names only `memory:read`:
+Then set the scopes in `~/.codex/config.toml`. Kioku's `401` names `memory:read memory:write`, and the `scopes` line makes the request explicit, whatever Codex asks for by default:
 
 ```toml
 [mcp_servers.kioku]
