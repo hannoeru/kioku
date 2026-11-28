@@ -127,7 +127,11 @@ describe('init', () => {
       'GET https://kioku.example-sub.workers.dev/api/health',
       'POST https://kioku.example-sub.workers.dev/mcp',
     ])
-    expect(f.output.join('\n')).toContain('/settings/tokens')
+    const output = f.output.join('\n')
+    expect(output).toMatch(/Read https:\/\/kioku\.example-sub\.workers\.dev\/setup and set up Kioku for me\.\nSee the connected agents at https:\/\/kioku\.example-sub\.workers\.dev\/settings\/clients$/)
+    expect(output).not.toContain('Settings, Connectors')
+    expect(output).not.toContain('worker/.dev.vars')
+    expect(output).not.toContain('Claude Code and scripts')
   })
 
   it('waits until health reports ok and trigram true, and fails with the last answer', async () => {
