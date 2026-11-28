@@ -76,6 +76,7 @@ export class FakeGitHub {
   readonly repo = 'kioku-backup'
   installed = true
   canWrite = true
+  repoPrivate = true
   readonly requests: GitHubRequest[] = []
   readonly tokens: string[] = []
   readonly blobs = new Map<string, string>()
@@ -241,10 +242,12 @@ export class FakeGitHub {
         expires_at: new Date(Date.now() + 3_600_000).toISOString(),
       }, { status: 201 })
     }
-    if (!path.startsWith(`${repoPath}/`))
+    if (path !== repoPath && !path.startsWith(`${repoPath}/`))
       return notFound()
     if (!this.tokens.includes(authorization.replace(/^Bearer /, '')))
       return Response.json({ message: 'Bad credentials' }, { status: 401 })
+    if (method === 'GET' && path === repoPath)
+      return Response.json({ full_name: this.fullName, private: this.repoPrivate })
     const rest = path.slice(repoPath.length + 1)
 
     let match = /^git\/ref\/heads\/(.+)$/.exec(rest)

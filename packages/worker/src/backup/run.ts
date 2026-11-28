@@ -3,7 +3,7 @@ import type { Commit, Repository, TreeChange } from './github'
 import { EXPORT_FORMAT, exportFiles } from '../api/export'
 import { MIRROR_PREFIX } from '../indexer/mirror'
 import { vaultStub } from '../vault/stub'
-import { branchHead, commitTree, createCommit, createFirstFile, createTree, gitBlobSha, githubApp, installationToken, parseRepository, readTree, updateRef } from './github'
+import { branchHead, commitTree, createCommit, createFirstFile, createTree, gitBlobSha, githubApp, installationToken, isPrivate, parseRepository, readTree, updateRef } from './github'
 
 const NOTES_FOLDER = MIRROR_PREFIX.slice(0, -1)
 export const MANIFEST_PATH = 'kioku-manifest.json'
@@ -156,7 +156,10 @@ export async function runGithubBackup(env: Env): Promise<GithubBackupOutcome> {
     return start
   let run: GithubBackupRun
   try {
-    const token = await installationToken(app, parseRepository(start.target.repository))
+    const repo = parseRepository(start.target.repository)
+    const token = await installationToken(app, repo)
+    if (!await isPrivate(token, repo))
+      throw new Error(`${start.target.repository} is public, so Kioku does not back up your notes to it. Make the repository private, or choose a private repository.`)
     const pushed = await push(env, token, start.target)
     run = {
       finished_at: new Date().toISOString(),

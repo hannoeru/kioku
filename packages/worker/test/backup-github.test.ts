@@ -135,6 +135,7 @@ describe('backup to GitHub', () => {
     expect(github.requests.map(request => `${request.method} ${request.path.replace(/[0-9a-f]{40}/g, '<sha>')}`)).toEqual([
       'GET /repos/owner/kioku-backup/installation',
       'POST /app/installations/7/access_tokens',
+      'GET /repos/owner/kioku-backup',
       'GET /repos/owner/kioku-backup/git/ref/heads/main',
       'GET /repos/owner/kioku-backup/git/commits/<sha>',
       'GET /repos/owner/kioku-backup/git/trees/<sha>',
@@ -292,6 +293,20 @@ describe('backup to GitHub', () => {
     })
     expect((await backups()).github.last_run).toEqual(result)
     expect(github.requests).toHaveLength(1)
+  })
+
+  it('refuses a public repository and writes nothing to it', async () => {
+    github.repoPrivate = false
+    await created(openVault(), note('Public test', 'This must not reach a public repository.'))
+
+    const result = await run()
+
+    expect(result).toMatchObject({
+      result: 'failed',
+      changed_files: 0,
+      error: 'owner/kioku-backup is public, so Kioku does not back up your notes to it. Make the repository private, or choose a private repository.',
+    })
+    expect(github.requests.filter(request => request.method !== 'GET' && !request.path.endsWith('/access_tokens'))).toEqual([])
   })
 
   it('reports a missing Contents write permission', async () => {

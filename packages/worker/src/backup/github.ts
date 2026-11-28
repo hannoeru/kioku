@@ -190,6 +190,11 @@ export async function installationToken(app: GitHubApp, repo: Repository): Promi
   return (await created.json<{ token: string }>()).token
 }
 
+// https://docs.github.com/en/rest/repos/repos#get-a-repository
+export async function isPrivate(token: string, repo: Repository): Promise<boolean> {
+  return (await json<{ private: boolean }>(repoRoute(repo), token)).private
+}
+
 export type BranchHead
   = | { status: 'found', sha: string }
     | { status: 'empty' }
