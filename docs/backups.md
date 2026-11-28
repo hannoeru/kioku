@@ -87,7 +87,7 @@ The API (dashboard session):
 
 Kioku uses the GitHub App that you made for sign-in ([deploy.md](deploy.md#manual-steps), step 2). Sign-in does not change: Kioku uses the sign-in token only to read your user ID, and does not keep it.
 
-1. **Make the repository.** A private repository is best, because it holds all of your notes. It can be empty:
+1. **Make the repository.** It must be private, because it holds all of your notes. Before each run, Kioku checks that the repository is private, and it writes nothing to a public repository. The repository can be empty:
 
    ```sh
    gh repo create <you>/kioku-backup --private
@@ -97,7 +97,7 @@ Kioku uses the GitHub App that you made for sign-in ([deploy.md](deploy.md#manua
 
 3. **Install the App on the repository.** On the App page, open Install App, select your account, select **Only select repositories**, and select the backup repository. If the App was already installed, GitHub asks you to accept the new permission: open the installation and accept it.
 
-4. **Make a private key.** On the App page, open General. Write down the **App ID** at the top. Under Private keys, select **Generate a private key**. GitHub downloads a `.pem` file. Kioku reads this file as it is (PKCS#1), so you do not have to convert it.
+4. **Make a private key.** On the App page, open General and write down the **App ID**. Then, in the left sidebar, select **Credentials**, then **Key pairs**, then **New key** ([GitHub: Generating private keys](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps#generating-private-keys)). GitHub downloads a `.pem` file in PKCS#1 format. Kioku reads this file as it is, so you do not have to convert it. GitHub keeps only the public part of the key, so this file is the only copy.
 
 5. **Store the two secrets** on the Worker. Run in `packages/worker/`:
 
@@ -114,7 +114,7 @@ The branch must let the App push: a branch rule that requires pull requests or s
 
 The production config does not declare `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` (`packages/worker/cloudflare.config.ts`), for the same reason as `BREAK_GLASS_TOKEN`: a declared secret must exist before `cf deploy`. A secret that you set with `cf workers secrets update` stays on the Worker after later deploys. Without the two secrets, the Backups page says that backup to GitHub is not set up and lists these steps, and the nightly job skips the GitHub backup.
 
-To rotate the key, generate a new key on the App page, store it with the same command, and then delete the old key on the App page. To stop the backup, select **Stop** on the Backups page. To turn the feature off, also delete the secrets:
+To rotate the key, make a new key in Credentials, Key pairs, store it with the same command, and then delete the old key there. To stop the backup, select **Stop** on the Backups page. To turn the feature off, also delete the secrets:
 
 ```sh
 pnpm exec cf workers secrets delete GITHUB_APP_ID --worker kioku
@@ -125,6 +125,7 @@ pnpm exec cf workers secrets delete GITHUB_APP_PRIVATE_KEY --worker kioku
 
 | Error on the Backups page | What to do |
 | --- | --- |
+| `<repository>` is public | Make the repository private (Settings, General, Danger Zone, Change visibility), or choose a private repository. Then select **Back up now**. |
 | The GitHub App is not installed on `<repository>` | Do step 3 for that repository. |
 | The GitHub App cannot write to `<repository>` | Do step 2, then accept the new permission on the installation. |
 | The branch `<branch>` does not exist | Create the branch, or choose a branch that exists. An empty repository needs no branch. |
