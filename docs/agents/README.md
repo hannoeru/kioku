@@ -2,6 +2,8 @@
 
 **Fastest:** tell your agent `Read <origin>/setup and set up Kioku for me.`, with your Kioku address as `<origin>`, for example `https://kioku.example.workers.dev`. The agent reads [the setup guide](setup.md), connects Kioku, saves your choice and adds custom instructions, one step at a time. Settings, Connected clients in the dashboard shows the sentence with your address and a Copy button.
 
+The same card has **Add to Claude**, **Add to Cursor** and **Add to VS Code** buttons that fill in your `<origin>/mcp`, and Copy buttons for the `claude mcp add` and `codex mcp add` commands. Each app asks you to confirm before it adds Kioku.
+
 To do it by hand, open the page for your agent:
 
 | Agent | Page | Sign-in | Plugin or skill from Kioku |

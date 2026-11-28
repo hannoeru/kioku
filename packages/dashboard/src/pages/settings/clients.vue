@@ -15,6 +15,16 @@ const queryClient = useQueryClient()
 
 const setupUrl = `${window.location.origin}/setup`
 const setupSentence = `Read ${setupUrl} and set up Kioku for me.`
+const mcpUrl = `${window.location.origin}/mcp`
+const installLinks = [
+  { label: 'Add to Claude', href: `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Kioku&connectorUrl=${encodeURIComponent(mcpUrl)}` },
+  { label: 'Add to Cursor', href: `cursor://anysphere.cursor-deeplink/mcp/install?name=kioku&config=${encodeURIComponent(btoa(JSON.stringify({ url: mcpUrl })))}` },
+  { label: 'Add to VS Code', href: `vscode:mcp/install?${encodeURIComponent(JSON.stringify({ name: 'kioku', type: 'http', url: mcpUrl }))}` },
+]
+const commands = [
+  { label: 'Copy the Claude Code command', text: `claude mcp add --transport http kioku ${mcpUrl}` },
+  { label: 'Copy the Codex command', text: `codex mcp add kioku --url ${mcpUrl}` },
+]
 
 const clients = useQuery({ queryKey: keys.clients, queryFn: () => api.clients().then(response => response.clients) })
 const revoking = shallowRef<ClientSummary>()
@@ -51,6 +61,28 @@ function askRevoke(client: ClientSummary) {
     <p class="text-sm text-muted">
       Setup guide: <a :href="setupUrl" target="_blank" rel="noopener" class="text-primary underline underline-offset-4">{{ setupUrl }}</a>
     </p>
+    <div class="grid gap-2 border-t border-default pt-4">
+      <p class="text-sm text-muted">
+        Or add the server yourself. Each app asks you to confirm, then to sign in with GitHub.
+      </p>
+      <div class="flex flex-wrap gap-2">
+        <UButton
+          v-for="link in installLinks"
+          :key="link.label"
+          :label="link.label"
+          :href="link.href"
+          :target="link.href.startsWith('https:') ? '_blank' : undefined"
+          rel="noopener"
+          color="neutral"
+          variant="outline"
+          size="sm"
+        />
+      </div>
+      <div v-for="command in commands" :key="command.label" class="flex flex-wrap items-center justify-between gap-3">
+        <code class="min-w-0 break-all text-sm text-muted">{{ command.text }}</code>
+        <CopyButton :text="command.text" :label="command.label" />
+      </div>
+    </div>
   </UPageCard>
 
   <UPageCard

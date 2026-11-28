@@ -721,6 +721,35 @@ describe('dashboard journeys', () => {
     await vi.waitFor(() => expect(button('Copied').textContent?.trim()).toBe('Copied'))
   })
 
+  it('offers install links for Claude, Cursor and VS Code and copies the Claude Code and Codex commands, below the sentence', async () => {
+    const writeText = vi.fn(async () => {})
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      clipboard: { writeText },
+    })
+    const server = new FakeServer().on('GET /api/v1/clients', { clients: [] })
+    await open('/settings/clients', server)
+
+    const mcpUrl = `${window.location.origin}/mcp`
+    expect(mcpUrl).toBe('http://localhost:3000/mcp')
+    const links = [
+      ...document.body.querySelectorAll<HTMLAnchorElement>('a[href]'),
+    ]
+    const hrefOf = (label: string) => links.find(link => link.textContent?.trim() === label)?.getAttribute('href')
+    expect(hrefOf('Add to Claude')).toBe('https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Kioku&connectorUrl=http%3A%2F%2Flocalhost%3A3000%2Fmcp')
+    expect(hrefOf('Add to Cursor')).toBe('cursor://anysphere.cursor-deeplink/mcp/install?name=kioku&config=eyJ1cmwiOiJodHRwOi8vbG9jYWxob3N0OjMwMDAvbWNwIn0%3D')
+    expect(hrefOf('Add to VS Code')).toBe('vscode:mcp/install?%7B%22name%22%3A%22kioku%22%2C%22type%22%3A%22http%22%2C%22url%22%3A%22http%3A%2F%2Flocalhost%3A3000%2Fmcp%22%7D')
+
+    const text = pageText()
+    expect(text.indexOf('set up Kioku for me.')).toBeLessThan(text.indexOf('Add to Claude'))
+    expect(text).toContain(`claude mcp add --transport http kioku ${mcpUrl}`)
+    expect(text).toContain(`codex mcp add kioku --url ${mcpUrl}`)
+    document.body.querySelector<HTMLButtonElement>('button[aria-label="Copy the Claude Code command"]')!.click()
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(`claude mcp add --transport http kioku ${mcpUrl}`))
+    document.body.querySelector<HTMLButtonElement>('button[aria-label="Copy the Codex command"]')!.click()
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(`codex mcp add kioku --url ${mcpUrl}`))
+  })
+
   it('shows the note counts, the notes waiting for vectors and the collections on Health', async () => {
     const server = new FakeServer()
       .on('GET /api/v1/status', {
