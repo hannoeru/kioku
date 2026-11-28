@@ -98,7 +98,7 @@ The entry `VaultRegistry` is such a tombstone.
 
 ## Routes
 
-These paths always go to the Worker: `/api/*`, `/mcp`, `/oauth/*`, `/login` and `/.well-known/*` (`assets.runWorkerFirst` in `packages/worker/cloudflare.config.ts`). Every other page address gets the dashboard. The dashboard also has the pages that work without a session: the consent page at `/authorize`, the break-glass sign-in at `/recover` and the sign-in error page at `/sign-in-error`. These pages get their data from the Worker at `/oauth/consent` and `/api/recover`. The `_headers` file of the dashboard (`packages/dashboard/public/_headers`) gives every page `frame-ancestors 'none'` and `X-Frame-Options: DENY`, so no other site can frame them.
+These paths always go to the Worker: `/api/*`, `/mcp`, `/oauth/*`, `/login`, `/.well-known/*`, `/setup`, `/setup/*` and `/llms.txt` (`assets.runWorkerFirst` in `packages/worker/cloudflare.config.ts`). `/setup` and `/setup/*` serve the setup guide and the agent pages as Markdown. `/llms.txt` is a short Markdown index of them, the MCP address and the tools. Every other page address gets the dashboard. The dashboard also has the pages that work without a session: the consent page at `/authorize`, the break-glass sign-in at `/recover` and the sign-in error page at `/sign-in-error`. These pages get their data from the Worker at `/oauth/consent` and `/api/recover`. The `_headers` file of the dashboard (`packages/dashboard/public/_headers`) gives every page `frame-ancestors 'none'` and `X-Frame-Options: DENY`, so no other site can frame them.
 
 ## Abuse limits
 

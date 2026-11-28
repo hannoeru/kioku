@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import changelogSource from '../../../docs/agents/setup-changelog.md?raw'
 import setupSource from '../../../docs/agents/setup.md?raw'
-import { call, origin } from './fixtures/mcp'
+import config from '../cloudflare.config.ts?raw'
+import { call, origin, patConnection, resource } from './fixtures/mcp'
 
 describe('the setup prompt', () => {
   it('serves docs/agents/setup.md as Markdown without a sign-in, with the origin and the version from its table filled in', async () => {
@@ -58,5 +59,46 @@ describe('the setup prompt', () => {
     const index = await (await call(`${origin}/setup/agents`)).text()
     expect(index).toContain(`](${origin}/setup/chatgpt)`)
     expect((await call(`${origin}/setup/missing`)).status).toBe(404)
+  })
+
+  it('serves /llms.txt as a short Markdown index with the origin, the setup pages and every MCP tool', async () => {
+    expect(config).toMatch(/runWorkerFirst: \[[^\]]*'\/llms\.txt'/)
+    const response = await call(`${origin}/llms.txt`)
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Content-Type')).toBe('text/markdown; charset=utf-8')
+    const body = await response.text()
+    expect(body).toMatch(/^# Kioku\n\n> /)
+    expect(body).not.toContain('{{')
+    expect(body).toContain(`](${origin}/setup)`)
+    expect(body).toContain(`](${origin}/setup/agents)`)
+    expect(body).toContain(`\`${origin}/mcp\``)
+
+    const { token } = await patConnection(['memory:read', 'memory:write', 'memory:admin'])
+    const listed = await call(resource, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${token}`,
+        'Host': new URL(origin).host,
+        'Content-Type': 'application/json',
+        'Accept': 'application/json, text/event-stream',
+        'MCP-Protocol-Version': '2025-11-25',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/list',
+        params: {},
+      }),
+    })
+    const text = await listed.text()
+    const json = listed.headers.get('Content-Type')?.includes('text/event-stream')
+      ? text.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trim()).at(-1)!
+      : text
+    const tools = (JSON.parse(json) as { result: { tools: { name: string }[] } }).result.tools.map(tool => tool.name)
+    expect(tools).toHaveLength(8)
+    expect([
+      ...body.matchAll(/^- `(memory_\w+)`/gm),
+    ].map(match => match[1]).sort()).toEqual(tools.sort())
   })
 })

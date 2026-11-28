@@ -18,6 +18,7 @@ const kioku = defineWorker({
       '/.well-known/*',
       '/setup',
       '/setup/*',
+      '/llms.txt',
     ],
   },
   exports: {

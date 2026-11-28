@@ -45,6 +45,31 @@ function fill(markdown: string, values: Record<string, string>): string {
   return markdown.replaceAll(/\{\{(\w+)\}\}/g, (placeholder, name: string) => values[name] ?? placeholder)
 }
 
+function llmsIndex(origin: string): string {
+  return `# Kioku
+
+> Kioku is a self-hosted memory server for AI agents. One owner keeps notes (facts, decisions, preferences and more) that every connected agent can search, read and save over MCP.
+
+## Setup
+
+- [Setup guide](${origin}/setup): read it and set up Kioku for the user.
+- [Agent pages](${origin}/setup/agents): how to connect each AI app and agent.
+
+## MCP server
+
+The server is \`${origin}/mcp\` (Streamable HTTP, OAuth sign-in with GitHub). Its tools:
+
+- \`memory_context\`: load pinned, recent and topic notes at the start of a session.
+- \`memory_search\`: find notes by keywords and by meaning.
+- \`memory_read\`: read full notes by ID, path, URL or glob.
+- \`memory_list\`: browse notes by path, type, status or time.
+- \`memory_write\`: save a new note.
+- \`memory_edit\`: change part of a note.
+- \`memory_forget\`: archive or delete notes when the user asks.
+- \`memory_status\`: show the connection, its scopes and the note counts.
+`
+}
+
 export function setupRoutes(publicOrigin: string) {
   const setup = files.find(page => page.slug === '')?.text ?? ''
   const row = setup.match(/^\| (\d+\.\d+\.\d+) [^|]*\| (\d{4}-\d{2}-\d{2}) \|$/m)
@@ -53,14 +78,15 @@ export function setupRoutes(publicOrigin: string) {
   const values = { origin: publicOrigin, version: row[1]!, published_date: row[2]! }
 
   const app = new Hono()
+  const markdown = {
+    'Content-Type': 'text/markdown; charset=utf-8',
+    'Cache-Control': 'public, max-age=300',
+  }
+  const llms = llmsIndex(publicOrigin)
+  app.get('/llms.txt', () => new Response(llms, { headers: markdown }))
   for (const { slug, text } of files) {
     const body = servedLinks(fill(text, values), publicOrigin)
-    app.get(servedPath(slug), () => new Response(body, {
-      headers: {
-        'Content-Type': 'text/markdown; charset=utf-8',
-        'Cache-Control': 'public, max-age=300',
-      },
-    }))
+    app.get(servedPath(slug), () => new Response(body, { headers: markdown }))
   }
   return app
 }
