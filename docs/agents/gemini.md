@@ -42,6 +42,8 @@ Then run `/mcp auth kioku` in Gemini CLI and sign in with GitHub in the browser.
 
 To use a personal access token instead ([tokens.md](../tokens.md)), add `--header "Authorization: Bearer $KIOKU_TOKEN"` to the `gemini mcp add` command. The command saves the value of the token in `settings.json`, so keep that file private.
 
+**Check:** in Gemini CLI, run `gemini mcp list` (or `/mcp` in a session). The Gemini app has no list command. In both, ask `Call Kioku memory_status`. It should answer with your GitHub login and the scopes `memory:read` and `memory:write`.
+
 ## Custom instructions
 
 - **Gemini app:** at the bottom of [gemini.google.com](https://gemini.google.com), click **Settings**, then **Personal Intelligence**, then **Instructions for Gemini**. Click **Add +**, paste the full text from [setup.md](setup.md#3-add-custom-instructions), and click **Submit**.

@@ -51,6 +51,8 @@ url = "https://<your-host>/mcp"
 bearer_token_env_var = "KIOKU_TOKEN"
 ```
 
+**Check:** type `/mcp` in Codex to see the connected servers, then ask the agent `Call Kioku memory_status`. It should answer with your GitHub login and the scopes `memory:read` and `memory:write`.
+
 ## Custom instructions
 
 Put the full text from [setup.md](setup.md#3-add-custom-instructions) in `~/.codex/AGENTS.md`. Codex reads it at the start of each run, for every repository. Do not put it in a repository's `AGENTS.md`.

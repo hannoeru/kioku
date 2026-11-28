@@ -27,6 +27,8 @@ For a headless Pi, set two environment variables instead:
 
 A `kioku` server in `~/.pi/agent/mcp.json` wins over the extension. Remove that entry when you install the extension.
 
+**Check:** type `/mcp` in Pi to see the connected servers, then ask the agent `Call Kioku memory_status`. It should answer with your GitHub login and the scopes `memory:read` and `memory:write`.
+
 ## Custom instructions
 
 Put the full text from [setup.md](setup.md#3-add-custom-instructions) in `~/.pi/agent/AGENTS.md`, the user instructions that Pi applies in every working directory.

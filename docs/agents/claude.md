@@ -26,6 +26,8 @@ On Team and Enterprise plans, an owner does steps 1 to 4 under **Organization se
 
 A connector is not on in every chat. To use Kioku in a chat, click **+** in the lower left, then **Connectors**, and turn on Kioku.
 
+**Check:** Claude has no list command. In a chat with Kioku turned on, ask `Call Kioku memory_status`. It should answer with your GitHub login and the scopes `memory:read` and `memory:write`.
+
 ## Custom instructions
 
 Click your initials in the lower left, then **Settings**, then **Your Claude** (**Account** in the older layout). Paste into **Instructions** (**Instructions for Claude** in the older layout). Use the full text from [setup.md](setup.md#3-add-custom-instructions), with your origin, the setup version and your save mode filled in. The setup guide fills them for you.

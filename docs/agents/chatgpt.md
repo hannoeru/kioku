@@ -31,6 +31,8 @@ To use Kioku in a chat, type `@` in the message box and choose Kioku. ChatGPT as
 
 On ChatGPT Business, an admin or owner adds the server and then publishes it for the workspace. Members find it under **Settings**, **Plugins**.
 
+**Check:** ChatGPT has no list command. In a chat with Kioku turned on, ask `Call Kioku memory_status`. It should answer with your GitHub login and the scopes `memory:read` and `memory:write`.
+
 ## Custom instructions
 
 On the web and in the desktop app, open **Settings**, then **Personalization**. Turn on **Enable customization** and paste into **Custom Instructions**. In the iOS and Android apps, open **Settings**, then **Customize ChatGPT**.

@@ -38,6 +38,8 @@ To use a personal access token instead, turn OAuth off and send the token in a h
 }
 ```
 
+**Check:** run `opencode mcp list`, then ask the agent `Call Kioku memory_status`. It should answer with your GitHub login and the scopes `memory:read` and `memory:write`.
+
 ## Custom instructions
 
 Put the full text from [setup.md](setup.md#3-add-custom-instructions) in `~/.config/opencode/AGENTS.md`, the global file that OpenCode loads in every workspace. Without that file, OpenCode reads `~/.claude/CLAUDE.md` instead.

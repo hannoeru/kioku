@@ -37,6 +37,8 @@ To use a personal access token instead ([tokens.md](../tokens.md)), send it in a
 
 Cloud agents of Cursor do not read `~/.cursor/mcp.json`. Add the server at [cursor.com/agents](https://cursor.com/agents) for them. Cloud agents keep their own sign-in, separate from the one on your computer.
 
+**Check:** run `agent mcp list` (the Cursor CLI), then ask the agent `Call Kioku memory_status`. It should answer with your GitHub login and the scopes `memory:read` and `memory:write`.
+
 ## Custom instructions
 
 Open **Customize**, then **Rules**, and add the full text from [setup.md](setup.md#3-add-custom-instructions) as a User Rule. User Rules apply in all your projects. Do not put the text in a project's `.cursor/rules` or `AGENTS.md`.

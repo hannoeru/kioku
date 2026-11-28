@@ -12,6 +12,8 @@ xAI's documents do not say how a Grok custom connector signs in. Kioku supports 
 
 On Grok Business and Enterprise, a team admin must provision a connector before members can use it.
 
+**Check:** Grok has no list command. In a chat, mention Kioku with `@` and ask `Call Kioku memory_status`. It should answer with your GitHub login and the scopes `memory:read` and `memory:write`.
+
 ## Grok Bot
 
 Grok Bot is xAI's agent app for desktop and phone. You need Grok Bot access. It comes with Premium, Super and Ultra on The X Subscription, with a paid individual Cursor plan or self-serve Cursor Teams on a legacy plan, or with a linked SuperGrok, SuperGrok Plus, SuperGrok Heavy or X Premium+ subscription. A seat on a self-serve Grok Business plan also works.

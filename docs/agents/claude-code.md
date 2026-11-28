@@ -30,6 +30,8 @@ The plugin has:
 
 To connect with a personal access token instead of OAuth, for example on a machine without a browser, see [Use the token in Claude Code](../tokens.md#use-the-token-in-claude-code).
 
+**Check:** run `claude mcp list` (or `/mcp` in Claude Code), then ask the agent `Call Kioku memory_status`. It should answer with your GitHub login and the scopes `memory:read` and `memory:write`.
+
 ## Custom instructions
 
 Put the full text from [setup.md](setup.md#3-add-custom-instructions) in `~/.claude/CLAUDE.md`, your user instructions for all projects. Do not put it in a project's `CLAUDE.md` or `AGENTS.md`, because a shared repository is not the place for your personal memory rules.
