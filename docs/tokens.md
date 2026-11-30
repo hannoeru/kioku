@@ -190,7 +190,7 @@ On the PAT routes (`/api/context`, `/api/export`, `/api/import`, `/api/reindex` 
 | `401 unauthorized`, with `WWW-Authenticate: Bearer realm="kioku", error="invalid_token"` | No token, an unknown, changed, expired or revoked token, an OAuth access token, or an owner who is not on the allowlist. |
 | `403 forbidden` | The token does not have the scope of the route. `message` names the scope. |
 | `400 invalid_request` | A query parameter or the body is not valid. An import or collection body that is too large gives `413` with the same code. |
-| `404 not_found`, `409 conflict` | Collections only: the collection does not exist, or active notes use its folder ([collections.md](collections.md)). |
+| `404 not_found`, `409 conflict` | Collections only: the collection does not exist, or other notes use its folder ([collections.md](collections.md)). |
 | `500 internal` | `/api/context` only: the `memory_context` call inside the Worker failed. |
 
 ## How Kioku stores tokens

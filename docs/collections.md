@@ -7,7 +7,7 @@ The code is in `packages/worker/src/api/collections.ts` (the routes), `packages/
 ## Collection notes
 
 - **Name.** 1 to 64 characters: lowercase letters, digits and `-`, and the first character is a letter or a digit. A note type (`fact`, `decision`, `preference`, `instruction`, `event`, `person`, `project`, `note`, `task`) is not a valid name, because a new agent note without a path goes to the folder of its type.
-- **Folder.** One collection is one top-level folder of the note paths. The note of the file `guides/release.md` in the collection `docs` has the path `docs/guides/release`. Kioku refuses to create a collection (409) when active notes already use its folder.
+- **Folder.** One collection is one top-level folder of the note paths. The note of the file `guides/release.md` in the collection `docs` has the path `docs/guides/release`. Kioku refuses to create a collection (409) when its folder already holds an active note, or a note of any status that does not come from this collection (an archived or superseded agent note). A collection makes every note in its folder read-only, so such a note could not come back. The archived notes of a deleted collection with the same name do not block it: their files bring them back.
 - **Description.** At most 200 characters on one line. `memory_status` and the server instructions show it to agents, so write what the collection holds.
 - **Note.** Each file becomes a note of type `note`:
   - Title: the frontmatter `title`, else the first `# ` heading, else the file name without `.md`.
@@ -56,7 +56,7 @@ Each route needs a personal access token (`Authorization: Bearer kioku_pat_…`)
 - **files.** `status` is `created`, `updated`, `unchanged` or `refused`. `refused` has a `reason`. A file of an archived collection note makes the note active again as a new version.
 - **remove.** Archives the note of each path and deletes its file state. A path without file state counts as 0.
 - **DELETE.** Archives every note of the collection and deletes the collection and its file state. The archived notes stay readable. They are not read-only after the delete.
-- **Errors.** `{ error, message }` with `invalid_request` (400, or 413 for a body over 8 MiB), `forbidden` (403: a scope that the token does not have, or a create or description change without `memory:admin`), `not_found` (404: the collection does not exist) or `conflict` (409: active notes use the folder). A request without a valid token gets `unauthorized` (401, with `WWW-Authenticate`), as on every PAT route.
+- **Errors.** `{ error, message }` with `invalid_request` (400, or 413 for a body over 8 MiB), `forbidden` (403: a scope that the token does not have, or a create or description change without `memory:admin`), `not_found` (404: the collection does not exist) or `conflict` (409: other notes use the folder). A request without a valid token gets `unauthorized` (401, with `WWW-Authenticate`), as on every PAT route.
 - **Idempotence.** Each route gives the same end state when it runs again. A sync that stops half way can run again from the start.
 
 ## Agents

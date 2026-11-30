@@ -396,7 +396,7 @@ describe('collection routes', () => {
     expect(clash.status).toBe(409)
     expect(await clash.json()).toEqual({
       error: 'conflict',
-      message: expect.stringContaining('1 active notes already use the folder docs/'),
+      message: expect.stringContaining('1 notes already use the folder docs/'),
     })
     for (const name of ['fact', 'Docs', '-docs']) {
       const refused = await send(connection, 'PUT', `/api/collections/${name}`, {})
@@ -405,6 +405,56 @@ describe('collection routes', () => {
     }
     const long = await send(connection, 'PUT', '/api/collections/ok', { description: 'two\nlines' })
     expect(long.status).toBe(400)
+  })
+
+  it('answers 409 when an archived agent note uses the folder, and leaves the note the agent\'s note that can come back', async () => {
+    const connection = await patConnection([...ownerScopes])
+    const vault = openVault()
+    const mine = await created(vault, note('My private plan', 'Agent note about the plan.', { path: 'plans/x' }))
+    await vault.forget(actor, {
+      ids: [mine.id],
+      mode: 'archive',
+      reason: 'done',
+    })
+
+    const clash = await send(connection, 'PUT', '/api/collections/plans', {})
+
+    expect(clash.status).toBe(409)
+    expect(await clash.json()).toEqual({
+      error: 'conflict',
+      message: expect.stringContaining('1 notes already use the folder plans/: active notes, or notes that do not come from this collection'),
+    })
+    expect(await ok(send(connection, 'GET', '/api/collections'))).toEqual({ collections: [] })
+    const [kept] = (await vault.read(actor, {
+      refs: [mine.id],
+    })).notes
+    expect(kept).toMatchObject({
+      status: 'archived',
+      version: 2,
+      title: 'My private plan',
+      body: 'Agent note about the plan.',
+      source: { client: 'test' },
+      read_only: null,
+    })
+    expect(await vault.unarchive(actor, { id: mine.id, if_version: 2 })).toMatchObject({ status: 'unarchived', version: 3 })
+  })
+
+  it('creates a deleted collection again over its own archived notes and brings them back from their files', async () => {
+    const connection = await patConnection([...ownerScopes])
+    await ok(send(connection, 'PUT', '/api/collections/docs', {}))
+    const [made] = await upload(connection, 'docs', { 'a.md': 'Alpha.\n' })
+    await ok(send(connection, 'DELETE', '/api/collections/docs'))
+
+    await ok(send(connection, 'PUT', '/api/collections/docs', {}))
+
+    expect(await upload(connection, 'docs', { 'a.md': 'Alpha.\n' })).toEqual([
+      {
+        path: 'a.md',
+        status: 'updated',
+        id: made!.id,
+        version: 3,
+      },
+    ])
   })
 
   it('needs memory:admin to create a collection or change its description, and memory:write for a PUT that changes nothing', async () => {
