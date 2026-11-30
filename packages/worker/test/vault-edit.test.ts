@@ -251,3 +251,17 @@ describe('optimistic concurrency', () => {
     })).missing).toEqual([id])
   })
 })
+
+describe('search after an edit', () => {
+  it('finds the new words of a Chinese note and no longer finds the old ones', async () => {
+    const vault = openVault()
+    const { id } = await created(vault, note('週末計畫', '週六去淡水看夕陽。'))
+    const search = async (query: string) => (await vault.search(actor, { query })).results.map(hit => hit.id)
+    expect(await search('淡水')).toEqual([id])
+    await edited(vault, id, [
+      { op: 'find_replace', find: '淡水看夕陽', replace: '九份喝茶' },
+    ])
+    expect(await search('淡水')).toEqual([])
+    expect(await search('九份')).toEqual([id])
+  })
+})

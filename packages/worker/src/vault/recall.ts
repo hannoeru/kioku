@@ -7,11 +7,10 @@ import type { NoteStatus, NoteType } from './model'
 import { z } from 'zod'
 import { searchNotes, searchPlan } from '../search/search'
 import { snippetOf } from '../search/snippet'
-import { chunkBody } from '../semantic/chunk'
+import { chunkBody, estimateTokens } from '../semantic/chunk'
 import { waitingForVectors } from './chunks'
 import { readOnlyOf } from './collections'
 import { listSorts } from './inputs'
-import { estimateTokens } from './text'
 
 export interface OutgoingLink { rel: string, to_id: string | null, to_title: string, to_path: string | null, context: string | null }
 export interface IncomingLink { rel: string, from_id: string, from_title: string, from_path: string, context: string | null }
@@ -285,7 +284,7 @@ export interface ContextResult {
   budget_tokens: number
   used_tokens: number
   omitted: number
-  token_estimate: 'characters / 4'
+  token_estimate: 'CJK characters + other characters / 4'
 }
 
 const EXCERPT_CHARS = 600
@@ -361,7 +360,7 @@ export function buildContext(sql: SqlStorage, input: ContextParams, now = Date.n
     budget_tokens: input.budget_tokens,
     used_tokens: 0,
     omitted: 0,
-    token_estimate: 'characters / 4',
+    token_estimate: 'CJK characters + other characters / 4',
   }
   const included = new Set<string>()
   let full = false

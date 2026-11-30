@@ -1,4 +1,5 @@
 import { sha256Hex } from '../auth/crypto'
+import { searchKey } from '../search/key'
 
 const encoder = new TextEncoder()
 
@@ -34,7 +35,7 @@ export function slugify(title: string): string {
 
 function trigrams(text: string): Set<string> {
   const chars = [
-    ...` ${normalizeTitle(text)} `,
+    ...` ${searchKey(text).trim().replace(/\s+/gu, ' ')} `,
   ]
   const grams = new Set<string>()
   for (let index = 0; index + 3 <= chars.length; index++)
@@ -54,8 +55,4 @@ export function titleSimilarity(a: string, b: string): number {
   return union === 0
     ? 0
     : shared / union
-}
-
-export function estimateTokens(text: string): number {
-  return Math.ceil(text.length / 4)
 }

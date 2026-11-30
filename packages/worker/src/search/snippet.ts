@@ -1,4 +1,5 @@
 import type { BodyLineSpan } from '../semantic/chunk'
+import { searchKey } from './key'
 
 const LINE_MAX = 200
 const LINES = 2
@@ -21,10 +22,29 @@ function clip(line: string, at: number): string {
     : ''}`
 }
 
-export function snippetOf(body: string, terms: readonly string[], range?: BodyLineSpan): Snippet {
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+
+function firstHit(line: string, keys: readonly string[]): number | undefined {
+  let key = ''
+  const rawAt: number[] = []
+  let at = 0
+  for (const { segment } of graphemes.segment(line)) {
+    const part = searchKey(segment)
+    key += part
+    for (let unit = 0; unit < part.length; unit++)
+      rawAt.push(at)
+    at += [...segment].length
+  }
+  const hits = keys.map(term => key.indexOf(term)).filter(index => index >= 0)
+  return hits.length > 0
+    ? rawAt[Math.min(...hits)]
+    : undefined
+}
+
+export function snippetOf(body: string, keys: readonly string[], range?: BodyLineSpan): Snippet {
   const lines = body.split('\n')
   const [from, to] = range ?? [0, lines.length]
-  const wanted = terms.map(term => term.toLowerCase()).filter(term => term.length > 0)
+  const wanted = keys.filter(term => term.length > 0)
   const found: { at: number, text: string }[] = []
   let first: number | undefined
   for (let at = from; at < to && found.length < LINES; at++) {
@@ -32,14 +52,11 @@ export function snippetOf(body: string, terms: readonly string[], range?: BodyLi
     if (line.length === 0)
       continue
     first ??= at
-    const lower = line.toLowerCase()
-    const hits = wanted.map(term => lower.indexOf(term)).filter(index => index >= 0)
-    if (hits.length > 0) {
+    const hit = firstHit(line, wanted)
+    if (hit !== undefined) {
       found.push({
         at,
-        text: clip(line, [
-          ...lower.slice(0, Math.min(...hits)),
-        ].length),
+        text: clip(line, hit),
       })
     }
   }

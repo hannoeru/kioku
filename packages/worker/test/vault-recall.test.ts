@@ -255,7 +255,7 @@ describe('context', () => {
       [kioku.id, 0],
       [sqlite.id, 1],
     ])
-    expect(one.token_estimate).toBe('characters / 4')
+    expect(one.token_estimate).toBe('CJK characters + other characters / 4')
 
     const two = await vault.context(actor, { topic: 'Kioku project', depth: 2, budget_tokens: 5000 })
     expect(two.related.map(item => [item.id, item.hop])).toEqual([
@@ -275,5 +275,17 @@ describe('context', () => {
     expect(result.omitted).toBe(1)
     expect(result.used_tokens).toBeLessThanOrEqual(300)
     expect(result.used_tokens).toBe(Math.ceil(JSON.stringify(result.pinned[0]).length / 4))
+  })
+
+  it('counts each CJK character as one token, so Chinese notes fill the budget at their real size', async () => {
+    const vault = openVault()
+    const pinned = await created(vault, note('繁體中文筆記', '記'.repeat(200), { pinned: true }))
+    await created(vault, note('简体中文笔记', '记'.repeat(200)))
+    const result = await vault.context(actor, { budget_tokens: 300 })
+    expect(result.pinned.map(item => item.id)).toEqual([pinned.id])
+    expect(result.recent).toEqual([])
+    expect(result.omitted).toBe(1)
+    expect(result.used_tokens).toBeGreaterThanOrEqual(200)
+    expect(result.used_tokens).toBeLessThanOrEqual(300)
   })
 })

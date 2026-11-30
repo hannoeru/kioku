@@ -25,7 +25,7 @@ The run takes about 10 seconds.
 - **Recall@5**: the share of the relevant notes of a query that are in the first 5 results. A query with two relevant notes and one of them in the top 5 scores 0.5.
 - **MRR** (mean reciprocal rank): 1 divided by the rank of the first relevant result, or 0 when no relevant note is in the first 10 results.
 - Both are averages over the queries that have relevant notes. Negative queries have no relevant note, so every result of a negative query is a false hit, and the precision of its top 5 is 0 whenever it returns anything. The eval reports them apart: how many give no result, and the mean number of false hits in the top 5.
-- **Held-out queries**: every third query of each kind (29 positive queries), the same split as in `pnpm eval:tune`. The results show hybrid and typed search on them, because the weights were tuned on the other queries.
+- **Held-out queries**: every third query of each kind (33 positive queries), the same split as in `pnpm eval:tune`. The results show hybrid and typed search on them, because the weights were tuned on the other queries.
 - **Duplicate detection**: for each labeled pair of a new note and an existing note, the eval checks whether the existing note gets a `similar_meaning` duplicate score at or above each threshold. Precision is the share of flagged pairs that are true duplicates. Recall is the share of true duplicates that are flagged.
 
 ## The data
@@ -34,8 +34,8 @@ All data is in `packages/worker/test/eval/`:
 
 | File | Content |
 | --- | --- |
-| `corpus/*.ts` | 120 notes of personal agent memory: decisions with reasons, preferences, facts, people, projects, events and tasks. About half are in Japanese. The set has near-duplicates (the same fact written twice, sometimes in two languages), three supersession chains, and four long notes that make more than one chunk. |
-| `queries.ts` | 102 queries. Each names the paths of the active notes that answer it, and has a fixed list of typed searches. |
+| `corpus/*.ts` | 131 notes of personal agent memory: decisions with reasons, preferences, facts, people, projects, events and tasks. About half are in Japanese. Eleven are in Chinese (`corpus/chinese.ts`): seven in Traditional Chinese with Taiwan usage (`臺北` and `台北`), and four in Simplified Chinese. The set has near-duplicates (the same fact written twice, sometimes in two languages), three supersession chains, and four long notes that make more than one chunk. |
+| `queries.ts` | 118 queries. Each names the paths of the active notes that answer it, and has a fixed list of typed searches. |
 | `dedup.ts` | 30 labeled pairs for the duplicate check: 15 restatements of a corpus note and 15 notes on the same subject that state a different fact. |
 | `embeddings.json` | The bge-m3 embedding of every text that the eval sends to Workers AI. |
 | `baseline.json` | The recall@5 and MRR of each mode, over all positive queries and for each kind, from the last `pnpm eval`. The eval fails when a value is lower. |
@@ -48,6 +48,8 @@ The query kinds:
 | `paraphrase` | 26 | The same language as the note, with no or few words in common |
 | `cross_lingual` | 27 | An English query for a Japanese note, or a Japanese query for an English note |
 | `short_ja` | 12 | Two-character Japanese words, which the trigram index cannot match |
+| `short_zh` | 8 | Two-character Chinese words in the body of a note, also a word inside a longer word (`民國` in `中華民國`) |
+| `variant_zh` | 8 | A Chinese query in the other script, with `台` for `臺`, or with `API` for `ＡＰＩ`, so the query text is not in the note |
 | `negative` | 12 | Questions that no note answers |
 
 Queries refer to notes by path, because a path is unique and stays the same in an export. The write path gives each note its ID.
@@ -87,7 +89,7 @@ Workers AI bills the embedding calls in neurons: bge-m3 costs 1,075 neurons for 
 pnpm eval:tune
 ```
 
-It loads the same vault, embeds each query and each typed search once, and then calls the real vault `search` method for each weight set in its grid, with the values changed in `RANKING`. The grid covers `keyword`, `vector`, `rrfK` and `vectorMinScore`. To limit overfitting to a set that one agent wrote, it holds out every third query of each kind (33 queries), ranks the weight sets on the other 69, and prints the held-out result next to the tune result. A weight set is allowed only if it keeps hybrid at or above keyword-only on the `exact` and `short_ja` tune queries. Change `RANKING` only when the held-out result also improves, then run `pnpm eval`. It also sweeps `firstSearch` for typed searches.
+It loads the same vault, embeds each query and each typed search once, and then calls the real vault `search` method for each weight set in its grid, with the values changed in `RANKING`. The grid covers `keyword`, `vector`, `rrfK` and `vectorMinScore`. To limit overfitting to a set that one agent wrote, it holds out every third query of each kind (37 queries), ranks the weight sets on the other 81, and prints the held-out result next to the tune result. A weight set is allowed only if it keeps hybrid at or above keyword-only on the `exact` and `short_ja` tune queries. Change `RANKING` only when the held-out result also improves, then run `pnpm eval`. It also sweeps `firstSearch` for typed searches.
 
 ## Typed searches
 
@@ -134,7 +136,9 @@ These numbers were measured with real bge-m3 vectors and an exact cosine ranking
 | hybrid with the first weights, before | 0.744 | 0.718 | 0.707 | 0.683 |
 | hybrid with the first weights, with stopwords dropped | 0.883 | 0.839 | 0.845 | 0.839 |
 
-**Weights.** The grid had 240 weight sets. The best sets form a flat region with the vector list at about 4 to 12 times the weight of each keyword list and k = 5 or 10. Kioku uses keyword 1, vector 4, k = 5 and `vectorMinScore` 0.4. On the tune set this gives R@5 0.951 and MRR 0.915. On the held-out queries it gives R@5 0.897 and MRR 0.907, against 0.845 and 0.839 for the first weights with stopwords dropped, and 0.879 and 0.853 for vector-only. The vector list needs the larger weight because a query adds up to three keyword lists (English BM25, trigram BM25 and the short-term title list) and only one vector list.
+**Weights.** The grid had 240 weight sets. The best sets form a flat region with the vector list at about 4 to 12 times the weight of each keyword list and k = 5 or 10. Kioku uses keyword 1, vector 4, k = 5 and `vectorMinScore` 0.4. On the tune set this gives R@5 0.951 and MRR 0.915. On the held-out queries it gives R@5 0.897 and MRR 0.907, against 0.845 and 0.839 for the first weights with stopwords dropped, and 0.879 and 0.853 for vector-only. The vector list needs the larger weight because a query adds up to three keyword lists (word BM25, trigram BM25 and bigram BM25) and only one vector list.
+
+**Bigram weight.** The bigram list finds a substring of a Chinese or Japanese run, also inside a longer word, so it can rank a note that has the characters in another word. For `車検`, it finds `車検証` in the moving checklist, while the relevant note (`facts/car`) says "shaken inspection" in English. With the bigram list at the keyword weight 1, the first `lex` item of a typed search (factor 2) put that note first, and typed MRR on `short_ja` fell below hybrid (0.875 against 0.917), which fails the gate. Weights 0.5 and 0.25 gave the same results: every gate passes, and typed MRR over all positive queries is 0.947 (0.942 at weight 1). Kioku uses `bigram` 0.5, the larger weight, because the list is the only keyword list for a run that the segmenter splits into single characters.
 
 **Vector score floor.** bge-m3 gives scores of about 0.4 to 0.55 to the nearest note of a question that no note answers, and some right answers score below 0.4 too. So a floor removes few false hits before it removes right answers:
 
@@ -250,29 +254,33 @@ qwen3 is better on cross-lingual queries and on typed recall. It is worse on the
 
 | Query kind | Queries | keyword R@5 | keyword MRR | vector R@5 | vector MRR | hybrid R@5 | hybrid MRR | typed R@5 | typed MRR |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| exact | 25 | 1.000 | 0.960 | 0.860 | 0.860 | 1.000 | 1.000 | 1.000 | 1.000 |
-| paraphrase | 26 | 0.462 | 0.384 | 0.923 | 0.875 | 0.923 | 0.854 | 0.923 | 0.904 |
-| cross_lingual | 27 | 0.259 | 0.227 | 0.889 | 0.944 | 0.907 | 0.868 | 0.907 | 0.944 |
-| short_ja | 12 | 0.292 | 0.333 | 0.833 | 0.875 | 0.875 | 0.958 | 0.875 | 0.958 |
-| all positive | 90 | 0.528 | 0.490 | 0.883 | 0.892 | 0.933 | 0.913 | 0.933 | 0.950 |
+| exact | 25 | 1.000 | 0.980 | 0.860 | 0.860 | 1.000 | 1.000 | 1.000 | 1.000 |
+| paraphrase | 26 | 0.462 | 0.380 | 0.923 | 0.873 | 0.885 | 0.853 | 0.923 | 0.904 |
+| cross_lingual | 27 | 0.259 | 0.209 | 0.889 | 0.926 | 0.907 | 0.850 | 0.907 | 0.944 |
+| short_ja | 12 | 0.500 | 0.500 | 0.833 | 0.833 | 0.917 | 0.917 | 0.917 | 0.917 |
+| short_zh | 8 | 1.000 | 1.000 | 0.750 | 0.625 | 1.000 | 0.917 | 1.000 | 0.917 |
+| variant_zh | 8 | 1.000 | 1.000 | 1.000 | 0.938 | 1.000 | 1.000 | 1.000 | 1.000 |
+| all positive | 106 | 0.623 | 0.585 | 0.882 | 0.865 | 0.939 | 0.910 | 0.948 | 0.947 |
 
 ### Held-out queries: hybrid and typed
 
 | Query kind | Queries | hybrid R@5 | hybrid MRR | typed R@5 | typed MRR |
 | --- | --- | --- | --- | --- | --- |
 | exact | 8 | 1.000 | 1.000 | 1.000 | 1.000 |
-| paraphrase | 8 | 0.875 | 0.775 | 0.875 | 0.813 |
-| cross_lingual | 9 | 0.833 | 0.901 | 0.833 | 0.889 |
-| short_ja | 4 | 0.875 | 1.000 | 0.875 | 1.000 |
-| all positive | 29 | 0.897 | 0.907 | 0.897 | 0.914 |
+| paraphrase | 8 | 0.750 | 0.771 | 0.875 | 0.813 |
+| cross_lingual | 9 | 0.833 | 0.846 | 0.833 | 0.889 |
+| short_ja | 4 | 1.000 | 1.000 | 1.000 | 1.000 |
+| short_zh | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| variant_zh | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| all positive | 33 | 0.894 | 0.902 | 0.924 | 0.924 |
 
 ### Negative queries (no relevant note)
 
 | Mode | Negative queries | No result | Mean false hits in the top 5 |
 | --- | --- | --- | --- |
-| keyword | 12 | 7 | 1.5 |
-| vector | 12 | 0 | 4.3 |
-| hybrid | 12 | 0 | 4.7 |
+| keyword | 12 | 7 | 1.3 |
+| vector | 12 | 0 | 4.4 |
+| hybrid | 12 | 0 | 4.6 |
 | typed | 12 | 0 | 5.0 |
 
 ### Duplicate detection (similar_meaning)
@@ -288,6 +296,6 @@ qwen3 is better on cross-lingual queries and on typed recall. It is worse on the
 | 0.85 | 5 | 1.000 | 0.333 |
 | 0.90 | 0 | - | 0.000 |
 
-SIMILAR_MEANING_MIN is 0.75 and SIMILAR_MEANING_HINT_MIN is 0.7. Pair scores (duplicate, score): d01 dup 0.739, d02 dup 0.853, d03 dup 0.878, d04 dup 0.665, d05 dup 0.756, d06 dup 0.850, d07 dup 0.745, d08 dup 0.888, d09 dup 0.798, d10 dup 0.747, d11 dup 0.863, d12 dup 0.717, d13 dup 0.842, d14 dup 0.737, d15 dup 0.795, x01 not 0.447, x02 not 0.568, x03 not -, x04 not 0.567, x05 not 0.484, x06 not 0.662, x07 not 0.556, x08 not 0.618, x09 not 0.482, x10 not -, x11 not 0.491, x12 not -, x13 not 0.524, x14 not 0.566, x15 not 0.515.
+SIMILAR_MEANING_MIN is 0.75 and SIMILAR_MEANING_HINT_MIN is 0.7. Pair scores (duplicate, score): d01 dup 0.739, d02 dup 0.853, d03 dup 0.878, d04 dup 0.665, d05 dup 0.756, d06 dup 0.850, d07 dup 0.745, d08 dup 0.888, d09 dup 0.798, d10 dup 0.747, d11 dup 0.863, d12 dup 0.717, d13 dup 0.842, d14 dup 0.737, d15 dup 0.795, x01 not 0.447, x02 not 0.568, x03 not -, x04 not 0.567, x05 not 0.484, x06 not 0.662, x07 not 0.556, x08 not 0.618, x09 not -, x10 not -, x11 not 0.491, x12 not -, x13 not 0.524, x14 not 0.566, x15 not 0.515.
 
 <!-- /eval:results -->

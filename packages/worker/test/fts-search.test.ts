@@ -3,6 +3,7 @@ import type { VaultDurableObject } from '../src/vault'
 import type { FixtureNote } from './fixtures/notes'
 import { runInDurableObject } from 'cloudflare:test'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { ftsTables, indexStaleNotes } from '../src/search/fts'
 import { RANKING } from '../src/search/fuse'
 import { searchNotes, searchPlan } from '../src/search/search'
 import { unitVector, vectorBlob } from '../src/semantic/vectors'
@@ -23,6 +24,7 @@ function putNote(note: FixtureNote): Promise<void> {
       note.body,
       JSON.stringify(note.tags),
     )
+    indexStaleNotes(state.storage.sql)
   })
 }
 
@@ -106,13 +108,10 @@ describe('english search through porter', () => {
   })
 })
 
-describe('japanese search through trigram', () => {
-  it('finds 東京都庁 for the 3-character query 東京都', async () => {
-    expect(await ids('東京都')).toEqual(['tocho'])
-  })
-
-  it('finds 東京都庁 for the 4-character query 東京都庁', async () => {
-    expect(await ids('東京都庁')).toEqual(['tocho'])
+describe('japanese search', () => {
+  it('ranks 東京都庁 first for the 3-character query 東京都 and the 4-character query 東京都庁', async () => {
+    expect((await ids('東京都'))[0]).toBe('tocho')
+    expect((await ids('東京都庁'))[0]).toBe('tocho')
   })
 
   it('finds a katakana word inside a title and keeps voicing marks distinct', async () => {
@@ -122,32 +121,31 @@ describe('japanese search through trigram', () => {
   })
 })
 
-describe('like fallback on titles for queries shorter than 3 code points', () => {
-  it('orders 東京 by exact title, then title prefix, then shorter title', async () => {
+describe('terms shorter than 3 code points', () => {
+  it('finds 東京 in titles and bodies, with the exact title first', async () => {
     const hits = await search('東京')
-    expect(hits.map(hit => hit.id)).toEqual([
-      'tokyo',
-      'tocho',
-      'tokyo-station',
+    expect(hits[0]).toMatchObject({ id: 'tokyo', exact: true })
+    expect(hits.map(hit => hit.id).sort()).toEqual([
       'cf-tokyo',
-    ])
-    expect(hits[0]!.exact).toBe(true)
-  })
-
-  it('does not search bodies, so a note with 東京 only in the body is missed', async () => {
-    expect(await ids('東京')).not.toContain('trip')
-  })
-
-  it('handles a 1-character query', async () => {
-    expect(await ids('東')).toEqual([
-      'tokyo',
       'tocho',
+      'tokyo',
       'tokyo-station',
-      'cf-tokyo',
+      'trip',
     ])
   })
 
-  it('counts code points, so a 2-code-point query with a surrogate pair uses the fallback', async () => {
+  it('finds every note that contains a 1-character query, also at the end of a run', async () => {
+    expect((await ids('東')).sort()).toEqual([
+      'cf-tokyo',
+      'tocho',
+      'tokyo',
+      'tokyo-station',
+      'trip',
+    ])
+    expect(await ids('寺')).toEqual(['kyoto'])
+  })
+
+  it('counts code points, so a surrogate pair is one character', async () => {
     await putNote({
       id: 'yoshinoya',
       title: '𠮷野家の牛丼',
@@ -157,30 +155,111 @@ describe('like fallback on titles for queries shorter than 3 code points', () =>
     expect(await ids('𠮷野')).toEqual(['yoshinoya'])
   })
 
-  it('treats %, _ and the escape character as literal text', async () => {
-    expect(await ids('%')).toEqual(['percent'])
-    expect(await ids('_')).toEqual(['snake'])
-    expect(await ids('\\')).toEqual([])
-  })
-
-  it('matches ASCII case-insensitively and puts the exact title first', async () => {
-    expect(await ids('go')).toEqual(['go', 'percent'])
+  it('matches a short Latin term as a whole word', async () => {
+    expect(await ids('go')).toEqual(['go'])
   })
 })
 
 describe('mixed queries', () => {
-  it('fuses porter, trigram and the short-term title list for "Cloudflare 東京"', async () => {
-    expect(await ids('Cloudflare 東京')).toEqual([
-      'cf-tokyo',
-      'tokyo',
+  it('fuses the word, trigram and bigram lists for "Cloudflare 東京", with the note that has both terms first', async () => {
+    const found = await ids('Cloudflare 東京')
+    expect(found[0]).toBe('cf-tokyo')
+    expect(found).toEqual(expect.arrayContaining([
       'cf-workers',
       'do',
-      'd1',
-      'hyperdrive',
-      'do-limits',
+      'tokyo',
       'tocho',
       'tokyo-station',
-    ])
+      'trip',
+    ]))
+  })
+})
+
+describe('chinese search', () => {
+  const chinese: FixtureNote[] = [
+    {
+      id: 'hans-db',
+      title: '向量数据库选型',
+      body: '我们使用向量数据库存储记忆，模型是 bge-m3。',
+      tags: [],
+    },
+    {
+      id: 'hant-db',
+      title: '向量資料庫選型',
+      body: '我們使用向量資料庫儲存記憶，模型是 bge-m3。',
+      tags: [],
+    },
+    {
+      id: 'hant-weather',
+      title: '臺北天氣',
+      body: '今天台北下雨，記得帶傘。',
+      tags: [],
+    },
+    {
+      id: 'hant-cache',
+      title: '快取設定',
+      body: '這份筆記說明記憶體與快取的設定。',
+      tags: [],
+    },
+    {
+      id: 'fullwidth',
+      title: '金鑰輪替',
+      body: '每九十天輪替一次ＡＰＩ金鑰。',
+      tags: [],
+    },
+    {
+      id: 'roc',
+      title: '歷史筆記',
+      body: '中華民國的國旗。',
+      tags: ['歷史'],
+    },
+  ]
+
+  beforeEach(async () => {
+    for (const note of chinese)
+      await putNote(note)
+  })
+
+  it('finds a 2-character Traditional word that is only in the body', async () => {
+    expect(await ids('記憶')).toEqual(expect.arrayContaining(['hant-cache', 'hant-db', 'hans-db']))
+  })
+
+  it('finds the same notes for 记忆 and 記憶', async () => {
+    expect((await ids('记忆')).sort()).toEqual((await ids('記憶')).sort())
+  })
+
+  it('finds 臺北 for 台北, and gives 台北天氣 the exact title match of 臺北天氣', async () => {
+    expect(await ids('台北')).toEqual(['hant-weather'])
+    const hits = await search('台北天氣')
+    expect(hits[0]).toMatchObject({ id: 'hant-weather', exact: true })
+  })
+
+  it('finds a note that has every word of an unspaced question, and leaves a question with words that no note has to search by meaning', async () => {
+    expect((await ids('今天台北會下雨嗎'))[0]).toBe('hant-weather')
+    expect(await ids('我想找關於向量資料庫的筆記')).toEqual([])
+  })
+
+  it('finds full-width ＡＰＩ for API and api', async () => {
+    expect((await ids('API金鑰'))[0]).toBe('fullwidth')
+    expect((await ids('api金钥'))[0]).toBe('fullwidth')
+  })
+
+  it('finds a word inside a longer word through the bigram table', async () => {
+    expect(await ids('民國')).toEqual(['roc'])
+    expect(await ids('民国')).toEqual(['roc'])
+  })
+
+  it('removes notes through a negated Chinese term in a lex item', async () => {
+    const lex = (query: string) => runInDurableObject(vault, (_instance, state) =>
+      searchNotes(state.storage.sql, searchPlan({
+        searches: [
+          { type: 'lex', query },
+        ],
+        vectors: [],
+      })).map(hit => hit.id))
+    expect((await lex('記憶')).sort()).toEqual(['hans-db', 'hant-cache', 'hant-db'])
+    expect((await lex('記憶 -快取')).sort()).toEqual(['hans-db', 'hant-db'])
+    expect(await lex('記憶 -资料库 -数据库')).toEqual(['hant-cache'])
   })
 })
 
@@ -241,10 +320,10 @@ describe('hostile query strings', () => {
   })
 })
 
-describe('sync between notes and both fts tables', () => {
+describe('sync between notes and the fts tables', () => {
   async function integrityCheck(): Promise<void> {
     await runInDurableObject(vault, (_instance, state) => {
-      for (const table of ['notes_fts', 'notes_fts_tri'])
+      for (const table of ftsTables)
         state.storage.sql.exec(`INSERT INTO ${table} (${table}, rank) VALUES ('integrity-check', 1)`)
     })
   }
@@ -263,23 +342,29 @@ describe('sync between notes and both fts tables', () => {
     await integrityCheck()
   })
 
-  it('removes a deleted note from both tables', async () => {
+  it('removes a deleted note from every table', async () => {
     await deleteNote('cafe')
     expect(await ids('cafe')).toEqual([])
     expect(await ids('opening hours')).toEqual([])
     await integrityCheck()
   })
 
-  it('passes the integrity check against the content table after the fixture load', async () => {
+  it('passes the integrity check after the fixture load', async () => {
     await expect(integrityCheck()).resolves.toBeUndefined()
   })
 
-  it('fails the integrity check when an update skips the triggers', async () => {
-    await runInDurableObject(vault, (_instance, state) => {
-      state.storage.sql.exec('DROP TRIGGER notes_fts_tri_au')
+  it('reindexes a note that a direct UPDATE changed, at the next indexStaleNotes', async () => {
+    const found = await runInDurableObject(vault, (_instance, state) => {
       state.storage.sql.exec('UPDATE notes SET body = ? WHERE id = ?', '新しい本文', 'tokyo')
+      const stale = state.storage.sql.exec<{ version: number }>('SELECT search_version AS version FROM notes WHERE id = ?', 'tokyo').one().version
+      return {
+        stale,
+        reindexed: indexStaleNotes(state.storage.sql),
+      }
     })
-    await expect(integrityCheck()).rejects.toThrow()
+    expect(found).toEqual({ stale: 0, reindexed: 1 })
+    expect(await ids('新しい本文')).toEqual(['tokyo'])
+    await integrityCheck()
   })
 })
 

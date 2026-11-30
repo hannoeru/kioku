@@ -1156,4 +1156,164 @@ export const queries: EvalQuery[] = [
       lex('sushi 寿司 Ginza 銀座'),
     ],
   },
+  {
+    id: 'z01',
+    kind: 'short_zh',
+    query: '捷運',
+    relevant: ['facts/taipei-family-home'],
+    searches: [
+      lex('捷運'),
+      vec('捷運'),
+    ],
+  },
+  {
+    id: 'z02',
+    kind: 'short_zh',
+    query: '半糖',
+    relevant: ['preferences/bubble-tea'],
+    searches: [
+      lex('半糖'),
+      vec('半糖'),
+    ],
+  },
+  {
+    id: 'z03',
+    kind: 'short_zh',
+    query: '牙醫',
+    relevant: ['facts/nhi-card'],
+    searches: [
+      lex('牙醫'),
+      vec('牙醫'),
+    ],
+  },
+  {
+    id: 'z04',
+    kind: 'short_zh',
+    query: '高鐵',
+    relevant: ['events/taiwan-trip-2026'],
+    searches: [
+      lex('高鐵'),
+      vec('高鐵'),
+    ],
+  },
+  {
+    id: 'z05',
+    kind: 'short_zh',
+    query: '監理',
+    relevant: ['facts/scooter-license'],
+    searches: [
+      lex('監理'),
+      vec('監理'),
+    ],
+  },
+  {
+    id: 'z06',
+    kind: 'short_zh',
+    query: '民國',
+    relevant: ['facts/roc-id-card'],
+    searches: [
+      lex('民國'),
+      vec('民國'),
+    ],
+  },
+  {
+    id: 'z07',
+    kind: 'short_zh',
+    query: '内存',
+    relevant: ['notes/nas-memory-upgrade'],
+    searches: [
+      lex('内存'),
+      vec('内存'),
+    ],
+  },
+  {
+    id: 'z08',
+    kind: 'short_zh',
+    query: '香菜',
+    relevant: ['preferences/hotpot'],
+    searches: [
+      lex('香菜'),
+      vec('香菜'),
+    ],
+  },
+  {
+    id: 'v01',
+    kind: 'variant_zh',
+    query: '台北老家',
+    relevant: ['facts/taipei-family-home'],
+    searches: [
+      lex('台北老家'),
+      vec('台北老家'),
+    ],
+  },
+  {
+    id: 'v02',
+    kind: 'variant_zh',
+    query: '牙医',
+    relevant: ['facts/nhi-card'],
+    searches: [
+      lex('牙医'),
+      vec('牙医'),
+    ],
+  },
+  {
+    id: 'v03',
+    kind: 'variant_zh',
+    query: '回台灣',
+    relevant: ['events/taiwan-trip-2026'],
+    searches: [
+      lex('回台灣'),
+      vec('回台灣'),
+    ],
+  },
+  {
+    id: 'v04',
+    kind: 'variant_zh',
+    query: '机车驾照',
+    relevant: ['facts/scooter-license'],
+    searches: [
+      lex('机车驾照'),
+      vec('机车驾照'),
+    ],
+  },
+  {
+    id: 'v05',
+    kind: 'variant_zh',
+    query: 'API金鑰',
+    relevant: ['facts/api-key-rotation'],
+    searches: [
+      lex('API金鑰'),
+      vec('API金鑰'),
+    ],
+  },
+  {
+    id: 'v06',
+    kind: 'variant_zh',
+    query: '向量數據庫',
+    relevant: ['decisions/personal-vector-search'],
+    searches: [
+      lex('向量數據庫'),
+      vec('向量數據庫'),
+    ],
+  },
+  {
+    id: 'v07',
+    kind: 'variant_zh',
+    query: '招商銀行',
+    relevant: ['facts/shanghai-payment'],
+    searches: [
+      lex('招商銀行'),
+      vec('招商銀行'),
+    ],
+  },
+  {
+    id: 'v08',
+    kind: 'variant_zh',
+    query: '鴛鴦鍋',
+    relevant: ['preferences/hotpot'],
+    searches: [
+      lex('鴛鴦鍋'),
+      vec('鴛鴦鍋'),
+    ],
+  },
 ]

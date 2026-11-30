@@ -137,9 +137,16 @@ describe('eval fixtures', () => {
     }
   })
 
-  it('uses two-character queries for the short Japanese kind', () => {
-    for (const q of queries.filter(q => q.kind === 'short_ja'))
+  it('uses two-character queries for the short Japanese and short Chinese kinds', () => {
+    for (const q of queries.filter(q => q.kind === 'short_ja' || q.kind === 'short_zh'))
       expect([...q.query], q.id).toHaveLength(2)
+  })
+
+  it('uses a Chinese query with no verbatim match in its note for the variant kind', () => {
+    for (const q of queries.filter(q => q.kind === 'variant_zh')) {
+      const note = corpus.find(note => note.path === q.relevant[0])!
+      expect(`${note.title}\n${note.body}`.includes(q.query), q.id).toBe(false)
+    }
   })
 
   it('compares each dedup probe with an active corpus note', () => {

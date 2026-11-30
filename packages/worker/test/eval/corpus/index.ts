@@ -1,4 +1,5 @@
 import type { EvalNote } from '../types'
+import { chineseNotes } from './chinese'
 import { extraNotes } from './extra'
 import { lifeNotes } from './life'
 import { longNotes } from './long'
@@ -11,4 +12,5 @@ export const corpus: EvalNote[] = [
   ...peopleNotes,
   ...extraNotes,
   ...longNotes,
+  ...chineseNotes,
 ]

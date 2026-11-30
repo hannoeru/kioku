@@ -5,6 +5,7 @@ import m0003 from './0003_chunk_vectors.sql'
 import m0004 from './0004_collections.sql'
 import m0005 from './0005_settings.sql'
 import m0006 from './0006_backup_time.sql'
+import m0007 from './0007_search_keys.sql'
 import journal from './meta/_journal.json'
 
 export default {
@@ -17,5 +18,6 @@ export default {
     m0004,
     m0005,
     m0006,
+    m0007,
   },
 }
