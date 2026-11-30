@@ -292,7 +292,6 @@ export interface ContextResult {
 }
 
 const EXCERPT_CHARS = 600
-const SECTION_LIMIT = 20
 const TOPIC_SEEDS = 5
 const UNIT_MS = { h: 3_600_000, d: 86_400_000, w: 604_800_000 } as const
 
@@ -329,18 +328,6 @@ export function buildContext(sql: SqlStorage, input: ContextParams, now = Date.n
     return ids.flatMap(id => byId.get(id) ?? [])
   }
 
-  const pinned = sql.exec<ContextRow>(
-    `SELECT ${CONTEXT_COLUMNS} FROM notes WHERE status = 'active' AND pinned = 1
-     ORDER BY updated_at DESC, id DESC LIMIT ?`,
-    SECTION_LIMIT,
-  ).toArray()
-  const recent = sql.exec<ContextRow>(
-    `SELECT ${CONTEXT_COLUMNS} FROM notes WHERE status = 'active' AND pinned = 0 AND updated_at >= ?
-     ORDER BY updated_at DESC, id DESC LIMIT ?`,
-    since,
-    SECTION_LIMIT,
-  ).toArray()
-
   const related: { row: ContextRow, hop: number }[] = []
   if (input.topic) {
     let frontier = searchNotes(sql, searchPlan({ query: input.topic, vector: input.vector }), {
@@ -371,6 +358,10 @@ export function buildContext(sql: SqlStorage, input: ContextParams, now = Date.n
   const take = (section: ContextItem[], row: ContextRow, text: string, hop?: number) => {
     if (included.has(row.id))
       return
+    if (full) {
+      result.omitted++
+      return
+    }
     const item: ContextItem = {
       id: row.id,
       title: row.title,
@@ -383,7 +374,7 @@ export function buildContext(sql: SqlStorage, input: ContextParams, now = Date.n
       ...(hop !== undefined && { hop }),
     }
     const tokens = estimateTokens(JSON.stringify(item))
-    if (full || result.used_tokens + tokens > input.budget_tokens) {
+    if (result.used_tokens + tokens > input.budget_tokens) {
       full = true
       result.omitted++
       return
@@ -392,8 +383,19 @@ export function buildContext(sql: SqlStorage, input: ContextParams, now = Date.n
     result.used_tokens += tokens
     section.push(item)
   }
-  pinned.forEach(row => take(result.pinned, row, row.body))
-  recent.forEach(row => take(result.recent, row, excerpt(row.body)))
+  for (const row of sql.exec<ContextRow>(
+    `SELECT ${CONTEXT_COLUMNS} FROM notes WHERE status = 'active' AND pinned = 1
+     ORDER BY updated_at DESC, id DESC`,
+  )) {
+    take(result.pinned, row, row.body)
+  }
+  for (const row of sql.exec<ContextRow>(
+    `SELECT ${CONTEXT_COLUMNS} FROM notes WHERE status = 'active' AND pinned = 0 AND updated_at >= ?
+     ORDER BY updated_at DESC, id DESC`,
+    since,
+  )) {
+    take(result.recent, row, excerpt(row.body))
+  }
   related.forEach(({ row, hop }) => take(result.related, row, excerpt(row.body), hop))
   return result
 }
