@@ -10,6 +10,8 @@ workflows:
     '.github/workflows/secrets.yml':
         - 'actions/checkout@v7'
         - 'gitleaks/gitleaks-action@v3'
+    '.github/workflows/semgrep.yml':
+        - 'actions/checkout@v7'
     '.github/workflows/smoke.yml': []
     '.github/workflows/zizmor.yml':
         - 'actions/checkout@v7'
