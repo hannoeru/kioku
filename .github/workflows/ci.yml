@@ -30,3 +30,13 @@ jobs:
       - run: pnpm build
         env:
           KIOKU_PUBLIC_ORIGIN: https://kioku.example.com
+
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - run: pnpm audit --audit-level=high
