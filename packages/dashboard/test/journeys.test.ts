@@ -123,6 +123,18 @@ describe('dashboard journeys', () => {
     expect(document.body.querySelector('[lang=""]'), 'no element has an empty lang').toBeNull()
   })
 
+  it('renders no lang attribute on the title and text of a note without a language, so the page language applies', async () => {
+    const server = new FakeServer()
+      .on(`GET ${notePath}`, {
+        note: note({ title: 'Running shoes', body: 'Light shoes for running on wet roads.\n', lang: null }),
+      })
+      .on('GET /api/v1/notes', { items: [], next_cursor: null })
+    await open(`/notes/${noteId}`, server)
+    await vi.waitFor(() => expect(document.body.querySelector('.note-body')).not.toBeNull())
+    expect(document.body.querySelector('.note-body')!.hasAttribute('lang')).toBe(false)
+    expect(document.body.querySelector('h1 span.font-serif')?.outerHTML).toBe('<span class="font-serif">Running shoes</span>')
+  })
+
   it('finds notes from the search palette and links to the note and the full search', async () => {
     const server = new FakeServer()
       .on('GET /api/v1/notes', { items: [], next_cursor: null })
