@@ -17,6 +17,7 @@ function graphNode(id: string, title: string, extra: Partial<GraphResponse['node
     status: 'active',
     collection: null,
     degree: 0,
+    lang: null,
     ...extra,
   }
 }

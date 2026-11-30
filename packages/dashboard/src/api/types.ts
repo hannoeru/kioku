@@ -58,6 +58,7 @@ export type Note = Contract.NoteResponse['note']
 export type NoteSummary = Contract.ListNotesResponse['items'][number]
 export type SearchResult = Contract.SearchNotesResponse['results'][number]
 export type NoteType = Note['type']
+export type NoteLang = NonNullable<Note['lang']>
 export type NoteStatus = Note['status']
 export type ListSort = NonNullable<ListNotesParams['sort']>
 export type MemoryScope = CreateTokenBody['scopes'][number]

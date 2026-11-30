@@ -1,9 +1,31 @@
 /// <reference types="vite/client" />
 import { describe, expect, it } from 'vitest'
-import { runGrams, searchKey, spacedWords } from '../src/search/key'
+import { langOf, runGrams, searchKey, spacedWords } from '../src/search/key'
 import tsCharacters from '../src/search/opencc/TSCharacters.txt?raw'
 import { snippetOf } from '../src/search/snippet'
 import { titleSimilarity } from '../src/vault/text'
+
+describe('note language', () => {
+  it('gives zh-Hant to text with more Traditional-only characters', () => {
+    expect(langOf('今天台北會下雨嗎，記得帶傘')).toBe('zh-Hant')
+  })
+
+  it('gives zh-Hans to text with more Simplified-only characters', () => {
+    expect(langOf('我们用向量数据库存储记忆')).toBe('zh-Hans')
+  })
+
+  it('gives ja to text with kana, before it counts Han characters', () => {
+    expect(langOf('東京の天気')).toBe('ja')
+  })
+
+  it('gives no language to text without Han characters', () => {
+    expect(langOf('Running shoes')).toBeNull()
+  })
+
+  it('gives zh to text with the same count of Traditional-only and Simplified-only characters', () => {
+    expect(langOf('記忆')).toBe('zh')
+  })
+})
 
 describe('search key', () => {
   it('folds Traditional characters to Simplified, so 記憶 and 记忆 have one key', () => {

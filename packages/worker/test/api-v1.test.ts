@@ -207,16 +207,42 @@ describe('notes', () => {
       version: 1,
       source: { client: 'dashboard', client_name: 'Kioku dashboard' },
       links: { outgoing: [], incoming: [] },
+      lang: null,
     })
 
     const list = await (await api(session, `/notes?path_prefix=dash/${word}/&limit=5`)).json<any>()
-    expect(list.items.map((item: { id: string }) => item.id)).toEqual([written.id])
+    expect(list.items.map((item: { id: string, lang: string | null }) => [item.id, item.lang])).toEqual([
+      [written.id, null],
+    ])
     expect(list.next_cursor).toBeNull()
 
     const found = await (await api(session, `/search?q=${word}&tags=ui`)).json<any>()
     expect(found.notice, 'the note has no vectors').toBe('1 note has no vectors yet, so search by meaning can miss it.')
-    expect(found.results.map((hit: { id: string }) => hit.id)).toEqual([written.id])
+    expect(found.results.map((hit: { id: string, lang: string | null }) => [hit.id, hit.lang])).toEqual([
+      [written.id, null],
+    ])
     expect((await api(session, `/search?q=${word}&mode=keyword`)).status).toBe(400)
+  })
+
+  it('gives zh-Hant as the language of a Traditional Chinese note when it reads, lists and finds it', async () => {
+    const session = await dashboard()
+    const word = unique()
+    const written = await createNote(session, `臺北天氣 ${word}`, '今天台北會下雨，記得帶傘。', {
+      path: `zh/${word}/weather`,
+    })
+
+    const read = await (await api(session, `/notes/${written.id}`)).json<any>()
+    expect(read.note).toMatchObject({ id: written.id, lang: 'zh-Hant' })
+
+    const list = await (await api(session, `/notes?path_prefix=zh/${word}/&limit=5`)).json<any>()
+    expect(list.items.map((item: { id: string, lang: string | null }) => [item.id, item.lang])).toEqual([
+      [written.id, 'zh-Hant'],
+    ])
+
+    const found = await (await api(session, `/search?q=${word}`)).json<any>()
+    expect(found.results.map((hit: { id: string, lang: string | null }) => [hit.id, hit.lang])).toEqual([
+      [written.id, 'zh-Hant'],
+    ])
   })
 
   it('returns duplicates instead of writing when on_duplicate is "return"', async () => {
@@ -560,6 +586,8 @@ describe('hybrid search through REST and MCP', () => {
     expect(rest.results.map((hit: { id: string }) => hit.id)).toEqual(mcp.structuredContent.results.map((hit: { id: string }) => hit.id))
     expect(rest.results.map((hit: { id: string }) => hit.id)).toContain(vectorOnly.id)
     expect(rest.results.map((hit: { score: number }) => hit.score)).toEqual(mcp.structuredContent.results.map((hit: { score: number }) => hit.score))
+    expect(rest.results[0]).toHaveProperty('lang', null)
+    expect(mcp.structuredContent.results[0], 'the MCP tools do not publish the note language').not.toHaveProperty('lang')
   })
 })
 

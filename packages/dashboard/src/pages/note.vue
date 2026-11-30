@@ -60,7 +60,10 @@ const listLink = computed(() => ({ name: 'notes', query: route.query }))
 <template>
   <UDashboardPanel id="note" :ui="{ body: 'gap-5' }">
     <template #header>
-      <UDashboardNavbar :title="note.data.value?.title ?? 'Note'" :toggle="false" :ui="{ title: 'font-serif text-lg' }">
+      <UDashboardNavbar :toggle="false" :ui="{ title: 'font-serif text-lg' }">
+        <template #title>
+          <span class="font-serif" :lang="note.data.value?.lang ?? undefined">{{ note.data.value?.title ?? 'Note' }}</span>
+        </template>
         <template #leading>
           <UTooltip text="Back to the list">
             <UButton icon="i-tabler-x" color="neutral" variant="ghost" class="-ms-1.5" :to="listLink" aria-label="Close the note" />

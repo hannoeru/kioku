@@ -30,6 +30,7 @@ export function note(overrides: Partial<Note> = {}): Note {
     content_hash: 'hash',
     read_only: null,
     links: { outgoing: [], incoming: [] },
+    lang: null,
     ...overrides,
   }
 }
@@ -46,6 +47,7 @@ export function summary(index: number): NoteSummary {
     version: 1,
     created_at: '2026-11-20T10:00:00.000Z',
     updated_at: '2026-11-20T10:00:00.000Z',
+    lang: null,
   }
 }
 

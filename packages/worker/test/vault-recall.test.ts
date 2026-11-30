@@ -154,6 +154,7 @@ describe('search', () => {
       line: 2,
       snippet: ['Cloudflare has a data center in 東京 (NRT).', 'Also 東京 again.'],
       read_only: null,
+      lang: 'ja',
     })
   })
 

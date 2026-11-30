@@ -1,4 +1,4 @@
-import type { EditOp, Note, NoteType } from '../api/types'
+import type { EditOp, NoteType } from '../api/types'
 
 export interface NoteFields {
   title: string
@@ -32,7 +32,7 @@ export const fieldLabels: Record<Field, string> = {
   body: 'text',
 }
 
-export function noteFields(note: Note): NoteFields {
+export function noteFields(note: NoteFields): NoteFields {
   return {
     title: note.title,
     type: note.type,

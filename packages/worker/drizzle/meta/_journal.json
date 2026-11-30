@@ -57,6 +57,13 @@
       "when": 1796044082434,
       "tag": "0007_search_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796052441720,
+      "tag": "0008_note_lang",
+      "breakpoints": true
     }
   ]
 }

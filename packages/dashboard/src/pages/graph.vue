@@ -110,7 +110,7 @@ function highlight(id: string) {
             <p class="text-xs text-muted">
               Local graph
             </p>
-            <ULink v-if="focusNote" :to="noteLink(focusNote.id)" class="font-serif text-base text-highlighted underline-offset-4 hover:underline">
+            <ULink v-if="focusNote" :to="noteLink(focusNote.id)" :lang="focusNote.lang ?? undefined" class="font-serif text-base text-highlighted underline-offset-4 hover:underline">
               {{ focusNote.title }}
             </ULink>
             <USelect v-model="depth" :items="depthItems" icon="i-tabler-route" aria-label="Depth" class="w-full" />

@@ -20,7 +20,7 @@ const facts = computed(() => [
   <div class="@container">
     <div class="grid items-start gap-8 @3xl:grid-cols-[minmax(0,1fr)_16rem]">
       <section aria-label="Note text" class="min-w-0">
-        <MarkdownBody v-if="props.note.body.trim()" :body="props.note.body" :links="props.note.links?.outgoing" />
+        <MarkdownBody v-if="props.note.body.trim()" :body="props.note.body" :links="props.note.links?.outgoing" :lang="props.note.lang ?? undefined" />
         <UEmpty v-else icon="i-tabler-file" title="This note has no text." variant="naked" />
       </section>
       <aside class="grid gap-6 border-default text-sm max-@3xl:border-t max-@3xl:pt-6 @3xl:border-s @3xl:ps-6" aria-label="About this note">
