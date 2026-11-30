@@ -3,11 +3,14 @@
   "type": "module",
   "private": true,
   "packageManager": "pnpm@12.23.0",
+  "description": "One shared, searchable memory for all your AI tools, self-hosted on Cloudflare.",
   "license": "MIT",
+  "homepage": "https://github.com/hannoeru/kioku#readme",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/hannoeru/kioku.git"
   },
+  "bugs": "https://github.com/hannoeru/kioku/issues",
   "engines": {
     "node": ">=26"
   },

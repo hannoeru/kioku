@@ -9,7 +9,7 @@ const repo = {
   id: 1466221551,
   name: 'kioku',
   default_branch: 'main',
-  owner: { id: 16288797, login: 'octocat' },
+  owner: { id: 583231, login: 'octocat' },
 }
 const options = {
   origin: 'https://kioku.example.com',
@@ -90,7 +90,7 @@ describe('connectBuilds', () => {
     const calls = f.cfCalls()
     expect(body(calls.find(c => c.startsWith('builds repos connections replace'))!)).toEqual({
       provider_type: 'github',
-      provider_account_id: '16288797',
+      provider_account_id: '583231',
       provider_account_name: 'octocat',
       repo_id: '1466221551',
       repo_name: 'kioku',
