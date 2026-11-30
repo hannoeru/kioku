@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fake secrets that the secret scanning tests and its docs need"
+paths = [
+  '''^(packages/)?worker/test/(secrets|auth|sync-github)\.test\.ts$''',
+  '''^docs/secret-scanning\.md$''',
+]
