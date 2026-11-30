@@ -277,6 +277,26 @@ describe('context', () => {
     expect(result.used_tokens).toBe(Math.ceil(JSON.stringify(result.pinned[0]).length / 4))
   })
 
+  it('gives every pinned and recent note that fits the budget, and counts the rest as omitted', async () => {
+    const vault = openVault()
+    for (let index = 0; index < 25; index++) {
+      await created(vault, note(`Standing preference ${index}`, `Preference ${index}: ${'p'.repeat(400)}`, { pinned: true, on_duplicate: 'create' }))
+      await created(vault, note(`Recent change ${index}`, `Change ${index}: ${'r'.repeat(400)}`, { on_duplicate: 'create' }))
+    }
+
+    const large = await vault.context(actor, { budget_tokens: 50_000 })
+    expect(large.pinned).toHaveLength(25)
+    expect(large.recent).toHaveLength(25)
+    expect(large.omitted).toBe(0)
+
+    const small = await vault.context(actor, { budget_tokens: 1000 })
+    expect(small.pinned.length).toBeGreaterThan(0)
+    expect(small.pinned.length).toBeLessThan(25)
+    expect(small.recent).toEqual([])
+    expect(small.omitted, 'each note that did not fit is counted').toBe(50 - small.pinned.length)
+    expect(small.used_tokens).toBeLessThanOrEqual(1000)
+  })
+
   it('counts each CJK character as one token, so Chinese notes fill the budget at their real size', async () => {
     const vault = openVault()
     const pinned = await created(vault, note('繁體中文筆記', '記'.repeat(200), { pinned: true }))
