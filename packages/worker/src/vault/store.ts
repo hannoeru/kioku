@@ -5,6 +5,8 @@ import type { Actor, IndexJob, Note, NoteStatus, NoteType } from './model'
 import type * as schema from './schema'
 import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm'
 import { monotonicFactory } from 'ulid'
+import { indexStaleNotes } from '../search/fts'
+import { searchKey } from '../search/key'
 import { searchNotes, searchPlan } from '../search/search'
 import { nearestNotes } from '../semantic/vectors'
 import { audit, chunks, links, notes, noteVersions, observations, tombstones } from './schema'
@@ -194,7 +196,7 @@ export class VaultStore {
       for (const note of this.activeByTopic(topicKey))
         add(note, 1, 'topic_key')
     }
-    this.db.select().from(notes).where(and(sql`${notes.title} = ${title} COLLATE NOCASE`, eq(notes.status, 'active'))).all().forEach(row => add(toNote(row), 1, 'title'))
+    this.db.select().from(notes).where(and(eq(notes.titleKey, searchKey(title)), eq(notes.status, 'active'))).all().forEach(row => add(toNote(row), 1, 'title'))
     const hits = searchNotes(this.sql, searchPlan({ query: title }), {
       titleOnly: true,
       limit: SIMILAR_TITLE_HITS,
@@ -307,6 +309,7 @@ export class VaultStore {
       createdAt: now,
       updatedAt: now,
     }).returning().get()
+    indexStaleNotes(this.sql)
     const note = toNote(row)
     const summary = supersede.length > 0
       ? `${op} v1 type=${note.type}, supersedes ${supersede.map(old => old.id).join(',')}`
@@ -343,6 +346,7 @@ export class VaultStore {
       createdAt: note.created_at,
       updatedAt: note.updated_at,
     }).returning().get()
+    indexStaleNotes(this.sql)
     const imported = toNote(row)
     this.insertVersion(imported, actor)
     this.audit(actor, 'import', imported.id, `import v${imported.version}`, new Date().toISOString())
@@ -379,6 +383,7 @@ export class VaultStore {
       version: note.version + 1,
       updatedAt: now,
     }).where(eq(notes.id, note.id)).returning().get()!
+    indexStaleNotes(this.sql)
     const updated = toNote(row)
     this.record(updated, actor, op, `${op} v${updated.version}: ${summary}`)
     return {

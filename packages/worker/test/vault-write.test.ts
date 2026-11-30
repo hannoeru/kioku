@@ -147,6 +147,16 @@ describe('dedup before commit', () => {
     expect(result.duplicates[0]!.score).toBeLessThan(1)
   })
 
+  it('treats a Simplified, Traditional or 台/臺 form of a title as the same title', async () => {
+    const vault = openVault()
+    const first = await created(vault, note('臺北天氣預報', '晴。'))
+    for (const title of ['台北天氣預報', '台北天气预报']) {
+      const result = await vault.write(actor, note(title, '雨。'))
+      assert(result.status === 'duplicates')
+      expect(result.duplicates[0], title).toMatchObject({ id: first.id, reason: 'title', score: 1 })
+    }
+  })
+
   it('does not return a note whose title shares only one word', async () => {
     const vault = openVault()
     await created(vault, note('Cloudflare Workers CPU limits', 'Ten ms.'))

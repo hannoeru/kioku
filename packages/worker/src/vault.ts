@@ -23,6 +23,7 @@ import { noteStatuses, renderNote } from './markdown/note'
 import { driftReportSchema, neverChecked, repairInputSchema, snapshotTableSchema } from './ops/model'
 import { rowPage } from './ops/rows'
 import { firstRunFrom } from './ops/schedule'
+import { indexStaleNotes } from './search/fts'
 import { describeSecretFindings, scanForSecrets } from './secrets/scan'
 import { applyChunksInputSchema, chunkRows, replaceChunks, vectorStates, waitingForVectors } from './vault/chunks'
 import { collectionFilesInputSchema, collectionNameSchema, collectionNoteMessage, collectionOf, collectionPlanInputSchema, collectionPutInputSchema, collectionRemoveInputSchema, CollectionSync, readOnlyOf } from './vault/collections'
@@ -200,6 +201,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     })
     void ctx.blockConcurrencyWhile(async () => {
       await migrate(db, migrations)
+      indexStaleNotes(ctx.storage.sql)
     })
   }
 

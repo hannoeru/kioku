@@ -24,12 +24,15 @@ export const notes = sqliteTable('notes', {
   pinned: integer('pinned', { mode: 'boolean' }).notNull().default(false),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
+  titleKey: text('title_key').notNull().default(''),
+  searchVersion: integer('search_version').notNull().default(0),
 }, table => [
   uniqueIndex('notes_id').on(table.id),
   uniqueIndex('notes_path').on(table.path),
   index('notes_topic_key').on(table.topicKey),
   index('notes_updated').on(table.updatedAt, table.id),
   index('notes_created').on(table.createdAt, table.id),
+  index('notes_search_version').on(table.searchVersion),
 ])
 
 export const noteVersions = sqliteTable('note_versions', {

@@ -1,9 +1,11 @@
 import type { NoteType } from '../markdown/note'
+import type { FtsTable } from './fts'
 import type { RankedList } from './fuse'
 import type { FtsFragment, KeywordPlan } from './query'
 import { nearestNotes } from '../semantic/vectors'
 import { boost, RANKING, reciprocalRankFusion, searchWeight } from './fuse'
-import { escapeLike, keywordTerms, lexKeywords, LIKE_ESCAPE, plainKeywords } from './query'
+import { searchKey } from './key'
+import { keywordTerms, lexKeywords, plainKeywords } from './query'
 
 export const subSearchTypes = ['lex', 'vec', 'hyde'] as const
 
@@ -107,7 +109,7 @@ export function searchPlan(request: SearchRequest): SearchPlan {
   return plan
 }
 
-function bm25Ids(sql: SqlStorage, table: 'notes_fts' | 'notes_fts_tri', fragments: FtsFragment[], filter: NoteFilter, titleOnly: boolean): string[] {
+function bm25Ids(sql: SqlStorage, table: FtsTable, fragments: FtsFragment[], filter: NoteFilter, titleOnly: boolean): string[] {
   if (fragments.length === 0)
     return []
   const expression = fragments.join(' OR ')
@@ -125,45 +127,20 @@ function bm25Ids(sql: SqlStorage, table: 'notes_fts' | 'notes_fts_tri', fragment
   ).toArray().map(row => row.id)
 }
 
-function titleLikeIds(sql: SqlStorage, terms: string[], filter: NoteFilter): string[] {
-  if (terms.length === 0)
-    return []
-  const where = terms.map(() => `title LIKE ? ESCAPE '${LIKE_ESCAPE}'`).join(' OR ')
-  const prefix = `${escapeLike(terms[0]!)}%`
-  return sql.exec<{ id: string }>(
-    `SELECT id FROM notes WHERE (${where}) AND (${filter.where})
-     ORDER BY title LIKE ? ESCAPE '${LIKE_ESCAPE}' DESC, length(title), id
-     LIMIT ?`,
-    ...terms.map(term => `%${escapeLike(term)}%`),
-    ...filter.params,
-    prefix,
-    LIST_LIMIT,
-  ).toArray().map(row => row.id)
-}
-
-function excluding(filter: NoteFilter, { excludeWord, excludeTrigram, excludeSubstring }: KeywordPlan): NoteFilter {
+function excluding(filter: NoteFilter, { excludeWord, excludeTrigram, excludeBigram, excludeSubstring }: KeywordPlan): NoteFilter {
+  const excluded: [FtsTable, FtsFragment[]][] = [
+    ['notes_fts', excludeWord],
+    ['notes_fts_tri', excludeTrigram],
+    ['notes_fts_bigram', excludeBigram],
+  ]
   const parts = [
     filter,
-    ...(excludeWord.length > 0
-      ? [
-          {
-            where: 'notes.seq NOT IN (SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?)',
-            params: [
-              excludeWord.join(' OR '),
-            ],
-          },
-        ]
-      : []),
-    ...(excludeTrigram.length > 0
-      ? [
-          {
-            where: 'notes.seq NOT IN (SELECT rowid FROM notes_fts_tri WHERE notes_fts_tri MATCH ?)',
-            params: [
-              excludeTrigram.join(' OR '),
-            ],
-          },
-        ]
-      : []),
+    ...excluded.filter(([, fragments]) => fragments.length > 0).map(([table, fragments]) => ({
+      where: `notes.seq NOT IN (SELECT rowid FROM ${table} WHERE ${table} MATCH ?)`,
+      params: [
+        fragments.join(' OR '),
+      ],
+    })),
     ...excludeSubstring.map(text => ({
       where: 'instr(lower(notes.title), lower(?)) = 0 AND instr(lower(notes.body), lower(?)) = 0',
       params: [
@@ -178,12 +155,21 @@ function excluding(filter: NoteFilter, { excludeWord, excludeTrigram, excludeSub
   }
 }
 
-function keywordLists(sql: SqlStorage, plan: KeywordPlan, filter: NoteFilter, titleOnly: boolean): string[][] {
+function keywordLists(sql: SqlStorage, plan: KeywordPlan, filter: NoteFilter, titleOnly: boolean): RankedList[] {
   const scoped = excluding(filter, plan)
   return [
-    bm25Ids(sql, 'notes_fts', plan.word, scoped, titleOnly),
-    bm25Ids(sql, 'notes_fts_tri', plan.trigram, scoped, titleOnly),
-    titleLikeIds(sql, plan.titleLike, scoped),
+    {
+      ids: bm25Ids(sql, 'notes_fts', plan.word, scoped, titleOnly),
+      weight: RANKING.keyword,
+    },
+    {
+      ids: bm25Ids(sql, 'notes_fts_tri', plan.trigram, scoped, titleOnly),
+      weight: RANKING.keyword,
+    },
+    {
+      ids: bm25Ids(sql, 'notes_fts_bigram', plan.bigram, scoped, titleOnly),
+      weight: RANKING.bigram,
+    },
   ]
 }
 
@@ -208,14 +194,14 @@ export function searchNotes(sql: SqlStorage, plan: SearchPlan, options: SearchOp
     lists: keywordLists(sql, keywords, filter, titleOnly),
   }))
   const lists: RankedList[] = [
-    ...keywordRuns.flatMap(({ weight, lists }) => lists.map(ids => ({ ids, weight: RANKING.keyword * weight }))),
+    ...keywordRuns.flatMap(({ weight, lists }) => lists.map(list => ({ ids: list.ids, weight: list.weight * weight }))),
     ...vectorHits.map((hits, at) => ({
       ids: hits.map(hit => hit.id),
       weight: RANKING.vector * plan.vectors[at]!.weight,
     })),
   ]
   const scores = reciprocalRankFusion(lists)
-  const keywordIds = new Set(keywordRuns.flatMap(({ lists }) => lists.flat()))
+  const keywordIds = new Set(keywordRuns.flatMap(({ lists }) => lists.flatMap(list => list.ids)))
   const bestChunks = new Map<string, VectorHit>()
   for (const hit of vectorHits.flat()) {
     const known = bestChunks.get(hit.id)
@@ -224,16 +210,17 @@ export function searchNotes(sql: SqlStorage, plan: SearchPlan, options: SearchOp
   }
   const rows = sql.exec<CandidateRow>(
     `SELECT id, title, type, pinned, updated_at,
-       (title COLLATE NOCASE IN (SELECT value FROM json_each(?1)) OR topic_key COLLATE NOCASE IN (SELECT value FROM json_each(?1))) AS exact
+       (title_key IN (SELECT value FROM json_each(?3)) OR topic_key COLLATE NOCASE IN (SELECT value FROM json_each(?1))) AS exact
      FROM notes
      WHERE (id IN (SELECT value FROM json_each(?2))
-         OR title COLLATE NOCASE IN (SELECT value FROM json_each(?1))
+         OR title_key IN (SELECT value FROM json_each(?3))
          OR topic_key COLLATE NOCASE IN (SELECT value FROM json_each(?1)))
        AND (${filter.where})`,
     JSON.stringify(plan.exact),
     JSON.stringify([
       ...scores.keys(),
     ]),
+    JSON.stringify(plan.exact.map(searchKey)),
     ...filter.params,
   ).toArray()
 

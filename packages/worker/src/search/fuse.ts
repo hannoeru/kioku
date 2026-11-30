@@ -3,6 +3,7 @@ import type { NoteType } from '../markdown/note'
 export const RANKING = {
   rrfK: 5,
   keyword: 1,
+  bigram: 0.5,
   vector: 4,
   exactMatch: 1,
   vectorMinScore: 0.4,

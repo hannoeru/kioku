@@ -16,6 +16,8 @@ export const queryKinds = [
   'paraphrase',
   'cross_lingual',
   'short_ja',
+  'short_zh',
+  'variant_zh',
   'negative',
 ] as const
 export type QueryKind = typeof queryKinds[number]

@@ -1,4 +1,6 @@
-export const MIN_TRIGRAM_LENGTH = 3
+import { bigramsOf, cjkRuns, hasCjk, isCjkRun, searchKey, spacedWords } from './key'
+
+const MIN_TRIGRAM_LENGTH = 3
 
 export function codePointLength(text: string): number {
   return [...text].length
@@ -78,15 +80,41 @@ const ENGLISH_STOPWORDS: ReadonlySet<string> = new Set([
 ])
 
 function bareWord(term: string): string {
-  return term.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')
+  return term.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')
+}
+
+function keep<T>(items: T[], wanted: (item: T) => boolean): T[] {
+  const kept = items.filter(wanted)
+  return kept.length > 0
+    ? kept
+    : items
+}
+
+const isStopword = (term: string) => ENGLISH_STOPWORDS.has(bareWord(term))
+const isOneCjkChar = (term: string) => isCjkRun(term) && codePointLength(term) === 1
+const isShort = (text: string) => codePointLength(text) < MIN_TRIGRAM_LENGTH
+
+function wordsOf(part: LexPart): LexPart[] {
+  if (part.phrase || part.negated || isOneCjkChar(part.text))
+    return [part]
+  const texts = spacedWords(part.text).split(/\s+/u).filter(text => text.length > 0)
+  return texts
+    .map((text, at) => ({ ...part, text, prefix: part.prefix && at === texts.length - 1 }))
+    .filter(word => !isOneCjkChar(word.text))
+}
+
+function plainParts(query: string): LexPart[] {
+  return keep(searchKey(query).split(/\s+/u).filter(term => term.length > 0), term => !isStopword(term))
+    .map(text => ({
+      text,
+      phrase: false,
+      prefix: false,
+      negated: false,
+    }))
 }
 
 export function keywordTerms(query: string): string[] {
-  const terms = query.split(/\s+/u).filter(term => term.length > 0)
-  const kept = terms.filter(term => !ENGLISH_STOPWORDS.has(bareWord(term)))
-  return kept.length > 0
-    ? kept
-    : terms
+  return plainParts(query).flatMap(wordsOf).map(part => part.text)
 }
 
 export type FtsFragment = string & { readonly __brand: 'FtsFragment' }
@@ -135,68 +163,96 @@ export function parseLex(query: string): LexPart[] {
 export interface KeywordPlan {
   word: FtsFragment[]
   trigram: FtsFragment[]
-  titleLike: string[]
+  bigram: FtsFragment[]
   excludeWord: FtsFragment[]
   excludeTrigram: FtsFragment[]
+  excludeBigram: FtsFragment[]
   excludeSubstring: string[]
   snippetTerms: string[]
 }
 
-const isShort = (text: string) => codePointLength(text) < MIN_TRIGRAM_LENGTH
+function wordFragment(part: LexPart): FtsFragment {
+  const quoted = quoteFtsString(spacedWords(part.text).trim())
+  return part.prefix
+    ? `${quoted}*` as FtsFragment
+    : quoted
+}
 
-function titlesOnly(text: string): KeywordPlan {
+function bigramFragment(run: string): FtsFragment {
+  return isOneCjkChar(run)
+    ? `${quoteFtsString(run)}*` as FtsFragment
+    : quoteFtsString(bigramsOf(run).join(' '))
+}
+
+function all(fragments: FtsFragment[]): FtsFragment[] {
+  if (fragments.length <= 1)
+    return fragments
+  return [`(${fragments.join(' AND ')})` as FtsFragment]
+}
+
+function bigramRuns(part: LexPart): string[] {
+  if (part.phrase || part.negated) {
+    return isCjkRun(part.text)
+      ? [part.text]
+      : []
+  }
+  return cjkRuns(part.text)
+}
+
+interface Unit {
+  part: LexPart
+  words: LexPart[]
+}
+
+function unitsOf(parts: LexPart[]): Unit[] {
+  return parts.map(part => ({
+    part,
+    words: wordsOf(part),
+  }))
+}
+
+function wordOf({ words }: Unit): FtsFragment[] {
+  return all(words.map(wordFragment))
+}
+
+function trigramOf({ part }: Unit): FtsFragment[] {
+  return isShort(part.text)
+    ? []
+    : [
+        quoteFtsString(part.text),
+      ]
+}
+
+function bigramOf({ part }: Unit): FtsFragment[] {
+  return all(bigramRuns(part).map(bigramFragment))
+}
+
+function keywordPlan(parts: LexPart[], negated: LexPart[]): KeywordPlan {
+  const units = unitsOf(parts)
+  const excluded = unitsOf(negated)
   return {
-    word: [],
-    trigram: [],
-    titleLike: [text],
-    excludeWord: [],
-    excludeTrigram: [],
-    excludeSubstring: [],
-    snippetTerms: [text],
+    word: units.flatMap(wordOf),
+    trigram: units.flatMap(trigramOf),
+    bigram: units.flatMap(bigramOf),
+    excludeWord: excluded.flatMap(wordOf),
+    excludeTrigram: excluded.flatMap(trigramOf),
+    excludeBigram: excluded.flatMap(bigramOf),
+    excludeSubstring: negated.filter(part => isShort(part.text) && !hasCjk(part.text)).map(part => part.text),
+    snippetTerms: [
+      ...new Set(units.flatMap(({ part, words }) => [
+        part.text,
+        ...words.map(word => word.text),
+      ])),
+    ],
   }
 }
 
 export function plainKeywords(query: string): KeywordPlan {
-  if (isShort(query))
-    return titlesOnly(query)
-  const terms = keywordTerms(query)
-  return {
-    word: terms.map(quoteFtsString),
-    trigram: terms.filter(term => !isShort(term)).map(quoteFtsString),
-    titleLike: terms.filter(isShort),
-    excludeWord: [],
-    excludeTrigram: [],
-    excludeSubstring: [],
-    snippetTerms: terms,
-  }
+  return keywordPlan(plainParts(query), [])
 }
 
 export function lexKeywords(query: string): KeywordPlan {
-  const parts = parseLex(query)
-  const negated = parts.filter(part => part.negated)
+  const parts = parseLex(searchKey(query))
   const positive = parts.filter(part => !part.negated)
-  if (negated.length === 0 && positive.length === 1 && !positive[0]!.phrase && isShort(positive[0]!.text))
-    return titlesOnly(positive[0]!.text)
-  const kept = positive.filter(part => part.phrase || part.prefix || !ENGLISH_STOPWORDS.has(bareWord(part.text)))
-  const terms = kept.length > 0
-    ? kept
-    : positive
-  const word = (part: LexPart) => part.prefix
-    ? `${quoteFtsString(part.text)}*` as FtsFragment
-    : quoteFtsString(part.text)
-  return {
-    word: terms.map(word),
-    trigram: terms.filter(part => !isShort(part.text)).map(part => quoteFtsString(part.text)),
-    titleLike: terms.filter(part => !part.phrase && isShort(part.text)).map(part => part.text),
-    excludeWord: negated.map(word),
-    excludeTrigram: negated.filter(part => !isShort(part.text)).map(part => quoteFtsString(part.text)),
-    excludeSubstring: negated.filter(part => isShort(part.text)).map(part => part.text),
-    snippetTerms: terms.map(part => part.text),
-  }
-}
-
-export const LIKE_ESCAPE = '\\'
-
-export function escapeLike(text: string): string {
-  return text.replace(/[\\%_]/gu, char => LIKE_ESCAPE + char)
+  return keywordPlan(keep(positive, part => part.phrase || part.prefix || !isStopword(part.text)), parts.filter(part => part.negated))
 }
