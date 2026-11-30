@@ -4,6 +4,12 @@
 
 Kioku (記憶, "memory") gives Claude, ChatGPT, Claude Code, Pi and any other MCP client one memory they all share. Tell one agent about a decision or a preference, and the next agent finds it. The memory runs in your own Cloudflare account, and every note is a Markdown file you can read, keep in Git, or export.
 
+- **For:** people who use more than one AI tool and want one memory that they own and host.
+- **Stack:** one Cloudflare Worker (TypeScript, Hono, MCP SDK v2), a SQLite Durable Object for the vault, R2, KV, Queues and Workers AI, and a Vue 3 dashboard.
+- **Deploy your own:** `pnpm kioku init` ([Get started](#get-started)), or by hand with [docs/deploy.md](docs/deploy.md).
+- **Connect an agent:** tell it to read `https://<your-host>/setup` ([Connect your AI tools](#connect-your-ai-tools)).
+- **License:** [MIT](LICENSE). Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ![The Kioku dashboard: the notes list beside an open note](docs/assets/dashboard.png)
 
 > **Status:** Kioku is a personal project that its author uses every day. It is not 1.0, so expect breaking changes.
@@ -90,7 +96,7 @@ The dashboard shows note text safely: it never runs HTML or scripts from a note 
 
 ## Contributing
 
-[CONTRIBUTING.md](CONTRIBUTING.md) shows how to run Kioku locally, how the parts fit together and how to work on the dashboard. Report security problems as [SECURITY.md](SECURITY.md) describes.
+[CONTRIBUTING.md](CONTRIBUTING.md) shows how to run Kioku locally, how the parts fit together and how to work on the dashboard. Everyone in the project follows the [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## Credits
 

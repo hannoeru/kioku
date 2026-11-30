@@ -1,6 +1,13 @@
 # Contributing
 
-Thank you for your interest in Kioku. The project is early, so open an issue before you start a large change.
+Thank you for your interest in Kioku. The project is early, so open an issue before you start a large change. Everyone in the project follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Pull requests
+
+- Fork the repository and make a branch from `main`.
+- Keep one change in each pull request. The pull request template asks what changed, why, and how you checked it.
+- `pnpm check` must pass.
+- The owner (`.github/CODEOWNERS`) reviews and merges each pull request.
 
 ## Set up
 
