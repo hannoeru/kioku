@@ -1,0 +1,5 @@
+packages/worker/src/search/opencc/
+packages/worker/drizzle/meta/
+packages/worker/test/eval/embeddings.json
+pnpm-lock.yaml
+packages/worker/test/secrets.test.ts
