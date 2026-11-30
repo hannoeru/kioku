@@ -1,7 +1,7 @@
 import type { IndexerDeps, IndexJob } from '../src/indexer/consumer'
 import { createExecutionContext, createMessageBatch, getQueueResult, runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { handleIndexBatch, indexerDeps } from '../src/indexer/consumer'
 import { mirrorKey } from '../src/indexer/mirror'
 import { parseNoteFile } from '../src/markdown/note'

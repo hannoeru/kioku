@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { call, origin, patConnection } from './fixtures/mcp'
 import { created, holdJobs, note, openVault } from './fixtures/vault'
 

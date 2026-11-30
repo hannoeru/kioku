@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { build } from 'vite'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { dashboard } from '../plugins.ts'
 
 function buildEntry(code: string) {

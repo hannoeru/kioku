@@ -1,7 +1,7 @@
 import type { GraphResponse } from '../src/api/types'
 import type { Palette } from '../src/lib/graph/model'
 import type { Scene } from '../src/lib/graph/render'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { noteTypes } from '../src/api/types'
 import { fitTransform, hitTest, nodeRadius, toScreen, toWorld, ZOOM_MAX, zoomAt } from '../src/lib/graph/geometry'
 import { buildView, ghostId, legendOf, neighborhood, searchNodes } from '../src/lib/graph/model'

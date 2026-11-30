@@ -6,13 +6,13 @@
   "scripts": {
     "eval": "node src/main.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vp test run"
   },
   "dependencies": {
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
-    "vitest": "5.1.2"
+    "vite-plus": "catalog:"
   }
 }

@@ -1,5 +1,5 @@
 import type { ExportManifest } from '../src/api/export'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { parseNoteFile, renderNote } from '../src/markdown/note'
 import { call, oauthConnection, origin, patConnection } from './fixtures/mcp'
 import { actor, created, note, openVault } from './fixtures/vault'

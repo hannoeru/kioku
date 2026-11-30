@@ -1,6 +1,6 @@
 import type { BackupsResponse, SnapshotSummary } from '../src/api/types'
 import type { Mounted } from './harness'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { button, FakeServer, mountApp, pageText } from './harness'
 
 let mounted: Mounted | undefined

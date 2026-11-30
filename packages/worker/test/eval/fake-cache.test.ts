@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers'
-import { expect, it } from 'vitest'
+import { expect, it } from 'vite-plus/test'
 import { EMBEDDING_DIMENSIONS, embedTexts } from '../../src/semantic/embed'
 
 interface EmbeddingCache {

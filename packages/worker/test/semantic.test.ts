@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { EMBEDDING_DIMENSIONS, embedTexts } from '../src/semantic/embed'
 import { unitVector, vectorBlob } from '../src/semantic/vectors'
 import { vectorOf } from './fixtures/semantic'

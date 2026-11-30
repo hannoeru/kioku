@@ -1,7 +1,7 @@
 import type { MirrorNote } from '../src/markdown/note'
 import type { VaultDurableObject } from '../src/vault'
 import { runInDurableObject } from 'cloudflare:test'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { extractDerived } from '../src/markdown/derived'
 import { localTime } from '../src/ops/schedule'
 import { actor, captureJobs, created, note, openVault, rejection } from './fixtures/vault'

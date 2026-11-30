@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { RETRIEVED_NOTICE } from '../src/mcp/retrieved'
 import { createToken } from '../src/tokens/store'
 import { call, oauthConnection, origin, owner, patConnection } from './fixtures/mcp'

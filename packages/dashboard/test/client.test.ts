@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { ApiFailure, createApi, signInUrl } from '../src/api/client'
 import { CSRF_HEADER } from '../src/api/types'
 import { note, session } from './fixtures'

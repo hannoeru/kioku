@@ -1,6 +1,6 @@
 import type { VaultDurableObject } from '../src/vault'
 import { runInDurableObject } from 'cloudflare:test'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { vectorOf } from './fixtures/semantic'
 import { actor, created, derive, note, openVault, rejection } from './fixtures/vault'
 

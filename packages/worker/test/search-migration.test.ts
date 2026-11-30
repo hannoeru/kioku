@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import ftsMigration from '../drizzle/0001_fts.sql?raw'
 import drizzleMigrations from '../drizzle/migrations.js'
 import { ftsTables, SEARCH_VERSION } from '../src/search/fts'

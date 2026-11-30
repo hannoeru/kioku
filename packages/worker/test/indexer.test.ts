@@ -2,7 +2,7 @@ import type { DerivedInput, IndexerDeps, IndexJob } from '../src/indexer/consume
 import type { MirrorNote } from '../src/markdown/note'
 import { createExecutionContext, createMessageBatch, getQueueResult } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { handleIndexBatch, retryDelaySeconds } from '../src/indexer/consumer'
 import { MIRROR_PREFIX, mirrorKey, writeMirror } from '../src/indexer/mirror'
 import { parseNoteFile, renderNote } from '../src/markdown/note'

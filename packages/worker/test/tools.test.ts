@@ -1,7 +1,7 @@
 import type { Connection } from './fixtures/mcp'
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { RETRIEVED_NOTICE } from '../src/mcp/retrieved'
 import { firstRunFrom } from '../src/ops/schedule'
 import { VaultDurableObject } from '../src/vault'

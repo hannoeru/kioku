@@ -2,7 +2,7 @@ import type { BackupsResponse, GithubBackupResponse } from '../src/api/v1/contra
 import type { AppKey } from './fakes/github'
 import type { Dashboard } from './fixtures/session'
 import { createExecutionContext, runInDurableObject, waitOnExecutionContext } from 'cloudflare:test'
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { MANIFEST_PATH } from '../src/backup/run'
 import worker from '../src/index'
 import { renderNote } from '../src/markdown/note'

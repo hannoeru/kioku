@@ -1,8 +1,16 @@
 minimumReleaseAgeExcludePrune: true
 minimumReleaseAgeExclude:
   - hono@4.13.23
-  - vite@8.4.0
   - vue-router@5.5.3
+  - '@vizejs/native-darwin-arm64@0.818.0'
+  - '@vizejs/native-darwin-x64@0.818.0'
+  - '@vizejs/native-linux-arm64-gnu@0.818.0'
+  - '@vizejs/native-linux-arm64-musl@0.818.0'
+  - '@vizejs/native-linux-x64-gnu@0.818.0'
+  - '@vizejs/native-linux-x64-musl@0.818.0'
+  - '@vizejs/native-win32-arm64-msvc@0.818.0'
+  - '@vizejs/native-win32-x64-msvc@0.818.0'
+  - oxlint-plugin-vize@0.818.0
 
 trustPolicy: no-downgrade
 shellEmulator: true
@@ -17,3 +25,19 @@ allowBuilds:
   protobufjs: false
   vue-demi: false
   workerd: true
+
+catalog:
+  vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
+  vitest: 5.1.1
+  vite-plus: 1.8.0
+
+overrides:
+  vite@*: 'catalog:'
+  vitest@*: 'catalog:'
+
+peerDependencyRules:
+  allowAny:
+    - vitest
+
+trustPolicyExclude:
+  - tsrs@7.1.0-beta.tsrs4

@@ -1,7 +1,7 @@
 import type { BackupsResponse } from '../src/api/v1/contract'
 import { createScheduledController } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import config from '../cloudflare.config.ts?raw'
 import worker from '../src/index'
 import { firstRunFrom, localTime, nextRun, TICK_MS } from '../src/ops/schedule'

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { reciprocalRankFusion } from '../src/search/fuse'
 import { codePointLength, keywordTerms, lexKeywords, parseLex, plainKeywords } from '../src/search/query'
 

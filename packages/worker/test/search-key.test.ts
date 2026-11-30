@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { runGrams, searchKey, spacedWords } from '../src/search/key'
 import tsCharacters from '../src/search/opencc/TSCharacters.txt?raw'
 import { snippetOf } from '../src/search/snippet'

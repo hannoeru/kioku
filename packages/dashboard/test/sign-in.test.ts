@@ -1,6 +1,6 @@
 import type { ConsentRequest } from '../src/api/types'
 import type { Mounted } from './harness'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import headers from '../public/_headers?raw'
 import { button, FakeServer, mountApp, pageText, settle } from './harness'
 

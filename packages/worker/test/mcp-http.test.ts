@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { call, origin, patConnection, resource } from './fixtures/mcp'
 
 const host = new URL(origin).host

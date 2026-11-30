@@ -1,6 +1,6 @@
 import type { BackupsResponse, CreateSnapshotResponse, SnapshotsResponse } from '../src/api/v1/contract'
 import { env } from 'cloudflare:workers'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { snapshotKey } from '../src/ops/snapshot'
 import { testEnv } from './fixtures/mcp'
 import { nightlyTick } from './fixtures/nightly'

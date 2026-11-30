@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runCommand } from 'citty'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vite-plus/test'
 import { collectionCommand, configFile, readConfig } from '../src/collections.ts'
 import { BATCH_FILES, REQUEST_MAX_BYTES } from '../src/files.ts'
 import { fake } from './fakes.ts'

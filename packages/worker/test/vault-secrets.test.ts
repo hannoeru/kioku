@@ -1,6 +1,6 @@
 import type { MirrorNote } from '../src/markdown/note'
 import { runInDurableObject } from 'cloudflare:test'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { actor, created, emptyVault, note, openVault, rejection } from './fixtures/vault'
 
 function token(): string {

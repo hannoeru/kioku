@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { CHUNK_MAX_TOKENS, chunkBody, embeddingText, estimateTokens } from '../src/semantic/chunk'
 
 function section(heading: string, sentence: string, tokens: number): string {

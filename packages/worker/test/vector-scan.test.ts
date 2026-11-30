@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import type { VaultDurableObject } from '../src/vault'
 import { runInDurableObject } from 'cloudflare:test'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { searchNotes, searchPlan } from '../src/search/search'
 import { EMBEDDING_DIMENSIONS } from '../src/semantic/embed'
 import { unitVector, vectorBlob } from '../src/semantic/vectors'

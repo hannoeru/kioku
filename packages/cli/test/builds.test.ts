@@ -1,6 +1,6 @@
 import type { Call } from './fakes.ts'
 import { existsSync, readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { connectBuilds } from '../src/builds.ts'
 import { createCf } from '../src/cf.ts'
 import { ACCOUNT, apiError, fake, ok, REPO_ROOT } from './fakes.ts'

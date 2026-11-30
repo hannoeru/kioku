@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { githubAppManifest, readApp, runManifestFlow } from '../src/github-app.ts'
 import { convertedApp, fake } from './fakes.ts'
 

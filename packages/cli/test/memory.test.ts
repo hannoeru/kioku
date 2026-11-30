@@ -1,6 +1,6 @@
 import type { Fake } from './fakes.ts'
 import { runCommand } from 'citty'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { flagValues, getCommand, parseTarget, searchCommand, statusCommand } from '../src/memory.ts'
 import { fake } from './fakes.ts'
 

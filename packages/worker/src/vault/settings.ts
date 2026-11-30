@@ -16,7 +16,7 @@ const githubRepositorySchema = z.string().regex(
 
 // The rules of git check-ref-format for one branch name.
 const githubBranchSchema = z.string().max(255).regex(
-  // eslint-disable-next-line no-control-regex -- git refuses control characters in a ref name
+  // oxlint-disable-next-line no-control-regex -- git refuses control characters in a ref name
   /^(?!\/|-|.*(?:\/\/|\.\.|@\{|\/\.|\.lock\/|\/$|\.lock$|\.$))[^\s~^:?*[\\\u0000-\u001F\u007F]+$/,
   'This is not a valid branch name.',
 )

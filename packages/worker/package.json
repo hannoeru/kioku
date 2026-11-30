@@ -9,8 +9,8 @@
     "deploy": "cf deploy",
     "cf-typegen": "cf workers types",
     "typecheck": "cf workers types && tsc --noEmit",
-    "test": "vitest run",
-    "db:generate": "sh -c 'drizzle-kit generate \"$@\" && eslint --fix drizzle' --"
+    "test": "vp test run",
+    "db:generate": "sh -c 'drizzle-kit generate \"$@\" && vp lint --fix drizzle' --"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "1.4.0",
@@ -29,7 +29,8 @@
     "@cloudflare/vitest-plugin": "1.9.2",
     "cf": "1.0.0-rc.6",
     "drizzle-kit": "0.31.11",
-    "vite": "8.4.0",
-    "vitest": "5.1.2"
+    "vite": "catalog:",
+    "vite-plus": "catalog:",
+    "vitest": "catalog:"
   }
 }

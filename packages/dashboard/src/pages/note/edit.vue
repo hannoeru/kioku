@@ -129,6 +129,7 @@ const unsaved = computed(() => ops.value.length > 0 && !save.isPending.value)
 const leaveMessage = 'Leave the editor? Your changes are not saved.'
 
 function confirmLeave() {
+  // oxlint-disable-next-line no-alert -- the leave guard uses the browser dialog on purpose
   return !unsaved.value || window.confirm(leaveMessage)
 }
 function onBeforeUnload(event: BeforeUnloadEvent) {

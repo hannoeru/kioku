@@ -1,5 +1,5 @@
 import type { MirrorNote } from '../src/markdown/note'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { noteStatuses, noteTypes, parseNoteFile, renderNote } from '../src/markdown/note'
 
 const designExample: MirrorNote = {

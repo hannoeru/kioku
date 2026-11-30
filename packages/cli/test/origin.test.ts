@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { parsePublicOrigin } from '../src/origin.ts'
 import { Masker } from '../src/session.ts'
 

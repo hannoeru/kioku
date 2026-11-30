@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import changelogSource from '../../../docs/agents/setup-changelog.md?raw'
 import setupSource from '../../../docs/agents/setup.md?raw'
 import config from '../cloudflare.config.ts?raw'

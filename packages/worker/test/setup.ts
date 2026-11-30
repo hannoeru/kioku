@@ -1,6 +1,6 @@
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { beforeEach } from 'vitest'
+import { beforeEach } from 'vite-plus/test'
 import { emptyVault } from './fixtures/vault'
 
 async function emptyMirror(): Promise<void> {

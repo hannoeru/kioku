@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { DERIVED_LIMITS, extractDerived } from '../src/markdown/derived'
 import { applyDerivedInputSchema } from '../src/vault/inputs'
 import { NOTE_BODY_MAX_BYTES } from '../src/vault/model'

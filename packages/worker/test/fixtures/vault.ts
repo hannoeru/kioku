@@ -3,7 +3,7 @@ import type { WriteInput } from '../../src/vault/inputs'
 import type { Actor, IndexJob } from '../../src/vault/model'
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { onTestFinished, vi } from 'vitest'
+import { onTestFinished, vi } from 'vite-plus/test'
 import { extractDerived } from '../../src/markdown/derived'
 import { vaultStub } from '../../src/vault/stub'
 

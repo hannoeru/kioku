@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { parseSignInConfig } from '../src/auth/config'
 import { sessionCookie } from '../src/auth/session'
 import { dailyCaps } from '../src/limits/daily'

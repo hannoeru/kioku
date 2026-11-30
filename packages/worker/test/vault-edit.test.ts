@@ -1,7 +1,7 @@
 import type { VaultDurableObject } from '../src/vault'
 import type { EditInput } from '../src/vault/inputs'
 import { runInDurableObject } from 'cloudflare:test'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { actor, captureJobs, created, note, openVault, rejection } from './fixtures/vault'
 
 const BODY = `Intro line.

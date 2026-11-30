@@ -1,6 +1,6 @@
 import type { VaultDurableObject } from '../src/vault'
 import { runInDurableObject } from 'cloudflare:test'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { GRAPH_NODES_MAX } from '../src/vault/graph'
 import { origin } from './fixtures/mcp'
 import { api, dashboard, sessionBrowser } from './fixtures/session'

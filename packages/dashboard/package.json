@@ -5,9 +5,9 @@
   "license": "MIT",
   "scripts": {
     "contract-types": "tsc -p ../worker --noCheck --noEmit false --declaration --emitDeclarationOnly --rootDir .. --outDir ../worker/.cloudflare/dashboard-types",
-    "ui-types": "vite build --config ui-types.config.ts --logLevel warn",
+    "ui-types": "vp build --config ui-types.config.ts --logLevel warn",
     "typecheck": "pnpm contract-types && pnpm ui-types && vue-tsc --noEmit",
-    "test": "vitest run"
+    "test": "vp test run"
   },
   "dependencies": {
     "@iconify-json/tabler": "1.2.47",
@@ -28,8 +28,8 @@
     "@vitejs/plugin-vue": "6.0.11",
     "@vue/test-utils": "2.6.0",
     "happy-dom": "21.0.4",
-    "vite": "8.4.0",
-    "vitest": "5.1.2",
+    "vite": "catalog:",
+    "vite-plus": "catalog:",
     "vue-tsc": "3.3.14"
   }
 }

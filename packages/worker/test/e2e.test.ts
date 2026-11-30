@@ -1,7 +1,7 @@
 import type { IndexJob } from '../src/vault/model'
 import { createExecutionContext, createMessageBatch, getQueueResult } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import worker from '../src/index'
 import { mirrorKey } from '../src/indexer/mirror'
 import { parseNoteFile } from '../src/markdown/note'

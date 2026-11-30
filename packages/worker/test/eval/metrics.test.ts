@@ -1,5 +1,5 @@
 import type { EvalQuery } from './types'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { corpus } from './corpus'
 import { dedupProbes } from './dedup'
 import { belowBaseline, modeReport, recallAt, reciprocalRank, thresholdSweep } from './metrics'

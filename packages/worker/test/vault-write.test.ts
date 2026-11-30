@@ -1,5 +1,5 @@
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
-import { assert, describe, expect, it } from 'vitest'
+import { assert, describe, expect, it } from 'vite-plus/test'
 import drizzleMigrations from '../drizzle/migrations.js'
 import { actor, captureJobs, created, note, openVault, rejection } from './fixtures/vault'
 

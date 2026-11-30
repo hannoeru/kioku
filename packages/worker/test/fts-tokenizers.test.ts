@@ -1,5 +1,5 @@
 import { runInDurableObject } from 'cloudflare:test'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { openVault } from './fixtures/vault'
 
 function probe<R>(run: (sql: SqlStorage) => R): Promise<R> {

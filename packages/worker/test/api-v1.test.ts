@@ -1,6 +1,6 @@
 import type { Dashboard } from './fixtures/session'
 import { env } from 'cloudflare:workers'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { isClientRevoked } from '../src/auth/revoked'
 import { vaultStub } from '../src/vault/stub'
 import { call, oauthConnection, origin, owner, patConnection, rpc, tool } from './fixtures/mcp'

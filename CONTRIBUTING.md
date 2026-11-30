@@ -17,7 +17,7 @@ pnpm install
 pnpm check
 ```
 
-`pnpm check` runs lint, typecheck and the tests. CI runs the same checks and a production build on every pull request. Tests run in workerd through `@cloudflare/vitest-plugin` and need no Cloudflare account.
+`pnpm check` runs lint (Oxlint through Vite+, configured in the root `vite.config.ts`), typecheck and the tests. CI runs the same checks and a production build on every pull request. Tests run in workerd through `@cloudflare/vitest-plugin` and need no Cloudflare account.
 
 ## Run locally
 

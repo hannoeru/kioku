@@ -14,15 +14,15 @@ Use Node 26 (`mise.toml`; run `mise install`). CI reads the same file.
 Run from the repository root:
 
 - `pnpm install`: install all workspace packages.
-- `pnpm lint`: `scripts/check-docs.mjs`, then ESLint with `@antfu/eslint-config`. `pnpm lint:fix` fixes what ESLint can. The docs check reads every Markdown file and fails on: a repository path or a relative link that does not exist, an `#anchor` that is not a heading, a `/api`, `/oauth` or `/.well-known` route that no Worker route registers, an MCP tool that the server does not register, an environment, secret or constant name (such as `KIOKU_ORIGIN`) that the config, `.dev.vars.example`, the workflows and the package sources do not use, and a `kioku` command or flag that `packages/cli/` does not define. Its `ignore` list gives a reason for each entry.
+- `pnpm lint`: `scripts/check-docs.mjs`, then Oxlint through Vite+ (`vp lint`). The rules are in the `lint` block of the root `vite.config.ts`; `.vue` files also get the Vize rules from `oxlint-plugin-vize`. `pnpm lint:fix` fixes what Oxlint can. No tool checks the formatting yet: keep the current style (no semicolons, single quotes, two spaces). The docs check reads every Markdown file and fails on: a repository path or a relative link that does not exist, an `#anchor` that is not a heading, a `/api`, `/oauth` or `/.well-known` route that no Worker route registers, an MCP tool that the server does not register, an environment, secret or constant name (such as `KIOKU_ORIGIN`) that the config, `.dev.vars.example`, the workflows and the package sources do not use, and a `kioku` command or flag that `packages/cli/` does not define. Its `ignore` list gives a reason for each entry.
 - `pnpm typecheck`: in `packages/worker/`, `cf workers types` (it writes `.cloudflare/types/index.d.ts` from `cloudflare.config.ts`) and then `tsc --noEmit` in each package.
-- `pnpm test`: Vitest in each package. Worker tests run in workerd through `@cloudflare/vitest-plugin`. Dashboard tests run in happy-dom.
+- `pnpm test`: Vitest (`vp test`) in each package. Import the test API from `vite-plus/test`. Worker tests run in workerd through `@cloudflare/vitest-plugin`. Dashboard tests run in happy-dom.
 - `pnpm check`: lint, typecheck and test. Run it before you report a task as done.
 - To prove a `packages/worker/` change end to end on a real, isolated instance, use the `verify-kioku` skill (`.agents/skills/verify-kioku/SKILL.md`).
 
 In `packages/worker/`:
 
-- `pnpm dev`: `cf dev`, which starts the Vite dev server with `@cloudflare/vite-plugin` on http://localhost:8788.
+- `pnpm dev`: `cf dev`, which starts the Vite+ dev server with `@cloudflare/vite-plugin` on http://localhost:8788.
 - `pnpm build`: `cf build`, which writes the Build Output to `.cloudflare/output/v1/`. It is a production build, so it needs `KIOKU_PUBLIC_ORIGIN` (an `https` origin). Any valid origin works for a local check, for example `KIOKU_PUBLIC_ORIGIN=https://kioku.example.com pnpm build`.
 - `pnpm cf-typegen`: `cf workers types`. Run it after you change `cloudflare.config.ts` so that your editor sees the new `Env`. Git ignores the generated file.
 
@@ -32,7 +32,7 @@ The Worker uses the `cf` CLI and `packages/worker/cloudflare.config.ts`. Do not 
 
 - `packages/worker/`: the Worker, the vault Durable Object and the Queue consumer.
 - `packages/dashboard/`: the Vue 3 dashboard (Vite, Nuxt UI 4 on Tailwind CSS 4, TanStack Query). The Worker build serves it as static assets; see "Work on the dashboard" in `CONTRIBUTING.md`.
-- `packages/cli/`: citty and tsdown (`kioku init`, `kioku collection`, `kioku plugin chatgpt`, import, export).
+- `packages/cli/`: citty, built with `vp pack` (tsdown) (`kioku init`, `kioku collection`, `kioku plugin chatgpt`, import, export).
 - `integrations/`: the Claude Code plugin (`claude/`, listed in `.claude-plugin/marketplace.json`) and the Pi package (`pi/`). Both use the skill in `claude/skills/kioku-memory/`. `kioku plugin chatgpt` copies it into the ChatGPT plugin. `claude plugin validate integrations/claude` checks the Claude plugin.
 - `packages/eval/`: the retrieval eval and its embedding cache script (`pnpm eval`).
 

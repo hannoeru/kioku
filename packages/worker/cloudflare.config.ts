@@ -36,7 +36,7 @@ const kioku = defineWorker({
 
 const devOrigin = 'http://localhost:8788'
 
-// eslint-disable-next-line node/prefer-global/process -- the worker has no @types/node, but Node evaluates this file
+// The worker has no @types/node, but Node evaluates this file
 const { env: processEnv } = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process
 
 function isLoopback(hostname: string): boolean {

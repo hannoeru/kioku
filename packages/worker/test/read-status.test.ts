@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { patConnection, rpc, text, tool } from './fixtures/mcp'
 import { storeVectors, vectorOf } from './fixtures/semantic'
 import { actor, created, holdJobs, note, openVault } from './fixtures/vault'

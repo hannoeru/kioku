@@ -1,6 +1,6 @@
 import type { Mounted } from './harness'
 import { onlineManager } from '@tanstack/vue-query'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { CSRF_HEADER } from '../src/api/types'
 import { note, noteId, otherId, session, summary, versions } from './fixtures'
 import { button, dialog, FakeServer, mountApp, pageText, settle } from './harness'

@@ -1,5 +1,5 @@
 import type { ZipEntry } from '../src/api/zip'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { crc32, zipStream } from '../src/api/zip'
 import { bitwiseCrc32, readZip } from './fixtures/zip'
 
