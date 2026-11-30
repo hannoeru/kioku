@@ -168,9 +168,14 @@ export class CollectionSync {
         collection: getCollection(this.sql, name)!,
       }
     }
-    const used = this.sql.exec<{ count: number }>('SELECT count(*) AS count FROM notes WHERE status = \'active\' AND instr(path, ?) = 1', `${name}/`).one().count
+    const used = this.sql.exec<{ count: number }>(
+      `SELECT count(*) AS count FROM notes WHERE instr(path, ?1) = 1
+       AND (status = 'active' OR json_extract(source_json, '$.collection') IS NOT ?2)`,
+      `${name}/`,
+      name,
+    ).one().count
     if (used > 0)
-      return { status: 'conflict', message: `${used} active notes already use the folder ${name}/. Choose another collection name, or move those notes first.` }
+      return { status: 'conflict', message: `${used} notes already use the folder ${name}/: active notes, or notes that do not come from this collection. Choose another collection name, or move those notes first.` }
     this.sql.exec('INSERT INTO collections (name, description, updated_at) VALUES (?, ?, ?)', name, description ?? '', now)
     return {
       status: 'ok',
