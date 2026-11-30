@@ -64,6 +64,7 @@ export type EditResult
   = | SecretRejection
     | { status: 'updated' | 'unchanged', id: string, version: number, path: string }
     | { status: 'conflict', current: ConflictNote }
+    | { status: 'tombstoned', deleted_at: string, reason: string }
 
 export type UnarchiveResult
   = | { status: 'unarchived', id: string, version: number, path: string }
@@ -426,15 +427,21 @@ export class VaultDurableObject extends DurableObject<Env> {
 
   private async commitEdit(who: Actor, note: Note, ifVersion: number, change: NoteChange, op: 'edit' | 'restore', summaryPrefix: string): Promise<EditResult> {
     this.refuseCollectionPath(change.path)
-    const committed = await commitChange(this.writer, who, note, change, {
+    const hash = change.title !== undefined || change.body !== undefined
+      ? await contentHash(change.title ?? note.title, change.body ?? note.body)
+      : note.content_hash
+    const committed = await commitChange<EditResult>(this.writer, who, note, change, {
       op,
       summaryPrefix,
       recheck: (current) => {
         if (!current)
           throw new Error(`note ${note.id} does not exist`)
-        return current.version === ifVersion
+        if (current.version !== ifVersion)
+          return conflict(current)
+        const tombstone = hash === current.content_hash
           ? undefined
-          : conflict(current)
+          : this.store.tombstone(hash)
+        return tombstone && { status: 'tombstoned', ...tombstone }
       },
     })
     return committed.status === 'stopped'

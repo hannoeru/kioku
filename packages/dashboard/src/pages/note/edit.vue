@@ -85,7 +85,7 @@ const save = useMutation({
       conflict.value = result.current
       return
     }
-    if (result.status === 'rejected')
+    if (result.status === 'rejected' || result.status === 'tombstoned')
       return
     if (result.status === 'updated') {
       savedVersion.value = result.version
@@ -201,6 +201,15 @@ function discard() {
       icon="i-tabler-shield"
       :title="`Not saved: ${outcome.message}`"
       :description="`Remove the secret from the text, then save again. Rules: ${outcome.rules.join(', ')}`"
+      role="alert"
+    />
+    <UAlert
+      v-else-if="outcome?.status === 'tombstoned'"
+      color="error"
+      variant="subtle"
+      icon="i-tabler-trash-x"
+      :title="`Not saved: you deleted this content on ${outcome.deleted_at} (reason: ${outcome.reason}).`"
+      description="A deleted note's content cannot come back. Change the text, then save again."
       role="alert"
     />
     <QueryError v-if="save.error.value" :error="save.error.value" @retry="submit" />

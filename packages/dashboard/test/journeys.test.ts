@@ -203,6 +203,20 @@ describe('dashboard journeys', () => {
     })
   })
 
+  it('says that an edit to deleted content was not saved', async () => {
+    const server = new FakeServer()
+      .on(`GET ${notePath}`, {
+        note: note(),
+      })
+      .on(`PATCH ${notePath}`, { status: 'tombstoned', deleted_at: '2026-11-01T00:00:00.000Z', reason: 'private' })
+    const app = await open(`/notes/${noteId}/edit`, server)
+
+    await app.wrapper.find('textarea').setValue('The deleted text.\n')
+    await app.wrapper.find('form[aria-label="Edit note"]').trigger('submit')
+    await vi.waitFor(() => expect(app.wrapper.text()).toContain('Not saved: you deleted this content on 2026-11-01T00:00:00.000Z (reason: private).'))
+    expect(pageText()).not.toContain('Nothing changed')
+  })
+
   it('keeps the edit base when a newer version arrives during an edit, so the save gets the conflict panel', async () => {
     const agent = note({
       version: 3,

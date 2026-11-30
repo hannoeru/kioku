@@ -54,7 +54,7 @@ const restore = useMutation({
       toast.add({ title: `Restored. The note is now version ${result.version}.`, color: 'success', icon: 'i-tabler-check' })
     else if (result.status === 'unchanged')
       toast.add({ title: 'That version already matches the note. Nothing changed.', icon: 'i-tabler-info-square-rounded' })
-    if (result.status !== 'rejected')
+    if (result.status !== 'rejected' && result.status !== 'tombstoned')
       await noteChanged(props.note.id)
   },
 })
@@ -95,6 +95,15 @@ const compared = computed(() => before.data.value && after.data.value ? { before
         variant="subtle"
         icon="i-tabler-shield"
         :title="`Not restored: ${outcome.message}`"
+        role="alert"
+      />
+      <UAlert
+        v-else-if="outcome?.status === 'tombstoned'"
+        color="error"
+        variant="subtle"
+        icon="i-tabler-trash-x"
+        :title="`Not restored: you deleted this content on ${outcome.deleted_at} (reason: ${outcome.reason}).`"
+        description="A deleted note's content cannot come back."
         role="alert"
       />
       <QueryError v-if="restore.error.value" :error="restore.error.value" />

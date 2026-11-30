@@ -507,6 +507,7 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
         'updated',
         'unchanged',
         'conflict',
+        'tombstoned',
         'rejected',
       ]),
       message: z.string(),
@@ -515,6 +516,7 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
       url: z.string().optional(),
       current: currentNoteSchema.optional().describe('On conflict: the note at its current version. memory_read gives its links and other fields.'),
       text_notice: textNoticeSchema.optional(),
+      deleted_at: z.string().optional(),
       rules: z.array(z.string()).optional(),
     }),
     annotations: {
@@ -534,6 +536,15 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
         rules: edited.rules,
         id: input.id,
       }, true)
+    }
+    if (edited.status === 'tombstoned') {
+      const message = `Nothing was written: the user deleted this content on ${edited.deleted_at} (reason: ${edited.reason}). Do not write it again unless the user asks.`
+      return result(message, {
+        status: 'tombstoned',
+        message,
+        id: input.id,
+        deleted_at: edited.deleted_at,
+      })
     }
     if (edited.status === 'conflict') {
       const current = fullNote(wholeNote(edited.current))
