@@ -51,6 +51,7 @@ const hoverCard = computed(() => {
     return null
   return {
     title: node.title,
+    lang: node.ghost ? undefined : node.lang ?? undefined,
     path: node.ghost ? 'No such note yet' : node.path,
     detail: `${node.ghost ? 'Unresolved link' : node.type}, ${node.degree} ${node.degree === 1 ? 'link' : 'links'}`,
   }
@@ -362,7 +363,7 @@ onBeforeUnmount(() => {
       class="pointer-events-none absolute start-3 bottom-3 max-w-[min(28rem,calc(100%-5rem))] rounded-sm border border-default bg-default/90 px-3 py-2 shadow-sm backdrop-blur"
       aria-hidden="true"
     >
-      <p class="truncate font-serif text-base text-highlighted">
+      <p class="truncate font-serif text-base text-highlighted" :lang="hoverCard.lang">
         {{ hoverCard.title }}
       </p>
       <p class="truncate text-xs text-muted">

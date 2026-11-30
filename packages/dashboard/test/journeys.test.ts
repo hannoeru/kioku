@@ -86,6 +86,55 @@ describe('dashboard journeys', () => {
     expect(app.wrapper.text()).toContain('Durable Objects hold the vault.')
   })
 
+  it('marks the title and text of a note and a search snippet with the note language, so the browser picks the fonts of its script', async () => {
+    const server = new FakeServer()
+      .on(`GET ${notePath}`, {
+        note: note({ title: '臺北天氣', body: '今天台北會下雨，記得帶傘。\n', lang: 'zh-Hant' }),
+      })
+      .on('GET /api/v1/notes', { items: [], next_cursor: null })
+      .on('GET /api/v1/search', {
+        results: [
+          {
+            id: otherId,
+            title: '東京の天気',
+            type: 'fact',
+            path: 'facts/tokyo-weather',
+            status: 'active',
+            updated_at: '2026-11-21T09:00:00.000Z',
+            score: 1,
+            line: 1,
+            snippet: ['明日の東京は晴れ。'],
+            read_only: null,
+            lang: 'ja',
+          },
+        ],
+      })
+    const app = await open(`/notes/${noteId}`, server)
+    await vi.waitFor(() => expect(document.body.querySelector('.note-body')?.getAttribute('lang')).toBe('zh-Hant'))
+    expect(document.body.querySelector('h1 [lang]')?.outerHTML).toBe('<span class="font-serif" lang="zh-Hant">臺北天氣</span>')
+    app.wrapper.unmount()
+
+    const search = await open('/search?q=天気', server)
+    await vi.waitFor(() => expect(search.wrapper.text()).toContain('明日の東京は晴れ。'))
+    const snippet = [
+      ...document.body.querySelectorAll('span'),
+    ].find(span => span.textContent === '明日の東京は晴れ。')
+    expect(snippet?.closest('[lang]')?.getAttribute('lang')).toBe('ja')
+    expect(document.body.querySelector('[lang=""]'), 'no element has an empty lang').toBeNull()
+  })
+
+  it('renders no lang attribute on the title and text of a note without a language, so the page language applies', async () => {
+    const server = new FakeServer()
+      .on(`GET ${notePath}`, {
+        note: note({ title: 'Running shoes', body: 'Light shoes for running on wet roads.\n', lang: null }),
+      })
+      .on('GET /api/v1/notes', { items: [], next_cursor: null })
+    await open(`/notes/${noteId}`, server)
+    await vi.waitFor(() => expect(document.body.querySelector('.note-body')).not.toBeNull())
+    expect(document.body.querySelector('.note-body')!.hasAttribute('lang')).toBe(false)
+    expect(document.body.querySelector('h1 span.font-serif')?.outerHTML).toBe('<span class="font-serif">Running shoes</span>')
+  })
+
   it('finds notes from the search palette and links to the note and the full search', async () => {
     const server = new FakeServer()
       .on('GET /api/v1/notes', { items: [], next_cursor: null })

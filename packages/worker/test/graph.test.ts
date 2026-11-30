@@ -57,6 +57,7 @@ describe('vault graph', () => {
         status: 'active',
         collection: null,
         degree: 2,
+        lang: null,
       },
       {
         id: queues,
@@ -66,6 +67,7 @@ describe('vault graph', () => {
         status: 'active',
         collection: null,
         degree: 2,
+        lang: null,
       },
       {
         id: lonely,
@@ -75,6 +77,7 @@ describe('vault graph', () => {
         status: 'active',
         collection: null,
         degree: 0,
+        lang: null,
       },
     ])
     expect(graph.edges).toEqual(expect.arrayContaining([

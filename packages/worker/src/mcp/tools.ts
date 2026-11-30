@@ -230,7 +230,7 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
     if (!request)
       throw new Error('Pass query or searches, not both and not neither.')
     const { notice, results: hits } = await hybridSearch(self.actor, request)
-    const results = hits.map(hit => ({
+    const results = hits.map(({ lang: _lang, ...hit }) => ({
       ...hit,
       url: memoryUrl(hit.path),
     }))
@@ -586,7 +586,7 @@ export function registerMemoryTools(server: McpServer, caller: Caller | undefine
   }, async (input) => {
     const self = signedIn(caller)
     const page = await vaultStub(env).list(self.actor, input)
-    const items = page.items.map(item => ({
+    const items = page.items.map(({ lang: _lang, ...item }) => ({
       ...item,
       url: memoryUrl(item.path),
     }))

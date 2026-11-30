@@ -4,9 +4,8 @@
 
 @theme static {
   --font-sans: 'DM Sans', sans-serif;
-  --font-serif:
-    'Iowan Old Style', 'Palatino Linotype', Palatino, 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', serif;
-  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, 'Osaka-Mono', monospace;
+  --font-serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, serif;
+  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, monospace;
 }
 
 @layer theme {
@@ -111,6 +110,20 @@
   body {
     line-break: strict;
     overflow-wrap: break-word;
+  }
+
+  :lang(ja) {
+    --font-serif:
+      'Iowan Old Style', 'Palatino Linotype', Palatino, 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', serif;
+    --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, 'Osaka-Mono', monospace;
+  }
+
+  :lang(zh-Hant) {
+    --font-serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Songti TC', 'PMingLiU', 'Noto Serif TC', serif;
+  }
+
+  :lang(zh-Hans) {
+    --font-serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Songti SC', 'SimSun', 'Noto Serif SC', serif;
   }
 }
 

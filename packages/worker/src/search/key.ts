@@ -60,3 +60,33 @@ export function runGrams(key: string): string {
     })
     .join(' ')
 }
+
+export const noteLangs = ['ja', 'zh-Hant', 'zh-Hans', 'zh'] as const
+export type NoteLang = typeof noteLangs[number]
+
+const simplifiedOnly = new Set([
+  ...simplified.values(),
+].filter(char => !simplified.has(char)))
+const KANA = /[\p{Script=Hiragana}\p{Script=Katakana}]/u
+const HAN = /\p{Script=Han}/gu
+
+export function langOf(text: string): NoteLang | null {
+  if (KANA.test(text))
+    return 'ja'
+  const han = text.match(HAN)
+  if (!han)
+    return null
+  let traditional = 0
+  let simple = 0
+  for (const char of han) {
+    if (simplified.has(char))
+      traditional++
+    else if (simplifiedOnly.has(char))
+      simple++
+  }
+  return traditional > simple
+    ? 'zh-Hant'
+    : simple > traditional
+      ? 'zh-Hans'
+      : 'zh'
+}

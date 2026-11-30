@@ -14,17 +14,9 @@ const oldNotes = [
   ['en', 'Running shoes', 'Light shoes for running.'],
 ] as const
 
-function restorePreSearchKeyVault(sql: SqlStorage): void {
-  for (const table of ftsTables)
-    sql.exec(`DROP TABLE ${table}`)
-  sql.exec('DROP TRIGGER notes_search_ad')
-  sql.exec('DROP TRIGGER notes_search_au')
-  sql.exec('DROP INDEX notes_search_version')
-  sql.exec('ALTER TABLE notes DROP COLUMN title_key')
-  sql.exec('ALTER TABLE notes DROP COLUMN search_version')
-  for (const statement of ftsMigration.split('--> statement-breakpoint'))
-    sql.exec(statement)
-  sql.exec('DELETE FROM __drizzle_migrations WHERE created_at = (SELECT max(created_at) FROM __drizzle_migrations)')
+const migrationTime = (tag: string): number => drizzleMigrations.journal.entries.find(entry => entry.tag === tag)!.when
+
+function insertOldNotes(sql: SqlStorage): void {
   for (const [id, title, body] of oldNotes) {
     sql.exec(
       `INSERT INTO notes (id, path, title, type, status, body, version, content_hash, created_at, updated_at)
@@ -36,12 +28,35 @@ function restorePreSearchKeyVault(sql: SqlStorage): void {
   }
 }
 
+function restorePreSearchKeyVault(sql: SqlStorage): void {
+  for (const table of ftsTables)
+    sql.exec(`DROP TABLE ${table}`)
+  sql.exec('DROP TRIGGER notes_search_ad')
+  sql.exec('DROP TRIGGER notes_search_au')
+  sql.exec('DROP INDEX notes_search_version')
+  sql.exec('ALTER TABLE notes DROP COLUMN title_key')
+  sql.exec('ALTER TABLE notes DROP COLUMN search_version')
+  sql.exec('ALTER TABLE notes DROP COLUMN lang')
+  for (const statement of ftsMigration.split('--> statement-breakpoint'))
+    sql.exec(statement)
+  sql.exec('DELETE FROM __drizzle_migrations WHERE created_at IN (?, ?)', migrationTime('0007_search_keys'), migrationTime('0008_note_lang'))
+  insertOldNotes(sql)
+}
+
+function restoreVaultWithoutLang(sql: SqlStorage): void {
+  sql.exec('ALTER TABLE notes DROP COLUMN lang')
+  sql.exec('DELETE FROM __drizzle_migrations WHERE created_at = ?', migrationTime('0008_note_lang'))
+  insertOldNotes(sql)
+  sql.exec('UPDATE notes SET search_version = 1')
+}
+
 interface VaultState {
   migrations: number
   stale: number
   searchTables: string[]
   oldTriggers: number
   found: Record<string, string[]>
+  langs: Record<string, string | null>
 }
 
 function vaultState(): Promise<VaultState> {
@@ -59,6 +74,7 @@ function vaultState(): Promise<VaultState> {
         query,
         search(query),
       ])),
+      langs: Object.fromEntries(sql.exec<{ id: string, lang: string | null }>('SELECT id, lang FROM notes ORDER BY id').toArray().map(row => [row.id, row.lang])),
     }
   })
 }
@@ -79,9 +95,28 @@ describe('search key migration', () => {
         東京: ['ja'],
         running: ['en'],
       },
+      langs: {
+        en: null,
+        hans: 'zh-Hans',
+        hant: 'zh-Hant',
+        ja: 'ja',
+      },
     })
 
     await evictDurableObject(openVault())
     expect(await vaultState()).toEqual(first)
+  })
+
+  it('fills the language of each note of a vault at search version 1, at the next start', async () => {
+    await runInDurableObject(openVault(), (_instance, state) => restoreVaultWithoutLang(state.storage.sql))
+    await evictDurableObject(openVault())
+    const restarted = await runInDurableObject(openVault(), (_instance, state) =>
+      state.storage.sql.exec<{ id: string, lang: string | null, search_version: number }>('SELECT id, lang, search_version FROM notes ORDER BY id').toArray())
+    expect(restarted).toEqual([
+      { id: 'en', lang: null, search_version: 2 },
+      { id: 'hans', lang: 'zh-Hans', search_version: 2 },
+      { id: 'hant', lang: 'zh-Hant', search_version: 2 },
+      { id: 'ja', lang: 'ja', search_version: 2 },
+    ])
   })
 })

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { RouteLocationRaw } from 'vue-router'
-import type { NoteStatus, NoteType } from '../../api/types'
+import type { NoteLang, NoteStatus, NoteType } from '../../api/types'
+import { computed } from 'vue'
 import { formatDateTime } from '../../lib/format'
 import NoteBadges from './NoteBadges.vue'
 
@@ -14,9 +15,11 @@ interface NoteListEntry {
   tags?: string[]
   pinned?: boolean
   snippet?: string[]
+  lang?: NoteLang | null
 }
 
 const props = defineProps<{ item: NoteListEntry, to: RouteLocationRaw, selected?: boolean }>()
+const lang = computed(() => props.item.lang ?? undefined)
 </script>
 
 <template>
@@ -28,11 +31,11 @@ const props = defineProps<{ item: NoteListEntry, to: RouteLocationRaw, selected?
       :aria-current="props.selected ? 'page' : undefined"
     >
       <span class="flex items-baseline justify-between gap-3">
-        <span class="min-w-0 truncate font-semibold text-highlighted">{{ props.item.title }}</span>
+        <span class="min-w-0 truncate font-semibold text-highlighted" :lang="lang">{{ props.item.title }}</span>
         <time class="shrink-0 text-xs text-muted tabular" :datetime="props.item.updated_at">{{ formatDateTime(props.item.updated_at) }}</time>
       </span>
       <span class="mt-0.5 block truncate text-muted">{{ props.item.path }}</span>
-      <span v-if="props.item.snippet?.length" class="mt-1.5 block space-y-0.5 font-serif text-[0.95rem] leading-relaxed text-default">
+      <span v-if="props.item.snippet?.length" class="mt-1.5 block space-y-0.5 font-serif text-[0.95rem] leading-relaxed text-default" :lang="lang">
         <span v-for="(line, index) in props.item.snippet" :key="index" class="block">{{ line }}</span>
       </span>
       <NoteBadges class="mt-2" :type="props.item.type" :status="props.item.status" :pinned="props.item.pinned ?? false" :tags="props.item.tags ?? []" />

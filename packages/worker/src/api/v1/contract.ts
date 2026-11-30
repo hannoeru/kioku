@@ -1,5 +1,6 @@
 import type { NoteStatus, NoteType } from '../../markdown/note'
 import type { SnapshotSummary } from '../../ops/snapshot'
+import type { NoteLang } from '../../search/key'
 import type { EditResult, ForgetResult, ReadNote, UnarchiveResult, WriteResult } from '../../vault'
 import type { Collection } from '../../vault/collections'
 import type { Graph } from '../../vault/graph'
@@ -76,7 +77,7 @@ export type GraphResponse = Graph
 
 // GET /notes/:id. The whole note with its links; line ranges are an MCP read option only.
 export interface NoteResponse {
-  note: Omit<ReadNote, 'lines'>
+  note: Omit<ReadNote, 'lines'> & { lang: NoteLang | null }
 }
 
 // GET /notes/:id/versions

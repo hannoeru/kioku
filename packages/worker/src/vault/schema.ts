@@ -26,6 +26,7 @@ export const notes = sqliteTable('notes', {
   updatedAt: text('updated_at').notNull(),
   titleKey: text('title_key').notNull().default(''),
   searchVersion: integer('search_version').notNull().default(0),
+  lang: text('lang'),
 }, table => [
   uniqueIndex('notes_id').on(table.id),
   uniqueIndex('notes_path').on(table.path),

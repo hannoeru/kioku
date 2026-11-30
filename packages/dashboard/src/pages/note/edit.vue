@@ -35,9 +35,11 @@ function draftOf(note: NoteFields): Draft {
   return { title: note.title, type: note.type, tags: note.tags.join(' '), path: note.path, topicKey: note.topic_key ?? '', pinned: note.pinned, body: note.body }
 }
 
-const base = shallowRef<Note>(props.note)
+type EditBase = Omit<Note, 'lang'>
+
+const base = shallowRef<EditBase>(props.note)
 const draft = reactive<Draft>(draftOf(props.note))
-const conflict = shallowRef<Note>()
+const conflict = shallowRef<EditBase>()
 const outcome = shallowRef<EditNoteResponse>()
 const conflictPanel = useTemplateRef<HTMLElement>('conflictPanel')
 

@@ -1,4 +1,5 @@
 import type { JsonValue } from '../markdown/note'
+import type { NoteLang } from '../search/key'
 import type { NoteFilter, SearchHit } from '../search/search'
 import type { BodyLineSpan } from '../semantic/chunk'
 import type { ReadOnly } from './collections'
@@ -42,6 +43,7 @@ export interface NoteSummary {
   version: number
   created_at: string
   updated_at: string
+  lang: NoteLang | null
 }
 
 interface SummaryRow extends Record<string, SqlStorageValue> {
@@ -55,9 +57,10 @@ interface SummaryRow extends Record<string, SqlStorageValue> {
   version: number
   created_at: string
   updated_at: string
+  lang: NoteLang | null
 }
 
-const SUMMARY_COLUMNS = 'id, title, type, path, status, tags_json, pinned, version, created_at, updated_at'
+const SUMMARY_COLUMNS = 'id, title, type, path, status, tags_json, pinned, version, created_at, updated_at, lang'
 
 function toSummary(row: SummaryRow): NoteSummary {
   const { tags_json, pinned, ...rest } = row
@@ -185,6 +188,7 @@ export interface SearchResult {
   score: number
   line: number
   snippet: string[]
+  lang: NoteLang | null
 }
 
 export interface VaultSearch {
@@ -238,8 +242,8 @@ export function searchVault(sql: SqlStorage, input: SearchParams): VaultSearch {
     : 0
   if (hits.length === 0)
     return { results: [], waiting_for_vectors }
-  const rows = new Map(sql.exec<{ id: string, type: NoteType, path: string, status: NoteStatus, updated_at: string, body: string }>(
-    `SELECT id, type, path, status, updated_at, body FROM notes WHERE id IN (SELECT value FROM json_each(?))`,
+  const rows = new Map(sql.exec<{ id: string, type: NoteType, path: string, status: NoteStatus, updated_at: string, body: string, lang: NoteLang | null }>(
+    `SELECT id, type, path, status, updated_at, body, lang FROM notes WHERE id IN (SELECT value FROM json_each(?))`,
     JSON.stringify(hits.map(hit => hit.id)),
   ).toArray().map(row => [row.id, row]))
   const results = hits.map((hit) => {

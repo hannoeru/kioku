@@ -1,4 +1,5 @@
 import type { NoteStatus, NoteType } from '../markdown/note'
+import type { NoteLang } from '../search/key'
 import type { GraphParams } from './inputs'
 
 export const GRAPH_NODES_MAX = 5_000
@@ -11,6 +12,7 @@ export interface GraphNode {
   status: NoteStatus
   collection: string | null
   degree: number
+  lang: NoteLang | null
 }
 
 export interface GraphEdge {
@@ -36,6 +38,7 @@ interface NoteRow extends Record<string, SqlStorageValue> {
   path: string
   type: NoteType
   status: NoteStatus
+  lang: NoteLang | null
 }
 
 function noteFilter({ status, type, path_prefix }: GraphParams): { where: string, args: SqlStorageValue[] } {
@@ -76,7 +79,7 @@ function collectionOfPath(path: string, collections: Set<string>): string | null
 
 export function buildGraph(sql: SqlStorage, params: GraphParams): Graph {
   const { where, args } = noteFilter(params)
-  const rows = sql.exec<NoteRow>(`SELECT id, title, path, type, status FROM notes WHERE ${where}`, ...args).toArray()
+  const rows = sql.exec<NoteRow>(`SELECT id, title, path, type, status, lang FROM notes WHERE ${where}`, ...args).toArray()
   const allEdges = sql.exec<{ from_id: string, to_id: string }>(
     `WITH picked AS (SELECT id FROM notes WHERE ${where})
      SELECT DISTINCT from_id, to_id FROM links

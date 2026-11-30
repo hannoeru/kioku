@@ -10,6 +10,7 @@ import { parseSignInConfig } from '../../auth/config'
 import { sameSecret } from '../../auth/crypto'
 import { clearSession, readSession, sessionCsrfToken } from '../../auth/session'
 import { hybridSearch, writeWithDedup } from '../../search/hybrid'
+import { langOf } from '../../search/key'
 import { createToken, listTokens, revokeToken } from '../../tokens/store'
 import { noteIdSchema, versionSchema } from '../../vault/inputs'
 import { vaultStub } from '../../vault/stub'
@@ -150,7 +151,12 @@ export function apiV1Routes(publicOrigin: string) {
     if (!notes[0])
       throw new ApiFailure('not_found', `Note ${id} does not exist.`)
     const { lines: _lines, ...note } = notes[0]
-    return c.json({ note } satisfies NoteResponse)
+    return c.json({
+      note: {
+        ...note,
+        lang: langOf(`${note.title}\n${note.body}`),
+      },
+    } satisfies NoteResponse)
   })
 
   app.patch('/notes/:id', async (c) => {
