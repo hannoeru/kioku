@@ -116,8 +116,8 @@ Creates a note, or supersedes one. Annotations: not read-only, not destructive, 
 Changes part of a note. Annotations: not read-only, not destructive, idempotent (a second call with the same `if_version` makes no change).
 
 - Arguments: `id`, `if_version` (required), `ops` (1 to 50). An op is one of `append { text }`, `prepend { text }`, `replace_section { heading, content }`, `find_replace { find, replace, all? }` and `set_frontmatter { title?, type?, tags?, path?, topic_key?, pinned? }`.
-- Output: `{ status, message, id, version?, url?, current?, text_notice?, rules? }`.
-- `status` is `updated`, `unchanged`, `conflict` or `rejected` (a secret, with `isError: true` and `rules`, as for `memory_write`). On `conflict`, nothing is written, and `current` holds the note at its current version: `id`, `url`, `title`, `type`, `status`, `path`, `version`, `updated_at`, `tags`, `topic_key`, `pinned` and `text`, so the agent can merge and retry with the new version. The text rendering shows the whole note, as `memory_read` does.
+- Output: `{ status, message, id, version?, url?, current?, text_notice?, deleted_at?, rules? }`.
+- `status` is `updated`, `unchanged`, `conflict`, `tombstoned` (nothing is written, because the edit gives the note the title and body of a note that the user deleted; `deleted_at` tells when) or `rejected` (a secret, with `isError: true` and `rules`, as for `memory_write`). On `conflict`, nothing is written, and `current` holds the note at its current version: `id`, `url`, `title`, `type`, `status`, `path`, `version`, `updated_at`, `tags`, `topic_key`, `pinned` and `text`, so the agent can merge and retry with the new version. The text rendering shows the whole note, as `memory_read` does.
 
 ### `memory_list`
 

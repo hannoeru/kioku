@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { patConnection, text, tool } from './fixtures/mcp'
 import { actor, captureJobs, created, note, openVault } from './fixtures/vault'
 
 describe('hard delete and supersession', () => {
@@ -121,5 +122,87 @@ describe('hard delete tombstones', () => {
       ['Home address', 'Address: 1 Example Street.\nMoved in 2026.'],
     ])
       expect(await vault.write(actor, note(title!, body!)), `${title}: ${body}`).toMatchObject({ status: 'tombstoned', reason: 'private' })
+  })
+
+  it('refuses an edit that gives another note the deleted title and body, and writes nothing', async () => {
+    const vault = openVault()
+    const deleted = await created(vault, note('Old salary note', 'The salary is 100.'))
+    await vault.forget(actor, {
+      ids: [deleted.id],
+      mode: 'delete',
+      reason: 'private',
+    })
+    const other = await created(vault, note('Temp', 'tmp'))
+    const connection = await patConnection(['memory:read', 'memory:write'])
+
+    const edited = await tool(connection, 'memory_edit', {
+      id: other.id,
+      if_version: 1,
+      ops: [
+        { op: 'set_frontmatter', title: 'Old salary note' },
+        { op: 'find_replace', find: 'tmp', replace: 'The salary is 100.' },
+      ],
+    })
+
+    expect(edited.structuredContent).toMatchObject({
+      status: 'tombstoned',
+      id: other.id,
+      deleted_at: expect.any(String),
+    })
+    expect(text(edited)).toContain('Nothing was written: the user deleted this content on')
+    expect(text(edited)).toContain('(reason: private)')
+    expect((await vault.read(actor, {
+      refs: [other.id],
+    })).notes[0]).toMatchObject({ version: 1, title: 'Temp', body: 'tmp' })
+  })
+
+  it('refuses a restore of an old version whose content was deleted with another note', async () => {
+    const vault = openVault()
+    const deleted = await created(vault, note('Old salary note', 'The salary is 100.'))
+    const copy = await created(vault, note('Old salary note', 'The salary is 100.', { on_duplicate: 'create' }))
+    await vault.edit(actor, {
+      id: copy.id,
+      if_version: 1,
+      ops: [
+        { op: 'set_frontmatter', title: 'Salary' },
+        { op: 'find_replace', find: '100', replace: 'private' },
+      ],
+    })
+    await vault.forget(actor, {
+      ids: [deleted.id],
+      mode: 'delete',
+      reason: 'private',
+    })
+
+    const restored = await vault.restore(actor, { id: copy.id, version: 1, if_version: 2 })
+
+    expect(restored).toMatchObject({ status: 'tombstoned', reason: 'private' })
+    expect((await vault.read(actor, {
+      refs: [copy.id],
+    })).notes[0]).toMatchObject({ version: 2, title: 'Salary', body: 'The salary is private.' })
+  })
+
+  it('still edits the other fields of a note whose content matches a tombstone', async () => {
+    const vault = openVault()
+    const deleted = await created(vault, note('Shared text', 'Same body.'))
+    const copy = await created(vault, note('Shared text', 'Same body.', { on_duplicate: 'create' }))
+    await vault.forget(actor, {
+      ids: [deleted.id],
+      mode: 'delete',
+      reason: 'private',
+    })
+
+    const edited = await vault.edit(actor, {
+      id: copy.id,
+      if_version: 1,
+      ops: [
+        {
+          op: 'set_frontmatter',
+          tags: ['kept'],
+        },
+      ],
+    })
+
+    expect(edited, 'the edit does not bring deleted content back, because the note already holds it').toMatchObject({ status: 'updated', version: 2 })
   })
 })

@@ -1504,6 +1504,9 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
           ],
           "type": "object",
         },
+        "deleted_at": {
+          "type": "string",
+        },
         "id": {
           "type": "string",
         },
@@ -1521,6 +1524,7 @@ Example: [{"type":"lex","query":"\\"connection pool\\" -redis"},{"type":"vec","q
             "updated",
             "unchanged",
             "conflict",
+            "tombstoned",
             "rejected",
           ],
           "type": "string",
