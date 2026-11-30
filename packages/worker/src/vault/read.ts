@@ -44,36 +44,88 @@ export function sliceBody(body: string, fromLine: number | undefined, maxLines: 
   }
 }
 
+type GlobStep = 'any' | 'folders' | 'segment' | 'one' | { char: string }
+
+function globSteps(glob: string): GlobStep[] {
+  const chars = [...glob]
+  const steps: GlobStep[] = []
+  for (let at = 0; at < chars.length; at++) {
+    const char = chars[at]!
+    if (char === '*' && chars[at + 1] === '*') {
+      at += 1
+      if (chars[at + 1] === '/') {
+        at += 1
+        steps.push('folders')
+      }
+      else {
+        steps.push('any')
+      }
+    }
+    else if (char === '*') {
+      steps.push('segment')
+    }
+    else if (char === '?') {
+      steps.push('one')
+    }
+    else {
+      steps.push({ char })
+    }
+  }
+  return steps
+}
+
+function matchSteps(steps: GlobStep[], path: string): boolean {
+  const end = steps.length
+  let active = new Uint8Array(end + 1)
+  let inside = new Uint8Array(end)
+  let nextActive = new Uint8Array(end + 1)
+  let nextInside = new Uint8Array(end)
+  const close = () => {
+    for (let at = 0; at < end; at++) {
+      if (!active[at])
+        continue
+      const step = steps[at]
+      if (step === 'folders')
+        inside[at] = 1
+      if (step === 'any' || step === 'segment' || step === 'folders')
+        active[at + 1] = 1
+    }
+  }
+  active[0] = 1
+  for (const char of path) {
+    close()
+    nextActive.fill(0)
+    nextInside.fill(0)
+    for (let at = 0; at < end; at++) {
+      if (inside[at]) {
+        nextInside[at] = 1
+        if (char === '/')
+          nextActive[at + 1] = 1
+      }
+      if (!active[at])
+        continue
+      const step = steps[at]!
+      if (step === 'any' || (step === 'segment' && char !== '/'))
+        nextActive[at] = 1
+      else if ((step === 'one' && char !== '/') || (typeof step === 'object' && step.char === char))
+        nextActive[at + 1] = 1
+    }
+    ;[active, nextActive] = [nextActive, active]
+    ;[inside, nextInside] = [nextInside, inside]
+  }
+  close()
+  return active[end] === 1
+}
+
 export function globMatcher(glob: string): { prefix: string, test: (path: string) => boolean } {
   const wildcard = glob.search(/[*?]/u)
   const prefix = wildcard < 0
     ? glob
     : glob.slice(0, wildcard)
-  let source = ''
-  for (let at = 0; at < glob.length; at++) {
-    const char = glob[at]!
-    if (glob.startsWith('**/', at)) {
-      source += '(?:.*/)?'
-      at += 2
-    }
-    else if (glob.startsWith('**', at)) {
-      source += '.*'
-      at += 1
-    }
-    else if (char === '*') {
-      source += '[^/]*'
-    }
-    else if (char === '?') {
-      source += '[^/]'
-    }
-    else {
-      source += char.replace(/[.+^${}()|[\]\\]/gu, '\\$&')
-    }
-  }
-  const pattern = new RegExp(`^${source}$`, 'u')
+  const steps = globSteps(glob)
   return {
     prefix,
-    test: path => pattern.test(path),
+    test: path => matchSteps(steps, path),
   }
 }
 
