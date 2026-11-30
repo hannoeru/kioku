@@ -153,7 +153,7 @@ describe('init', () => {
     await init(f.session, baseOptions)
     expect(seen.mode).toBe(0o600)
     expect(Object.keys(seen.content!)).toEqual(['COOKIE_SECRET', 'ALLOWED_GITHUB_IDS'])
-    expect(seen.content!.ALLOWED_GITHUB_IDS).toBe('16288797')
+    expect(seen.content!.ALLOWED_GITHUB_IDS).toBe('583231')
     expect(Buffer.from(seen.content!.COOKIE_SECRET!, 'base64url')).toHaveLength(48)
     expect(existsSync(dirname(seen.path!))).toBe(false)
     expect(f.output.join('\n')).not.toContain(seen.content!.COOKIE_SECRET)
@@ -215,7 +215,7 @@ describe('init', () => {
       GITHUB_CLIENT_ID: 'Iv1.client',
       GITHUB_CLIENT_SECRET: 'github-client-secret',
       COOKIE_SECRET: expect.any(String),
-      ALLOWED_GITHUB_IDS: '16288797',
+      ALLOWED_GITHUB_IDS: '583231',
     })
     expect(f.cfCalls().filter(c => c.startsWith('workers secrets') && !c.startsWith('workers secrets list'))).toEqual([])
     const output = f.output.join('\n')

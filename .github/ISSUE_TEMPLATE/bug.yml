@@ -1,0 +1,41 @@
+name: Bug report
+description: Kioku does not do what the docs say.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Do not put tokens, secrets or the text of private notes in this issue. For a security problem, see SECURITY.md.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what Kioku did.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Call memory_search with ...
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Kioku commit
+      description: The commit of `main` that you deployed (`git rev-parse --short HEAD`).
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: Agent or client
+      description: For example Claude Code, ChatGPT, Pi, the dashboard or the kioku CLI, with its version.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Error text from the client, the dashboard or `cf` logs. Remove secrets first.
+      render: text

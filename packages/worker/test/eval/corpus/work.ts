@@ -242,10 +242,10 @@ export const workNotes: EvalNote[] = [
   },
   {
     path: 'tasks/renew-domain',
-    title: 'hanlee.co のドメイン更新',
+    title: 'mysite.example のドメイン更新',
     type: 'task',
     tags: ['domain'],
-    body: `hanlee.co の更新期限は 2027年3月2日。レジストラは Cloudflare Registrar。自動更新はオンだが、登録しているカードの有効期限が 2027年1月なので先にカードを更新する。`,
+    body: `mysite.example の更新期限は 2027年3月2日。レジストラは Cloudflare Registrar。自動更新はオンだが、登録しているカードの有効期限が 2027年1月なので先にカードを更新する。`,
   },
   {
     path: 'events/talk-tskaigi',
