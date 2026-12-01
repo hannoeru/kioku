@@ -409,7 +409,8 @@ describe('notes folder view', () => {
     button('Try again').click()
     await vi.waitFor(() => expect(pageText()).toContain('Guide'))
     expect(pageText()).toContain(`Showing the first ${FOLDERS_NOTES_MAX.toLocaleString()} of ${(FOLDERS_NOTES_MAX + 12).toLocaleString()} notes.`)
-    expect(pageText()).toContain(`First 2 of ${(FOLDERS_NOTES_MAX + 12).toLocaleString()} notes`)
+    expect(pageText()).toContain('3 folders · 2 notes')
+    expect(pageText().split(`of ${(FOLDERS_NOTES_MAX + 12).toLocaleString()} notes`)).toHaveLength(2)
 
     const docsBtn = document.body.querySelector<HTMLButtonElement>('button[aria-label="docs"]')!
     expect(docsBtn.textContent?.trim()).toBe('docs')
