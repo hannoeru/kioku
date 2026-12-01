@@ -3,7 +3,10 @@ import type { WriteInput } from '../../src/vault/inputs'
 import type { Actor, IndexJob } from '../../src/vault/model'
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
+import { drizzle } from 'drizzle-orm/durable-sqlite'
+import { migrate } from 'drizzle-orm/durable-sqlite/migrator'
 import { onTestFinished, vi } from 'vitest'
+import migrations from '../../drizzle/migrations.js'
 import { extractDerived } from '../../src/markdown/derived'
 import { vaultStub } from '../../src/vault/stub'
 
@@ -20,12 +23,13 @@ export function openVault(): DurableObjectStub<VaultDurableObject> {
   return vaultStub(env)
 }
 
-// Deletes the storage of the vault, and the abort makes the next call start a new instance that migrates the empty storage.
+// Deletes the storage of the vault and migrates it again in the same instance, which keeps no state outside storage.
+// An abort also resets the vault, but workerd on Linux logs each abort as an uncaught outputGateBroken exception.
 export async function emptyVault(): Promise<void> {
   await runInDurableObject(vaultStub(env), async (_instance, state) => {
     await state.storage.deleteAll()
-    state.abort('empty vault')
-  }).catch(() => {})
+    await migrate(drizzle(state.storage), migrations)
+  })
 }
 
 export function note(title: string, body: string, extra: Partial<WriteInput> = {}): WriteInput {
