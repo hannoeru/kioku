@@ -1,7 +1,6 @@
-import type { NoteFilter } from '../search/search'
 import type { FoldersParams } from './inputs'
 import type { NoteSummary, SummaryRow } from './recall'
-import { combine, pathPrefixFilter, SORTS, SUMMARY_COLUMNS, toSummary } from './recall'
+import { combine, noteFilters, SORTS, SUMMARY_COLUMNS, toSummary } from './recall'
 
 export const FOLDERS_NOTES_MAX = 5_000
 
@@ -14,23 +13,7 @@ export interface FoldersResult {
 
 export function listFolders(sql: SqlStorage, input: FoldersParams): FoldersResult {
   const sort = SORTS[input.sort]
-  const filters: NoteFilter[] = [
-    {
-      where: 'notes.status IN (SELECT value FROM json_each(?))',
-      params: [
-        JSON.stringify(input.status),
-      ],
-    },
-  ]
-  if (input.type !== undefined) {
-    filters.push({
-      where: 'notes.type = ?',
-      params: [input.type],
-    })
-  }
-  if (input.path_prefix !== undefined)
-    filters.push(pathPrefixFilter(input.path_prefix))
-  const filter = combine(filters)
+  const filter = combine(noteFilters(input))
   const { total } = sql.exec<{ total: number }>(
     `SELECT count(*) AS total FROM notes WHERE ${filter.where}`,
     ...filter.params,
