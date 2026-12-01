@@ -2,6 +2,11 @@ import antfu from '@antfu/eslint-config'
 
 const antfuRestrictedSyntax = ['TSEnumDeclaration[const=true]', 'TSExportAssignment']
 
+const regExpFromString = {
+  selector: ':matches(NewExpression, CallExpression)[callee.name=\'RegExp\'][arguments.0.type!=\'Literal\']',
+  message: 'Do not build a RegExp from a string. A pattern built from caller input can backtrack for minutes and block the vault (see globMatcher in packages/worker/src/vault/read.ts). Write a regex literal, which regexp/no-super-linear-backtracking checks, or match by hand like globMatcher.',
+}
+
 const directToolRegistration = {
   selector: 'CallExpression[callee.property.name=\'registerTool\']',
   message: 'Register an MCP tool with registerTool(server, ...) from packages/worker/src/mcp/tool.ts. It keeps only the keys of the output schema in structuredContent, so a new vault field cannot leak into MCP output.',
@@ -16,9 +21,19 @@ export default antfu({
     'antfu/no-top-level-await': 'off',
   },
 }, {
+  files: ['packages/*/src/**/*.ts'],
+  rules: {
+    'no-restricted-syntax': ['error', ...antfuRestrictedSyntax, regExpFromString],
+  },
+}, {
   files: ['packages/worker/src/**/*.ts'],
   ignores: ['packages/worker/src/mcp/tool.ts'],
   rules: {
-    'no-restricted-syntax': ['error', ...antfuRestrictedSyntax, directToolRegistration],
+    'no-restricted-syntax': [
+      'error',
+      ...antfuRestrictedSyntax,
+      regExpFromString,
+      directToolRegistration,
+    ],
   },
 })
