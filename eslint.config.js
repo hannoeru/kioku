@@ -1,4 +1,5 @@
 import antfu from '@antfu/eslint-config'
+import kioku from './scripts/eslint-rules.mjs'
 
 const antfuRestrictedSyntax = ['TSEnumDeclaration[const=true]', 'TSExportAssignment']
 
@@ -61,5 +62,16 @@ export default antfu({
   files: ['packages/worker/test/**/*.ts'],
   rules: {
     'no-restricted-syntax': ['error', ...antfuRestrictedSyntax, durableObjectAbort],
+  },
+}, {
+  files: ['packages/*/test/**/*.ts', '**/*.test.ts'],
+  plugins: { kioku },
+  rules: {
+    'kioku/no-elapsed-time': 'error',
+  },
+}, {
+  files: ['scripts/*.test.mjs'],
+  rules: {
+    'test/no-import-node-test': 'off',
   },
 })

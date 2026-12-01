@@ -23,16 +23,8 @@ export type SecretRule = TokenRule | AssignmentRule
 
 const IGNORED_KEY = /author|(?:id|ids|name|url|uri|endpoint|type|length|size|file|path|count|expiry|expires|ttl|header|prefix|format|scope|version)$|public|csrf|tokeniz/i
 
-const END = String.raw`(?![\w-])`
-
-function token(rule: Omit<TokenRule, 'kind' | 'pattern'> & { pattern: string, flags?: string }): TokenRule {
-  const { pattern, flags = '', ...rest } = rule
-  return {
-    kind: 'token',
-    // eslint-disable-next-line no-restricted-syntax -- SECRET_RULES patterns are constants, not caller input, and secrets.test.ts bounds their backtracking. Expires 2027-06-01.
-    pattern: new RegExp(pattern, `dg${flags}`),
-    ...rest,
-  }
+function token(rule: Omit<TokenRule, 'kind'>): TokenRule {
+  return { kind: 'token', ...rule }
 }
 
 export const SECRET_RULES: readonly SecretRule[] = [
@@ -41,8 +33,7 @@ export const SECRET_RULES: readonly SecretRule[] = [
     description: 'Private key block (PEM, OpenSSH, PGP)',
     source: 'gitleaks:private-key',
     keywords: ['-----begin'],
-    pattern: String.raw`-----BEGIN[ A-Z0-9_]{0,100}PRIVATE KEY(?: BLOCK)?-----[\s\S]{0,200}?(?<![A-Za-z0-9+/])([A-Za-z0-9+/]{40,4096})`,
-    flags: 'i',
+    pattern: /-----BEGIN[ \w]{0,100}PRIVATE KEY(?: BLOCK)?-----[\s\S]{0,200}?(?<![A-Z0-9+/])([A-Z0-9+/]{40,4096})/dgi,
     entropy: 3,
   }),
   token({
@@ -50,7 +41,7 @@ export const SECRET_RULES: readonly SecretRule[] = [
     description: 'Google Cloud service account key JSON',
     source: 'kioku',
     keywords: ['private_key_id'],
-    pattern: String.raw`"private_key_id"[ \t]{0,5}:[ \t]{0,5}"([a-f0-9]{40})"`,
+    pattern: /"private_key_id"[ \t]{0,5}:[ \t]{0,5}"([a-f0-9]{40})"/dg,
     entropy: 3,
   }),
   token({
@@ -58,7 +49,7 @@ export const SECRET_RULES: readonly SecretRule[] = [
     description: 'AWS access key ID',
     source: 'gitleaks:aws-access-token',
     keywords: ['a3t', 'akia', 'asia', 'abia', 'acca'],
-    pattern: String.raw`\b((?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16})\b`,
+    pattern: /\b((?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16})\b/dg,
     entropy: 3,
     allow: /EXAMPLE$/,
   }),
@@ -67,7 +58,7 @@ export const SECRET_RULES: readonly SecretRule[] = [
     description: 'GitHub personal access token (classic)',
     source: 'gitleaks:github-pat',
     keywords: ['ghp_'],
-    pattern: String.raw`(ghp_[0-9a-zA-Z]{36})`,
+    pattern: /(ghp_[0-9a-zA-Z]{36})/dg,
     entropy: 3,
   }),
   token({
@@ -75,7 +66,7 @@ export const SECRET_RULES: readonly SecretRule[] = [
     description: 'GitHub fine-grained personal access token',
     source: 'gitleaks:github-fine-grained-pat',
     keywords: ['github_pat_'],
-    pattern: String.raw`(github_pat_\w{82})`,
+    pattern: /(github_pat_\w{82})/dg,
     entropy: 3,
   }),
   token({
@@ -83,7 +74,7 @@ export const SECRET_RULES: readonly SecretRule[] = [
     description: 'GitHub OAuth access token',
     source: 'gitleaks:github-oauth',
     keywords: ['gho_'],
-    pattern: String.raw`(gho_[0-9a-zA-Z]{36})`,
+    pattern: /(gho_[0-9a-zA-Z]{36})/dg,
     entropy: 3,
   }),
   token({
@@ -91,7 +82,7 @@ export const SECRET_RULES: readonly SecretRule[] = [
     description: 'GitHub App user or installation token',
     source: 'gitleaks:github-app-token',
     keywords: ['ghu_', 'ghs_'],
-    pattern: String.raw`((?:ghu|ghs)_[0-9a-zA-Z]{36})`,
+    pattern: /((?:ghu|ghs)_[0-9a-zA-Z]{36})/dg,
     entropy: 3,
   }),
   token({
@@ -99,7 +90,7 @@ export const SECRET_RULES: readonly SecretRule[] = [
     description: 'GitHub refresh token',
     source: 'gitleaks:github-refresh-token',
     keywords: ['ghr_'],
-    pattern: String.raw`(ghr_[0-9a-zA-Z]{36})`,
+    pattern: /(ghr_[0-9a-zA-Z]{36})/dg,
     entropy: 3,
   }),
   token({
@@ -107,7 +98,7 @@ export const SECRET_RULES: readonly SecretRule[] = [
     description: 'GitLab personal access token',
     source: 'gitleaks:gitlab-pat, gitlab-pat-routable',
     keywords: ['glpat-'],
-    pattern: String.raw`(glpat-[\w-]{20,300}(?:\.[0-9a-z]{9})?)`,
+    pattern: /(glpat-[\w-]{20,300}(?:\.[0-9a-z]{9})?)/dg,
     entropy: 3,
   }),
   token({
@@ -115,7 +106,7 @@ export const SECRET_RULES: readonly SecretRule[] = [
     description: 'GitLab deploy token',
     source: 'gitleaks:gitlab-deploy-token',
     keywords: ['gldt-'],
-    pattern: String.raw`(gldt-[0-9a-zA-Z_-]{20})`,
+    pattern: /(gldt-[\w-]{20})/dg,
     entropy: 3,
   }),
   token({
@@ -123,7 +114,7 @@ export const SECRET_RULES: readonly SecretRule[] = [
     description: 'GitLab pipeline trigger token',
     source: 'gitleaks:gitlab-ptt',
     keywords: ['glptt-'],
-    pattern: String.raw`(glptt-[0-9a-f]{40})`,
+    pattern: /(glptt-[0-9a-f]{40})/dg,
     entropy: 3,
   }),
   token({
@@ -131,7 +122,7 @@ export const SECRET_RULES: readonly SecretRule[] = [
     description: 'GitLab runner registration token',
     source: 'gitleaks:gitlab-rrt',
     keywords: ['gr1348941'],
-    pattern: String.raw`(GR1348941[\w-]{20})`,
+    pattern: /(GR1348941[\w-]{20})/dg,
     entropy: 3,
   }),
   token({
@@ -139,7 +130,7 @@ export const SECRET_RULES: readonly SecretRule[] = [
     description: 'Slack bot token',
     source: 'gitleaks:slack-bot-token, slack-legacy-bot-token',
     keywords: ['xoxb-'],
-    pattern: String.raw`(xoxb-[0-9]{8,14}-[a-zA-Z0-9-]{18,100})`,
+    pattern: /(xoxb-\d{8,14}-[a-zA-Z0-9-]{18,100})/dg,
     entropy: 2,
   }),
   token({
@@ -147,7 +138,7 @@ export const SECRET_RULES: readonly SecretRule[] = [
     description: 'Slack user token',
     source: 'gitleaks:slack-user-token',
     keywords: ['xoxp-', 'xoxe-'],
-    pattern: String.raw`(xox[pe](?:-[0-9]{10,13}){3}-[a-zA-Z0-9-]{28,34})`,
+    pattern: /(xox[pe](?:-\d{10,13}){3}-[a-zA-Z0-9-]{28,34})/dg,
     entropy: 2,
   }),
   token({
@@ -155,8 +146,7 @@ export const SECRET_RULES: readonly SecretRule[] = [
     description: 'Slack app-level token',
     source: 'gitleaks:slack-app-token',
     keywords: ['xapp-'],
-    pattern: String.raw`(xapp-\d-[A-Z0-9]{1,30}-\d{1,30}-[a-z0-9]{1,100})`,
-    flags: 'i',
+    pattern: /(xapp-\d-[A-Z0-9]{1,30}-\d{1,30}-[a-z0-9]{1,100})/dgi,
     entropy: 2,
   }),
   token({
@@ -164,7 +154,7 @@ export const SECRET_RULES: readonly SecretRule[] = [
     description: 'Slack webhook URL',
     source: 'gitleaks:slack-webhook-url',
     keywords: ['hooks.slack.com'],
-    pattern: String.raw`hooks\.slack\.com/(?:services|workflows|triggers)/([A-Za-z0-9+/]{43,56})`,
+    pattern: /hooks\.slack\.com\/(?:services|workflows|triggers)\/([A-Za-z0-9+/]{43,56})/dg,
   }),
   token({
     id: 'stripe-key',
@@ -178,7 +168,7 @@ export const SECRET_RULES: readonly SecretRule[] = [
       'rk_live',
       'rk_prod',
     ],
-    pattern: String.raw`\b((?:sk|rk)_(?:test|live|prod)_[a-zA-Z0-9]{10,99})${END}`,
+    pattern: /\b((?:sk|rk)_(?:test|live|prod)_[a-zA-Z0-9]{10,99})(?![\w-])/dg,
     entropy: 2,
   }),
   token({
@@ -186,14 +176,14 @@ export const SECRET_RULES: readonly SecretRule[] = [
     description: 'Anthropic API key',
     source: 'gitleaks:anthropic-api-key, anthropic-admin-api-key',
     keywords: ['sk-ant-api03', 'sk-ant-admin01'],
-    pattern: String.raw`\b(sk-ant-(?:api03|admin01)-[a-zA-Z0-9_-]{93}AA)${END}`,
+    pattern: /\b(sk-ant-(?:api03|admin01)-[\w-]{93}AA)(?![\w-])/dg,
   }),
   token({
     id: 'openai-api-key',
     description: 'OpenAI API key',
     source: 'gitleaks:openai-api-key',
     keywords: ['t3blbkfj'],
-    pattern: String.raw`\b(sk-(?:proj|svcacct|admin)-(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})T3BlbkFJ(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})|sk-[a-zA-Z0-9]{20}T3BlbkFJ[a-zA-Z0-9]{20})${END}`,
+    pattern: /\b(sk-(?:proj|svcacct|admin)-(?:[\w-]{74}|[\w-]{58})T3BlbkFJ(?:[\w-]{74}|[\w-]{58})|sk-[a-zA-Z0-9]{20}T3BlbkFJ[a-zA-Z0-9]{20})(?![\w-])/dg,
     entropy: 3,
   }),
   token({
@@ -201,7 +191,7 @@ export const SECRET_RULES: readonly SecretRule[] = [
     description: 'Google API key',
     source: 'gitleaks:gcp-api-key',
     keywords: ['aiza'],
-    pattern: String.raw`\b(AIza[\w-]{35})${END}`,
+    pattern: /\b(AIza[\w-]{35})(?![\w-])/dg,
     entropy: 4,
   }),
   token({
@@ -209,7 +199,7 @@ export const SECRET_RULES: readonly SecretRule[] = [
     description: 'Cloudflare Origin CA key',
     source: 'gitleaks:cloudflare-origin-ca-key',
     keywords: ['v1.0-'],
-    pattern: String.raw`\b(v1\.0-[a-f0-9]{24}-[a-f0-9]{146})${END}`,
+    pattern: /\b(v1\.0-[a-f0-9]{24}-[a-f0-9]{146})(?![\w-])/dg,
     entropy: 2,
   }),
   token({
@@ -217,8 +207,7 @@ export const SECRET_RULES: readonly SecretRule[] = [
     description: 'npm access token',
     source: 'gitleaks:npm-access-token',
     keywords: ['npm_'],
-    pattern: String.raw`\b(npm_[a-z0-9]{36})${END}`,
-    flags: 'i',
+    pattern: /\b(npm_[a-z0-9]{36})(?![\w-])/dgi,
     entropy: 2,
   }),
   token({
@@ -226,7 +215,7 @@ export const SECRET_RULES: readonly SecretRule[] = [
     description: 'Kioku personal access token',
     source: 'kioku',
     keywords: ['kioku_pat_'],
-    pattern: String.raw`(kioku_pat_[A-Za-z0-9_-]{20,128})`,
+    pattern: /(kioku_pat_[\w-]{20,128})/dg,
     entropy: 3,
   }),
   token({
@@ -234,7 +223,7 @@ export const SECRET_RULES: readonly SecretRule[] = [
     description: 'JSON Web Token',
     source: 'gitleaks:jwt',
     keywords: ['eyj'],
-    pattern: String.raw`\b(eyJ[a-zA-Z0-9]{16,4096}\.eyJ[a-zA-Z0-9/\\_-]{16,8192}\.(?:[a-zA-Z0-9/\\_-]{10,4096}={0,2})?)(?![\w/\\=-])`,
+    pattern: /\b(eyJ[a-zA-Z0-9]{16,4096}\.eyJ[\w/\\-]{16,8192}\.(?:[\w/\\-]{10,4096}={0,2})?)(?![\w/\\=-])/dg,
     entropy: 3,
   }),
   token({
@@ -242,8 +231,7 @@ export const SECRET_RULES: readonly SecretRule[] = [
     description: 'Bearer token in an Authorization header',
     source: 'gitleaks:curl-auth-header (adapted)',
     keywords: ['bearer'],
-    pattern: String.raw`\bBearer[ \t]{1,5}([\w~+/.-]{20,500}={0,2})(?![\w~+/.=-])`,
-    flags: 'i',
+    pattern: /\bBearer[ \t]{1,5}([\w~+/.-]{20,500}={0,2})(?![\w~+/.=-])/dgi,
     entropy: 3.5,
   }),
   token({
@@ -251,8 +239,7 @@ export const SECRET_RULES: readonly SecretRule[] = [
     description: 'Password embedded in a URL',
     source: 'kioku',
     keywords: ['://'],
-    pattern: String.raw`(?<![a-z0-9+.-])[a-z][a-z0-9+.-]{1,20}://[^\s:/?#@"'<>]{1,100}:([^\s/?#@"'<>]{3,200})@[^\s/?#@"'<>]`,
-    flags: 'i',
+    pattern: /(?<![a-z0-9+.-])[a-z][a-z0-9+.-]{1,20}:\/\/[^\s:/?#@"'<>]{1,100}:([^\s/?#@"'<>]{3,200})@[^\s/?#@"'<>]/dgi,
   }),
   {
     kind: 'assignment',

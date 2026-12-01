@@ -18,7 +18,7 @@
     "lint": "node scripts/check-docs.mjs && eslint .",
     "lint:fix": "eslint . --fix",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test",
+    "test": "pnpm -r test && node --test scripts/*.test.mjs",
     "check": "pnpm lint && pnpm typecheck && pnpm test",
     "eval": "pnpm --filter @kioku/eval eval",
     "eval:tune": "pnpm --filter @kioku/worker exec vitest run test/eval/tune.test.ts --mode tune --silent=false",

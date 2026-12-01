@@ -2,7 +2,7 @@ import type { IndexJob } from '../src/vault/model'
 import type { Connection } from './fixtures/mcp'
 import { createMessageBatch, runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { handleIndexBatch, indexerDeps } from '../src/indexer/consumer'
 import { SEMANTIC_TIMEOUT_MS } from '../src/search/semantic'
 import { chunkBody } from '../src/semantic/chunk'
@@ -185,13 +185,28 @@ describe('memory_search with a plain query', () => {
     const connection = await writer()
     const { both } = await releaseNotes(connection)
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const started = Date.now()
-    const result = await withAi({
-      run: () => new Promise(() => {}),
+    let started!: () => void
+    const embedding = new Promise<void>(resolve => started = resolve)
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout'],
+    })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    const search = withAi({
+      run: () => {
+        started()
+        return new Promise(() => {})
+      },
     }, () =>
       tool(connection, 'memory_search', { query: 'release steps' }))
+    await embedding
+    await vi.advanceTimersByTimeAsync(SEMANTIC_TIMEOUT_MS - 1)
+    expect(vi.getTimerCount(), 'the search waits until the timeout').toBe(1)
+    await vi.advanceTimersByTimeAsync(1)
+    vi.useRealTimers()
+    const result = await search
     error.mockRestore()
-    expect(Date.now() - started).toBeLessThan(SEMANTIC_TIMEOUT_MS + 1000)
     expect(result.structuredContent.notice).toContain(`more than ${SEMANTIC_TIMEOUT_MS} ms`)
     expect(ids(result)[0]).toBe(both.id)
   })

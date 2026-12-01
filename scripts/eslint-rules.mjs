@@ -1,0 +1,77 @@
+function isNowCall(node) {
+  return node?.type === 'CallExpression'
+    && node.callee.type === 'MemberExpression'
+    && node.callee.property.name === 'now'
+    && ['performance', 'Date'].includes(node.callee.object.name)
+}
+
+function holdsNow(variable) {
+  return variable.references.some(reference => isNowCall(reference.writeExpr))
+}
+
+function isProperty(node, name) {
+  return node.type === 'MemberExpression' && !node.computed && node.property.name === name
+}
+
+function isEnvMode(node) {
+  return isProperty(node, 'MODE')
+    && isProperty(node.object, 'env')
+    && node.object.object.type === 'MetaProperty'
+    && node.object.object.meta.name === 'import'
+    && node.object.object.property.name === 'meta'
+}
+
+function isBench(node) {
+  return node.type === 'Literal' && node.value === 'bench'
+}
+
+function isBenchPredicate(node) {
+  return node.type === 'BinaryExpression'
+    && node.operator === '==='
+    && ((isEnvMode(node.left) && isBench(node.right)) || (isBench(node.left) && isEnvMode(node.right)))
+}
+
+function inBenchMode(node, sourceCode) {
+  return sourceCode.getAncestors(node).some(({ type, callee }) =>
+    type === 'CallExpression'
+    && callee.type === 'CallExpression'
+    && isProperty(callee.callee, 'runIf')
+    && callee.callee.object.type === 'Identifier'
+    && callee.callee.object.name === 'describe'
+    && callee.arguments.length === 1
+    && isBenchPredicate(callee.arguments[0]))
+}
+
+const noElapsedTime = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'A test asserts the mechanism, not elapsed time.' },
+    schema: [],
+    messages: {
+      elapsed: 'Do not measure elapsed time in a test: a loaded runner fails it for a reason that is not a regression. Assert the mechanism (step count, plan, fake timers), not elapsed time. Only a describe.runIf(import.meta.env.MODE === \'bench\') benchmark measures time.',
+    },
+  },
+  create(context) {
+    const { sourceCode } = context
+    return {
+      'BinaryExpression[operator="-"][right.type="Identifier"]': (node) => {
+        if (!isNowCall(node.left))
+          return
+        let scope = sourceCode.getScope(node)
+        let variable
+        while (scope && !variable) {
+          variable = scope.set.get(node.right.name)
+          scope = scope.upper
+        }
+        if (variable && holdsNow(variable) && !inBenchMode(node, sourceCode))
+          context.report({ node, messageId: 'elapsed' })
+      },
+    }
+  },
+}
+
+export default {
+  rules: {
+    'no-elapsed-time': noElapsedTime,
+  },
+}
