@@ -115,6 +115,12 @@ export function createDashboardRouter(api: Api, queryClient: QueryClient, histor
         meta: { signIn: true },
       },
       {
+        path: '/sign-in',
+        name: 'sign-in',
+        component: () => import('./pages/sign-in.vue'),
+        meta: { signIn: true },
+      },
+      {
         path: '/sign-in-error',
         name: 'sign-in-error',
         component: () => import('./pages/sign-in-error.vue'),

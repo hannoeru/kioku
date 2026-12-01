@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { DropdownMenuItem } from '@nuxt/ui'
 import type { SessionResponse } from '../api/types'
-import { useMutation } from '@tanstack/vue-query'
+import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { computed, shallowRef } from 'vue'
 import { useApi } from '../api/client'
 import { dashboardLinks } from '../navigation'
@@ -15,9 +15,11 @@ const links = computed(() => dashboardLinks(() => {
 }))
 
 const api = useApi()
+const queryClient = useQueryClient()
 const toast = useToast()
 const signOut = useMutation({
   mutationFn: api.signOut,
+  onSuccess: () => queryClient.clear(),
   onError: (error) => {
     toast.add({ title: 'Kioku could not sign you out.', description: error.message, color: 'error', icon: 'i-tabler-alert-square-rounded' })
   },

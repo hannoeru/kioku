@@ -6,13 +6,14 @@ import { FakeServer } from './harness'
 
 function apiFor(server: FakeServer) {
   const signIns: string[] = []
+  const navigations: string[] = []
   const api = createApi({
     fetch: server.fetch,
     signIn: path => signIns.push(path),
-    navigate: () => {},
+    navigate: url => navigations.push(url),
     currentPath: () => '/search?q=記憶',
   })
-  return { api, signIns }
+  return { api, signIns, navigations }
 }
 
 describe('the API client', () => {
@@ -76,13 +77,30 @@ describe('the API client', () => {
     expect(server.callsTo('GET /api/v1/session')).toHaveLength(1)
   })
 
-  it('signs out with the CSRF token and then sends the browser to sign in', async () => {
-    const server = new FakeServer().on('POST /api/v1/session/sign-out', null, 204)
-    const { api, signIns } = apiFor(server)
+  it.each([204, 401])('clears the CSRF token and opens the signed-out page after sign-out returns %s', async (status) => {
+    const server = new FakeServer().on('POST /api/v1/session/sign-out', null, status)
+    const { api, signIns, navigations } = apiFor(server)
     await api.session()
     await api.signOut()
-    expect(server.callsTo('POST /api/v1/session/sign-out')[0]!.headers.get(CSRF_HEADER)).toBe(session.csrfToken)
-    expect(signIns).toEqual(['/'])
+    await api.signOut()
+    expect(server.callsTo('POST /api/v1/session/sign-out').map(call => call.headers.get(CSRF_HEADER))).toEqual([session.csrfToken, ''])
+    expect(signIns).toEqual([])
+    expect(navigations).toEqual(['/sign-in?signed_out=1', '/sign-in?signed_out=1'])
+  })
+
+  it.each([200, 401])('handles a session lookup returning %s during a sign-out retry without redirecting to GitHub', async (status) => {
+    const server = new FakeServer()
+      .on('GET /api/v1/session', { ...session, csrfToken: 'rotated' }, status)
+      .on('POST /api/v1/session/sign-out', { error: 'forbidden', message: 'Send the CSRF header.' }, 403)
+      .on('POST /api/v1/session/sign-out', null, 204)
+    const { api, signIns, navigations } = apiFor(server)
+    await api.session()
+    await api.signOut()
+    expect(server.callsTo('POST /api/v1/session/sign-out').map(call => call.headers.get(CSRF_HEADER))).toEqual(status === 200
+      ? [session.csrfToken, 'rotated']
+      : [session.csrfToken])
+    expect(signIns).toEqual([])
+    expect(navigations).toEqual(['/sign-in?signed_out=1'])
   })
 
   it('sends the session CSRF token and JSON on a state-changing request', async () => {

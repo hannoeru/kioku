@@ -174,11 +174,24 @@ export function createApi(options: ApiOptions) {
   return {
     session,
     async signOut(): Promise<void> {
-      await call<void>('POST', '/session/sign-out').catch((error: unknown) => {
-        if (!(error instanceof ApiFailure && error.status === 401))
-          throw error
-      })
-      options.signIn('/')
+      let response = await send('POST', '/session/sign-out', {})
+      if (response.status === 403) {
+        const forbidden = await failure(response)
+        if (forbidden.code !== 'forbidden')
+          throw forbidden
+
+        // A different tab may have rotated the cookie or already signed out.
+        response = await send('GET', '/session', {})
+        if (response.ok) {
+          const current: SessionResponse = await response.json()
+          csrfToken = current.csrfToken
+          response = await send('POST', '/session/sign-out', {})
+        }
+      }
+      if (!response.ok && response.status !== 401)
+        throw await failure(response)
+      csrfToken = ''
+      options.navigate('/sign-in?signed_out=1')
     },
     listNotes: (query: ListNotesParams) =>
       call<ListNotesResponse>('GET', '/notes', { query }),
