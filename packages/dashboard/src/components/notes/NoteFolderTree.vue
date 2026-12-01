@@ -53,7 +53,7 @@ const noneExpanded = computed(() => allFolderPaths.value.every(path => !props.ex
             icon="i-tabler-chevrons-down"
             color="neutral"
             variant="ghost"
-            size="xs"
+            size="sm"
             aria-label="Expand all folders"
             :disabled="allExpanded"
             @click="emit('expandAll')"
@@ -64,7 +64,7 @@ const noneExpanded = computed(() => allFolderPaths.value.every(path => !props.ex
             icon="i-tabler-chevrons-up"
             color="neutral"
             variant="ghost"
-            size="xs"
+            size="sm"
             aria-label="Collapse all folders"
             :disabled="noneExpanded"
             @click="emit('collapseAll')"
@@ -73,7 +73,7 @@ const noneExpanded = computed(() => allFolderPaths.value.every(path => !props.ex
       </div>
     </div>
 
-    <ul role="tree" aria-label="Notes by folder" class="px-1.5 py-1.5">
+    <ul aria-label="Notes by folder" class="px-1.5 py-1.5">
       <NoteFolderTreeNode
         v-for="node in props.nodes"
         :key="node.key"

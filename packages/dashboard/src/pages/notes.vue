@@ -51,6 +51,15 @@ const expanded = shallowRef<ReadonlySet<string>>(new Set())
 const foldersInitialized = shallowRef(false)
 const lastAutoExpandedKey = shallowRef<string | undefined>(undefined)
 
+watch(
+  [() => filters.value.type, () => filters.value.status, () => filters.value.path_prefix],
+  () => {
+    foldersInitialized.value = false
+    lastAutoExpandedKey.value = undefined
+    expanded.value = new Set()
+  },
+)
+
 watch([() => folders.data.value, openId], ([data, id]) => {
   if (!data)
     return
@@ -60,7 +69,7 @@ watch([() => folders.data.value, openId], ([data, id]) => {
   if (!foldersInitialized.value && data.items.length > 0) {
     foldersInitialized.value = true
     const topFolders = folderTree.value.filter(node => node.kind === 'folder')
-    if (data.items.length <= 50 || topFolders.length <= 8) {
+    if (data.items.length <= 50 && topFolders.length <= 8) {
       for (const folder of topFolders) {
         if (!next.has(folder.path)) {
           next.add(folder.path)
@@ -190,7 +199,7 @@ defineShortcuts({
             icon="i-tabler-list"
             size="xs"
             :color="view === 'list' ? 'primary' : 'neutral'"
-            :variant="view === 'list' ? 'soft' : 'outline'"
+            :variant="view === 'list' ? 'solid' : 'outline'"
             :aria-pressed="view === 'list'"
             @click="setView('list')"
           />
@@ -199,7 +208,7 @@ defineShortcuts({
             icon="i-tabler-folders"
             size="xs"
             :color="view === 'folders' ? 'primary' : 'neutral'"
-            :variant="view === 'folders' ? 'soft' : 'outline'"
+            :variant="view === 'folders' ? 'solid' : 'outline'"
             :aria-pressed="view === 'folders'"
             @click="setView('folders')"
           />
@@ -207,7 +216,7 @@ defineShortcuts({
       </template>
     </UDashboardNavbar>
     <UDashboardToolbar class="py-2">
-      <NoteFilters :filters="filters" sortable @change="applyFilters" />
+      <NoteFilters :filters="filters" sortable :folder-view="view === 'folders'" @change="applyFilters" />
     </UDashboardToolbar>
 
     <div class="flex-1 overflow-y-auto">

@@ -21,6 +21,13 @@ async function open(url: string, server: FakeServer) {
   return mounted
 }
 
+function folderList(): HTMLUListElement {
+  const list = document.body.querySelector<HTMLUListElement>('ul[aria-label="Notes by folder"]')
+  if (!list)
+    throw new Error(`no folder list in:\n${document.body.textContent}`)
+  return list
+}
+
 function folderItem(overrides: Partial<FolderNoteSummary> & Pick<FolderNoteSummary, 'id' | 'title' | 'path'>): FolderNoteSummary {
   return {
     type: 'fact',
@@ -34,7 +41,7 @@ function folderItem(overrides: Partial<FolderNoteSummary> & Pick<FolderNoteSumma
 }
 
 describe('notes folder view', () => {
-  it('switches between List and Folders via ?view=folders and preserves view across note clicks and filter changes', async () => {
+  it('switches between List and Folders via ?view=folders, updates sort labels, and preserves view across note clicks and filter changes', async () => {
     const server = new FakeServer()
       .on('GET /api/v1/notes', {
         items: [
@@ -84,19 +91,33 @@ describe('notes folder view', () => {
     expect(server.callsTo('GET /api/v1/folders')).toHaveLength(0)
     expect(button('List').getAttribute('aria-pressed')).toBe('true')
     expect(button('Folders').getAttribute('aria-pressed')).toBe('false')
+    expect(document.body.querySelector('button[aria-label="Sort by"]')?.textContent).toContain('Last updated')
 
     button('Folders').click()
     await vi.waitFor(() => expect(app.router.currentRoute.value.query.view).toBe('folders'))
-    await vi.waitFor(() => expect(document.body.querySelector('[role="tree"]')).not.toBeNull())
+    await vi.waitFor(() => expect(document.body.querySelector('ul[aria-label="Notes by folder"]')).not.toBeNull())
     expect(server.callsTo('GET /api/v1/folders')).toHaveLength(1)
     expect(button('Folders').getAttribute('aria-pressed')).toBe('true')
     expect(button('List').getAttribute('aria-pressed')).toBe('false')
+    expect(document.body.querySelector('button[aria-label="Sort notes inside folders"]')?.textContent).toContain('Notes: Last updated')
 
-    // Collection folder shows its label and note title carries lang="ja".
-    const handbookBtn = document.body.querySelector<HTMLButtonElement>('button[aria-label="handbook collection, 1 note"]')
-    expect(handbookBtn).not.toBeNull()
+    // Uses semantic disclosure markup rather than ARIA tree roles.
+    const list = folderList()
+    expect(list.getAttribute('role')).toBeNull()
+    expect(list.querySelector('[role="treeitem"]')).toBeNull()
+    expect(list.querySelector('[role="group"]')).toBeNull()
+    expect(list.querySelector('[aria-selected]')).toBeNull()
+
+    // Folder button uses aria-expanded + aria-controls pointing at its child list.
+    const handbookBtn = document.body.querySelector<HTMLButtonElement>('button[aria-label="handbook collection, 1 note"]')!
+    expect(handbookBtn.getAttribute('aria-expanded')).toBe('true')
+    const controlsId = handbookBtn.getAttribute('aria-controls')
+    expect(controlsId).toBeTruthy()
+    expect(document.getElementById(controlsId!)?.tagName).toBe('UL')
+
+    // Note title carries lang="ja".
     const tokyoLink = [
-      ...document.body.querySelectorAll<HTMLAnchorElement>('[role="tree"] a'),
+      ...list.querySelectorAll<HTMLAnchorElement>('a'),
     ].find(anchor => anchor.textContent?.includes('東京の天気'))!
     expect(tokyoLink.querySelector('[lang]')?.getAttribute('lang')).toBe('ja')
 
@@ -124,11 +145,16 @@ describe('notes folder view', () => {
     expect(app.router.currentRoute.value.query.view).toBeUndefined()
   })
 
-  it('expands top-level folders by default on small vaults, toggles folders, and supports expand/collapse all', async () => {
+  it('expands top-level folders by default on small vaults, toggles disclosure buttons, announces pinned notes, and supports expand/collapse all', async () => {
     const server = new FakeServer()
       .on('GET /api/v1/folders', {
         items: [
-          folderItem({ id: noteId, title: 'Overview', path: 'projects/overview' }),
+          folderItem({
+            id: noteId,
+            title: 'Overview',
+            path: 'projects/overview',
+            pinned: true,
+          }),
           folderItem({ id: deepId, title: 'Deep spec', path: 'projects/kioku/deep' }),
           folderItem({ id: otherId, title: 'Fact one', path: 'facts/one' }),
         ],
@@ -138,35 +164,46 @@ describe('notes folder view', () => {
       })
 
     await open('/notes?view=folders', server)
-    await vi.waitFor(() => expect(document.body.querySelector('[role="tree"]')).not.toBeNull())
+    await vi.waitFor(() => expect(document.body.querySelector('ul[aria-label="Notes by folder"]')).not.toBeNull())
 
     // Top-level folders are expanded; nested subfolder `kioku` starts collapsed.
-    expect(pageText()).toContain('Overview')
-    expect(pageText()).toContain('Fact one')
-    expect(pageText()).not.toContain('Deep spec')
+    expect(folderList().textContent).toContain('Overview')
+    expect(folderList().textContent).toContain('Fact one')
+    expect(folderList().textContent).not.toContain('Deep spec')
 
-    // Expanding nested folder reveals deep note.
-    document.body.querySelector<HTMLButtonElement>('button[aria-label="kioku, 1 note"]')!.click()
-    await vi.waitFor(() => expect(pageText()).toContain('Deep spec'))
+    // Pinned note exposes sr-only text for screen readers.
+    const overviewLink = [
+      ...folderList().querySelectorAll<HTMLAnchorElement>('a'),
+    ].find(anchor => anchor.textContent?.includes('Overview'))!
+    expect(overviewLink.querySelector('.sr-only')?.textContent).toBe('Pinned')
+
+    // Expanding nested folder reveals deep note and updates aria-expanded + aria-controls target.
+    const kiokuBtn = document.body.querySelector<HTMLButtonElement>('button[aria-label="kioku, 1 note"]')!
+    expect(kiokuBtn.getAttribute('aria-expanded')).toBe('false')
+    kiokuBtn.click()
+    await vi.waitFor(() => expect(folderList().textContent).toContain('Deep spec'))
+    expect(kiokuBtn.getAttribute('aria-expanded')).toBe('true')
+    expect(document.getElementById(kiokuBtn.getAttribute('aria-controls')!)?.textContent).toContain('Deep spec')
 
     // Collapse all hides all notes inside folders.
     document.body.querySelector<HTMLButtonElement>('button[aria-label="Collapse all folders"]')!.click()
-    await vi.waitFor(() => expect(pageText()).not.toContain('Overview'))
-    expect(pageText()).not.toContain('Fact one')
-    expect(pageText()).not.toContain('Deep spec')
+    await vi.waitFor(() => expect(folderList().textContent).not.toContain('Overview'))
+    expect(folderList().textContent).not.toContain('Fact one')
+    expect(folderList().textContent).not.toContain('Deep spec')
 
     // Expand all reveals every folder including nested ones.
     document.body.querySelector<HTMLButtonElement>('button[aria-label="Expand all folders"]')!.click()
-    await vi.waitFor(() => expect(pageText()).toContain('Deep spec'))
-    expect(pageText()).toContain('Overview')
-    expect(pageText()).toContain('Fact one')
+    await vi.waitFor(() => expect(folderList().textContent).toContain('Deep spec'))
+    expect(folderList().textContent).toContain('Overview')
+    expect(folderList().textContent).toContain('Fact one')
   })
 
-  it('starts collapsed on large vaults with many top-level folders, auto-expands the open note ancestors, and respects manual collapse', async () => {
+  it('starts collapsed when items exceed 50 even with few top-level folders, auto-expands the open note ancestors, and respects manual collapse', async () => {
+    // 3 top-level folders (<= 8) with 60 notes (> 50): must start collapsed under && condition.
     const items: FolderNoteSummary[] = []
-    for (let folderIndex = 0; folderIndex < 10; folderIndex++) {
-      for (let noteIndex = 0; noteIndex < 6; noteIndex++) {
-        const id = `01JD00000000000000000${String(folderIndex * 10 + noteIndex).padStart(5, '0')}`
+    for (let folderIndex = 0; folderIndex < 3; folderIndex++) {
+      for (let noteIndex = 0; noteIndex < 20; noteIndex++) {
+        const id = `01JD00000000000000000${String(folderIndex * 20 + noteIndex).padStart(5, '0')}`
         items.push(folderItem({
           id,
           title: `Note ${folderIndex}-${noteIndex}`,
@@ -175,7 +212,7 @@ describe('notes folder view', () => {
       }
     }
     const target = items[0]!
-    const another = items[12]!
+    const another = items[40]!
     const server = new FakeServer()
       .on('GET /api/v1/folders', {
         items,
@@ -191,15 +228,15 @@ describe('notes folder view', () => {
       })
 
     const app = await open(`/notes/${target.id}?view=folders`, server)
-    const tree = () => document.body.querySelector('[role="tree"]')!.textContent ?? ''
-    await vi.waitFor(() => expect(tree()).toContain(target.title))
+    const listText = () => folderList().textContent ?? ''
+    await vi.waitFor(() => expect(listText()).toContain(target.title))
     // Unrelated top-level folders stay collapsed.
-    expect(tree()).not.toContain(another.title)
+    expect(listText()).not.toContain(another.title)
 
     // User manually collapses dir-0; it stays collapsed for the same open note.
-    document.body.querySelector<HTMLButtonElement>('button[aria-label="dir-0, 6 notes"]')!.click()
-    await vi.waitFor(() => expect(tree()).not.toContain('sub-0'))
-    expect(tree()).not.toContain(target.title)
+    document.body.querySelector<HTMLButtonElement>('button[aria-label="dir-0, 20 notes"]')!.click()
+    await vi.waitFor(() => expect(listText()).not.toContain('sub-0'))
+    expect(listText()).not.toContain(target.title)
 
     // Navigating to a note in dir-2 auto-expands dir-2 and dir-2/sub-2.
     await app.router.push({
@@ -207,7 +244,45 @@ describe('notes folder view', () => {
       params: { id: another.id },
       query: { view: 'folders' },
     })
-    await vi.waitFor(() => expect(tree()).toContain(another.title))
+    await vi.waitFor(() => expect(listText()).toContain(another.title))
+  })
+
+  it('resets expansion state when non-sort filters change so filtered folders re-evaluate smart defaults', async () => {
+    const server = new FakeServer()
+      .on('GET /api/v1/folders', {
+        items: [
+          folderItem({ id: noteId, title: 'Overview', path: 'projects/overview' }),
+          folderItem({ id: otherId, title: 'Fact one', path: 'facts/one' }),
+        ],
+        collections: [],
+        total: 2,
+        truncated: false,
+      })
+      .on('GET /api/v1/folders', {
+        items: [
+          folderItem({ id: noteId, title: 'Overview', path: 'projects/overview' }),
+        ],
+        collections: [],
+        total: 1,
+        truncated: false,
+      })
+
+    const app = await open('/notes?view=folders', server)
+    await vi.waitFor(() => expect(folderList().textContent).toContain('Overview'))
+
+    // Manually collapse everything.
+    document.body.querySelector<HTMLButtonElement>('button[aria-label="Collapse all folders"]')!.click()
+    await vi.waitFor(() => expect(folderList().textContent).not.toContain('Overview'))
+
+    // Applying path_prefix filter resets expansion state and expands matching top-level folder.
+    const prefixInput = document.body.querySelector<HTMLInputElement>('input[aria-label="Folder"]')!
+    prefixInput.value = 'projects/'
+    prefixInput.dispatchEvent(new Event('input'))
+    await settle()
+    await app.wrapper.find('form[aria-label="Filter notes"]').trigger('submit')
+
+    await vi.waitFor(() => expect(server.callsTo('GET /api/v1/folders')).toHaveLength(2))
+    await vi.waitFor(() => expect(folderList().textContent).toContain('Overview'))
   })
 
   it('steps through only visible tree notes with ArrowDown and ArrowUp, and ignores them on note-edit', async () => {
