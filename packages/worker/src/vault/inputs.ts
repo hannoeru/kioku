@@ -110,6 +110,13 @@ export const graphInputSchema = z.strictObject({
   include_unresolved: z.boolean().default(false),
 })
 
+export const foldersInputSchema = z.strictObject({
+  path_prefix: pathPrefixSchema.optional(),
+  type: noteTypeSchema.optional(),
+  status: asList(noteStatusSchema).default(['active']),
+  sort: z.enum(listSorts).default('updated'),
+})
+
 export function semanticTexts(input: { query?: string, searches?: readonly SubSearch[] }): string[] {
   return input.query === undefined
     ? (input.searches ?? []).filter(item => item.type !== 'lex').map(item => item.query)
@@ -196,9 +203,11 @@ export type UnarchiveInput = z.input<typeof unarchiveInputSchema>
 export type UnarchiveManyInput = z.input<typeof unarchiveManyInputSchema>
 export type AuditInput = z.input<typeof auditInputSchema>
 export type GraphInput = z.input<typeof graphInputSchema>
+export type FoldersInput = z.input<typeof foldersInputSchema>
 
 export type ListParams = z.output<typeof listInputSchema>
 export type SearchParams = z.output<typeof searchInputSchema>
 export type ContextParams = z.output<typeof contextInputSchema>
 export type AuditParams = z.output<typeof auditInputSchema>
 export type GraphParams = z.output<typeof graphInputSchema>
+export type FoldersParams = z.output<typeof foldersInputSchema>

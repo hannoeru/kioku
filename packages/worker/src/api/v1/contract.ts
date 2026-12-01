@@ -3,6 +3,7 @@ import type { SnapshotSummary } from '../../ops/snapshot'
 import type { NoteLang } from '../../search/key'
 import type { EditResult, ForgetResult, ReadNote, UnarchiveResult, WriteResult } from '../../vault'
 import type { Collection } from '../../vault/collections'
+import type { FolderNoteSummary, FoldersResult } from '../../vault/folders'
 import type { Graph } from '../../vault/graph'
 import type { NoteSummary, SearchResult } from '../../vault/recall'
 import type { BackupSettings, GithubBackupRun, GithubBackupStatus } from '../../vault/settings'
@@ -43,6 +44,17 @@ export interface ListNotesResponse {
   items: NoteSummary[]
   next_cursor: string | null
 }
+
+// GET /folders. Lightweight list of matching notes (up to FOLDERS_NOTES_MAX) for the dashboard folder tree,
+// with the vault's collection names and the total count of matching notes.
+export const foldersQuery = z.strictObject({
+  status: noteStatusSchema.default('active'),
+  type: noteTypeSchema.optional(),
+  path_prefix: pathPrefixSchema.optional(),
+  sort: z.enum(['updated', 'created', 'title']).default('updated'),
+})
+export type { FolderNoteSummary }
+export type FoldersResponse = FoldersResult
 
 // GET /search
 export const searchNotesQuery = z.strictObject({
@@ -255,6 +267,7 @@ export interface ImportResult {
   skipped: { path: string, reason: 'tombstoned' | 'rejected' | 'duplicate' | 'invalid', message: string }[]
 }
 
+export { FOLDERS_NOTES_MAX } from '../../vault/folders'
 export { GRAPH_NODES_MAX } from '../../vault/graph'
 // GET /snapshots: every snapshot in R2, newest first. A nightly snapshot is <YYYY-MM-DD>.zip, a snapshot taken from
 // POST /snapshots is <YYYY-MM-DD>T<HHMMSS>Z.zip.

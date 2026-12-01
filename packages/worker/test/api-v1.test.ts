@@ -64,6 +64,7 @@ const id = zeroId
 const readRoutes = [
   '/session',
   `/notes`,
+  `/folders`,
   `/search?q=anything`,
   `/graph`,
   `/notes/${id}`,

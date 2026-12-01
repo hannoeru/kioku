@@ -6,9 +6,10 @@ import type { ReconcilePage, RepairInput, RowPage, SnapshotTable } from './ops/m
 import type { ChunksInput, ChunksResult } from './vault/chunks'
 import type { Collection, CollectionFileResult, CollectionFilesInput, CollectionPlan, CollectionPlanInput, CollectionPutInput, CollectionPutResult, CollectionRemoveInput } from './vault/collections'
 import type { VaultWriter } from './vault/commit'
+import type { FoldersResult } from './vault/folders'
 import type { Graph } from './vault/graph'
 import type { ImportNoteInput, ImportNoteResult } from './vault/import'
-import type { AuditInput, ContextInput, EditInput, ForgetInput, GraphInput, ListInput, ReadInput, RestoreInput, SearchInput, UnarchiveInput, UnarchiveManyInput, WriteInput } from './vault/inputs'
+import type { AuditInput, ContextInput, EditInput, FoldersInput, ForgetInput, GraphInput, ListInput, ReadInput, RestoreInput, SearchInput, UnarchiveInput, UnarchiveManyInput, WriteInput } from './vault/inputs'
 import type { Actor, IndexJob, Note } from './vault/model'
 import type { ReadNote, ReadResult } from './vault/read'
 import type { ContextResult, NoteSummary, VaultSearch } from './vault/recall'
@@ -29,10 +30,11 @@ import { applyChunksInputSchema, chunkRows, replaceChunks, vectorStates, waiting
 import { collectionFilesInputSchema, collectionNameSchema, collectionNoteMessage, collectionOf, collectionPlanInputSchema, collectionPutInputSchema, collectionRemoveInputSchema, CollectionSync, readOnlyOf } from './vault/collections'
 import { changedFields, commitChange } from './vault/commit'
 import { applyEditOps } from './vault/edit-ops'
+import { listFolders } from './vault/folders'
 import { buildGraph } from './vault/graph'
 import { auditPage, versionSummaries } from './vault/history'
 import { importNoteInputSchema } from './vault/import'
-import { applyDerivedInputSchema, auditInputSchema, contextInputSchema, editInputSchema, forgetInputSchema, graphInputSchema, listInputSchema, noteIdSchema, readInputSchema, restoreInputSchema, searchInputSchema, unarchiveInputSchema, unarchiveManyInputSchema, versionSchema, writeInputSchema } from './vault/inputs'
+import { applyDerivedInputSchema, auditInputSchema, contextInputSchema, editInputSchema, foldersInputSchema, forgetInputSchema, graphInputSchema, listInputSchema, noteIdSchema, readInputSchema, restoreInputSchema, searchInputSchema, unarchiveInputSchema, unarchiveManyInputSchema, versionSchema, writeInputSchema } from './vault/inputs'
 import { actorSchema, NOTE_BODY_MAX_BYTES } from './vault/model'
 import { GLOB_NOTES_MAX, globMatcher, SKIPPED_PATHS_MAX, sliceBody } from './vault/read'
 import { buildContext, listNotes, noteLinks, searchVault } from './vault/recall'
@@ -648,6 +650,10 @@ export class VaultDurableObject extends DurableObject<Env> {
 
   graph(input: GraphInput): Graph {
     return buildGraph(this.ctx.storage.sql, parse(graphInputSchema, input))
+  }
+
+  folders(input: FoldersInput): FoldersResult {
+    return listFolders(this.ctx.storage.sql, parse(foldersInputSchema, input))
   }
 
   search(actor: Actor, input: SearchInput): VaultSearch {

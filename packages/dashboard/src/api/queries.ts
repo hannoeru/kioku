@@ -7,6 +7,7 @@ import { useApi } from './client'
 export const keys = {
   session: ['session'] as const,
   notes: ['notes'] as const,
+  folders: ['folders'] as const,
   search: ['search'] as const,
   graph: ['graph'] as const,
   note: (id: string) => ['note', id] as const,
@@ -55,6 +56,9 @@ export function useNoteChanged() {
     }),
     queryClient.invalidateQueries({
       queryKey: keys.notes,
+    }),
+    queryClient.invalidateQueries({
+      queryKey: keys.folders,
     }),
     queryClient.invalidateQueries({
       queryKey: keys.search,

@@ -4,7 +4,7 @@ import type { AuthBindings } from '../../auth/routes'
 import type { Session } from '../../auth/session'
 import type { TokenEntry } from '../../tokens/store'
 import type { Actor } from '../../vault/model'
-import type { ApiError, AuditResponse, ClientsResponse, CreateNoteResponse, CreateTokenResponse, DriftReport, EditNoteResponse, ForgetNoteResponse, GraphResponse, HealthResponse, ListNotesResponse, NoteResponse, NoteVersionResponse, RestoreNoteResponse, SearchNotesResponse, SessionResponse, StatusResponse, TokensResponse, TokenSummary, UnarchiveNoteResponse, VersionsResponse } from './contract'
+import type { ApiError, AuditResponse, ClientsResponse, CreateNoteResponse, CreateTokenResponse, DriftReport, EditNoteResponse, FoldersResponse, ForgetNoteResponse, GraphResponse, HealthResponse, ListNotesResponse, NoteResponse, NoteVersionResponse, RestoreNoteResponse, SearchNotesResponse, SessionResponse, StatusResponse, TokensResponse, TokenSummary, UnarchiveNoteResponse, VersionsResponse } from './contract'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { parseSignInConfig } from '../../auth/config'
@@ -20,7 +20,7 @@ import { vaultHealth } from '../health'
 import { importFiles, readImportBody } from '../import'
 import { backupRoutes } from './backups'
 import { listClients, revokeClient } from './clients'
-import { auditQuery, createNoteBody, createTokenBody, CSRF_HEADER, editNoteBody, forgetNoteBody, graphQuery, listNotesQuery, restoreNoteBody, searchNotesQuery, unarchiveNoteBody } from './contract'
+import { auditQuery, createNoteBody, createTokenBody, CSRF_HEADER, editNoteBody, foldersQuery, forgetNoteBody, graphQuery, listNotesQuery, restoreNoteBody, searchNotesQuery, unarchiveNoteBody } from './contract'
 import { ApiFailure, toApiFailure } from './errors'
 
 export interface V1 {
@@ -114,6 +114,12 @@ export function apiV1Routes(publicOrigin: string) {
     const query = parsed(listNotesQuery, c.req.query())
     const page = await vaultStub(c.env).list(actorFor(c.get('session')), query)
     return c.json(page satisfies ListNotesResponse)
+  })
+
+  app.get('/folders', async (c) => {
+    const query = parsed(foldersQuery, c.req.query())
+    const folders = await vaultStub(c.env).folders(query)
+    return c.json(folders satisfies FoldersResponse)
   })
 
   app.get('/search', async (c) => {
