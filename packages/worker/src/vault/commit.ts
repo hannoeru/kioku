@@ -28,7 +28,7 @@ export interface CommitPlan<R> {
   op: string
   summaryPrefix: string
   // Runs in the transaction on the current note, because other requests can run during the hash. A result stops the commit.
-  recheck: (current: Note | undefined) => R | undefined
+  recheck: (current: Note | undefined, contentHash: string | undefined) => R | undefined
   afterUpdate?: (updated: Note) => void
 }
 
@@ -40,7 +40,7 @@ export async function commitChange<R>(writer: VaultWriter, actor: Actor, note: N
     : change
   const outcome = writer.storage.transactionSync(() => {
     const current = writer.store.byId(note.id)
-    const stop = plan.recheck(current)
+    const stop = plan.recheck(current, hashed.contentHash)
     if (stop !== undefined)
       return { stop }
     const committed = writer.store.update(current!, hashed, actor, plan.op, `${plan.summaryPrefix}changed ${changeSummary(hashed)}`)

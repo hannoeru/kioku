@@ -15,7 +15,7 @@ interface NoteListEntry {
   tags?: string[]
   pinned?: boolean
   snippet?: string[]
-  lang?: NoteLang | null
+  lang: NoteLang | null
 }
 
 const props = defineProps<{ item: NoteListEntry, to: RouteLocationRaw, selected?: boolean }>()

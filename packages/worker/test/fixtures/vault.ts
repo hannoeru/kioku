@@ -23,8 +23,7 @@ export function openVault(): DurableObjectStub<VaultDurableObject> {
   return vaultStub(env)
 }
 
-// Deletes the storage of the vault and migrates it again in the same instance, which keeps no state outside storage.
-// An abort also resets the vault, but workerd on Linux logs each abort as an uncaught outputGateBroken exception.
+// An abort would reset the vault, but workerd on Linux logs each abort as an uncaught outputGateBroken exception.
 export async function emptyVault(): Promise<void> {
   await runInDurableObject(vaultStub(env), async (_instance, state) => {
     await state.storage.deleteAll()

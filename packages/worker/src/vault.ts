@@ -427,18 +427,15 @@ export class VaultDurableObject extends DurableObject<Env> {
 
   private async commitEdit(who: Actor, note: Note, ifVersion: number, change: NoteChange, op: 'edit' | 'restore', summaryPrefix: string): Promise<EditResult> {
     this.refuseCollectionPath(change.path)
-    const hash = change.title !== undefined || change.body !== undefined
-      ? await contentHash(change.title ?? note.title, change.body ?? note.body)
-      : note.content_hash
     const committed = await commitChange<EditResult>(this.writer, who, note, change, {
       op,
       summaryPrefix,
-      recheck: (current) => {
+      recheck: (current, hash) => {
         if (!current)
           throw new Error(`note ${note.id} does not exist`)
         if (current.version !== ifVersion)
           return conflict(current)
-        const tombstone = hash === current.content_hash
+        const tombstone = hash === undefined || hash === current.content_hash
           ? undefined
           : this.store.tombstone(hash)
         return tombstone && { status: 'tombstoned', ...tombstone }
