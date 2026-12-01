@@ -9,6 +9,7 @@ An agent changes a note only against the version it read. A user can archive a n
 - `forget-unconfirmed` without `confirm: true` does nothing.
 - `forget-delete` with confirm deletes the note and reports residual copies with dates.
 - `tombstone` rejects a re-write of deleted content with `status: tombstoned`.
+- `edit-tombstone` refuses an edit that gives another note the title and body of a deleted note, with `status: tombstoned`, and writes nothing.
 
 ## How to get to it (user POV)
 
@@ -24,7 +25,8 @@ Preconditions:
 - **Edit.** Run `$V mcp $RUN memory_edit "{\"id\":\"$ID\",\"if_version\":1,\"ops\":[{\"op\":\"append\",\"text\":\"\\n- [tradeoff] Vault size is bounded\"}]}"`. The result has `status: "updated"` and `version: 2`. A following `memory_read` shows the tradeoff line.
 - **Unconfirmed forget.** Write a throwaway note and keep its id as `$DEL`. Run `$V mcp $RUN memory_forget "{\"ids\":[\"$DEL\"],\"mode\":\"delete\",\"reason\":\"verify\"}"`. The result has `status: "not_confirmed"`, and `memory_read` still returns the note.
 - **Delete.** Run the same call with `"confirm":true`. The result has `status: "done"`, `results[0].result: "deleted"`, and `residual_copies` dates 30 days ahead.
-- **Tombstone.** Write the same title and body again with `"on_duplicate":"create"`. The result has `status: "tombstoned"`, with `reason: verify`.
+- **Tombstone.** Write the same title and body again with `"on_duplicate":"create"`. The result has `status: "tombstoned"` and `deleted_at`, and the message ends with `(reason: verify). Do not write it again unless the user asks.`
+- **Edit tombstone.** Write a note `{"title":"Scratch","body":"tmp","type":"note"}` and keep its id as `$B`. Run `$V mcp $RUN memory_edit` on `$B` with `if_version` 1 and the ops `set_frontmatter` (the deleted title) and `find_replace` (`tmp` to the deleted body). The result has `status: "tombstoned"`, `id: $B` and `deleted_at`, and no `isError`. `memory_read` still shows `$B` at version 1 with the title `Scratch`.
 
 ## Gotchas
 
