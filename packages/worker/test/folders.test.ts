@@ -1,7 +1,9 @@
 import type { VaultDurableObject } from '../src/vault'
+import type { listSorts } from '../src/vault/inputs'
 import { runInDurableObject } from 'cloudflare:test'
 import { describe, expect, it } from 'vitest'
-import { FOLDERS_NOTES_MAX } from '../src/vault/folders'
+import { FOLDERS_NOTES_MAX, foldersQueries } from '../src/vault/folders'
+import { foldersInputSchema } from '../src/vault/inputs'
 import { origin } from './fixtures/mcp'
 import { api, dashboard, sessionBrowser } from './fixtures/session'
 import { actor, created, note, openVault, rejection } from './fixtures/vault'
@@ -21,16 +23,23 @@ async function seedPastCap(vault: Stub): Promise<void> {
       const id = `n${String(index).padStart(5, '0')}`
       state.storage.sql.exec(
         `INSERT INTO notes (id, path, title, type, status, body, version, content_hash, created_at, updated_at)
-         VALUES (?, ?, ?, 'fact', 'active', '', 1, ?, ?, ?)`,
+         VALUES (?, ?, ?, 'fact', ?, '', 1, ?, ?, ?)`,
         id,
         `bulk/${id}`,
         `Bulk ${id}`,
+        'active',
         id,
         now,
         now,
       )
     }
   })
+}
+
+async function listPlan(vault: Stub, sort: typeof listSorts[number]): Promise<string[]> {
+  const { list } = foldersQueries(foldersInputSchema.parse({ sort }))
+  return runInDurableObject(vault, (_instance, state) =>
+    state.storage.sql.exec<{ detail: string }>(`EXPLAIN QUERY PLAN ${list.query}`, ...list.params).toArray().map(row => row.detail))
 }
 
 async function seed(vault: Stub) {
@@ -196,19 +205,29 @@ describe('vault folders', () => {
     expect(result.items.map(item => item.path)).toEqual(['alpha-docs/guide'])
   })
 
-  it(`answers in under 200 ms with ${FOLDERS_NOTES_MAX + 1} notes, so the vault is not held by the folders list`, async () => {
+  it.each([
+    { sort: 'updated', index: 'notes_updated' },
+    { sort: 'created', index: 'notes_created' },
+  ] as const)('reads the $sort list in the order of the $index index, in one scan of notes and with no sort step', async ({ sort, index }) => {
     const vault = openVault()
     await seedPastCap(vault)
-    await vault.folders({})
 
-    for (const input of [
-      {},
-      { status: 'archived' as const },
-    ]) {
-      const start = performance.now()
-      await vault.folders(input)
-      expect(performance.now() - start, JSON.stringify(input)).toBeLessThan(200)
-    }
+    const plan = await listPlan(vault, sort)
+
+    expect(plan.filter(step => step.startsWith('SCAN notes'))).toEqual([`SCAN notes USING INDEX ${index}`])
+    expect(plan.filter(step => step.includes('TEMP B-TREE'))).toEqual([])
+    expect(plan.filter(step => step.includes('CORRELATED'))).toEqual([])
+  })
+
+  it('reads the title list in one scan of notes and sorts it once, because no index orders titles without case', async () => {
+    const vault = openVault()
+    await seedPastCap(vault)
+
+    const plan = await listPlan(vault, 'title')
+
+    expect(plan.filter(step => step.startsWith('SCAN notes'))).toEqual(['SCAN notes'])
+    expect(plan.filter(step => step.includes('TEMP B-TREE'))).toEqual(['USE TEMP B-TREE FOR ORDER BY'])
+    expect(plan.filter(step => step.includes('CORRELATED'))).toEqual([])
   })
 
   it(`caps items at ${FOLDERS_NOTES_MAX} and reports total and truncated`, async () => {
