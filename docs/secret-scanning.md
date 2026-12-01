@@ -31,7 +31,7 @@ These values are placeholders for all rules: `true`, `false`, `null` and similar
 
 ### Cost bound
 
-JavaScript regular expressions backtrack. Gitleaks uses Go's RE2, which does not. To keep the scan linear, each quantifier in the rules has an upper limit, and the character classes next to each other do not overlap where backtracking could repeat. The tests scan 64 KB inputs that target each rule (repeated prefixes, private key headers with no key, keys with no separator, JWT segments with no end) and require each scan to finish in less than 500 ms. Catastrophic backtracking on 64 KB takes seconds, so the bound catches it, and it leaves room for a loaded CI machine. In local runs, the slowest input takes approximately 7 ms.
+JavaScript regular expressions backtrack. Gitleaks uses Go's RE2, which does not. To keep the scan linear, each quantifier in the rules has an upper limit, and the character classes next to each other do not overlap where backtracking could repeat. Each rule is a regular expression literal, so `pnpm lint` checks it with `regexp/no-super-linear-backtracking` and refuses a rule that can backtrack. The `performance` tests in `packages/worker/test/secrets.test.ts` also scan 64 KB inputs that target each rule (repeated prefixes, private key headers with no key, keys with no separator, JWT segments with no end). They do not measure time, because a loaded CI machine can make a correct scan slow.
 
 ## Rules
 
@@ -97,7 +97,7 @@ Source: gitleaks `config/gitleaks.toml` at commit `5f6ec56cfa6f8c67648d863582c7a
 
 1. Find the rule in the current gitleaks `config/gitleaks.toml` if it has one. Copy its regular expression, keywords and entropy, and record the gitleaks rule id in `source`. If gitleaks has no rule, use `source: 'kioku'`.
 2. Add the rule to `SECRET_RULES` in `packages/worker/src/secrets/rules.ts`. Put it before the generic assignment rules, so that it wins when both match.
-   - Use a token rule when the secret has its own prefix or shape. Put the secret in capture group 1. Use `(?![\w-])` instead of the gitleaks end group.
+   - Use a token rule when the secret has its own prefix or shape. Write its `pattern` as a regular expression literal with the `d` and `g` flags. Put the secret in capture group 1. Use `(?![\w-])` instead of the gitleaks end group.
    - Use an assignment rule when only the key tells you that the value is a secret. Give a `key` expression and a `value` expression for the full value.
    - Write the keywords in lowercase.
    - Give each quantifier an upper limit, and do not put a quantified class next to a class that matches the same characters.
