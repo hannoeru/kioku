@@ -53,6 +53,7 @@ The Worker embeds the semantic texts of the search with bge-m3 in one Workers AI
 1. Read the vector of each chunk of the notes that pass the filters of the search: `status`, `type`, `path_prefix`, `tags` and `since`. The filters are SQL on the `notes` table, the same as for keyword search. The scan reads each chunk row once for all query vectors.
 2. Score each chunk by cosine similarity with each query vector. Keep the best chunk of each note for each query vector. The best of these chunks gives the snippet of a hit that keyword search did not find.
 3. For each query vector, keep the 100 best notes, drop the notes that score below `RANKING.vectorMinScore` (0.4), and fuse the rest with the keyword lists as one vector list.
+4. A note that gets no vectors (a `task` or an `archived` note) cannot be in a vector list. So its fused score is the score of its keyword lists only, multiplied by the total weight of all the lists divided by the weight of the keyword lists. Without this factor, a task that is first in the word and the trigram list (2/6) ranks below each of the first 6 vector hits (4/11 or more) ([eval.md](eval.md#calibration)).
 
 The scan is exact. There is no approximate index, so the tests run the same code as production. Semantic dedup in `memory_write` uses the same scan over the active notes.
 

@@ -1,6 +1,10 @@
 import type { NoteFilter, VectorHit } from '../search/search'
 import { EMBEDDING_DIMENSIONS } from './embed'
 
+export function getsVectors(table: string): string {
+  return `${table}.type <> 'task' AND ${table}.status <> 'archived'`
+}
+
 export function unitVector(values: readonly number[]): Float32Array {
   if (values.length !== EMBEDDING_DIMENSIONS)
     throw new Error(`a vector has ${EMBEDDING_DIMENSIONS} values, not ${values.length}`)

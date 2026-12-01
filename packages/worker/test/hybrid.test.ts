@@ -101,6 +101,18 @@ describe('memory_search with a plain query', () => {
     expect(result.structuredContent.notice, 'keywordOnly has no vectors').toBe('1 note has no vectors yet, so search by meaning can miss it.')
   })
 
+  it('scales the keyword score of a note that gets no vectors by the share of the keyword lists, so a task can beat a vector-only hit', async () => {
+    const connection = await writer()
+    const both = await write(connection, 'Release steps for the CLI', 'Tag, build, publish.')
+    const task = await write(connection, 'Where the docs live', 'The release steps live in RELEASING.md.', { type: 'task' })
+    const vectorOnly = await write(connection, 'Publishing a new version', `${FILLER}\n\n## Publishing\n\nBump the version, tag it and push the tag.\nThen write the notes.`)
+    await indexVectors(both, ['Release steps for the CLI\nTag, build, publish.'])
+    await indexChunks(vectorOnly, ['unrelated words', 'release steps'])
+    const result = await tool(connection, 'memory_search', { query: 'release steps' })
+    // task: rank 2 in the two BM25 lists, 2/7, times (2.5 + 4) / 2.5 for the keyword weights 1, 1 and 0.5 and the vector weight 4, beats vectorOnly: 4/6.
+    expect(ids(result)).toEqual([both.id, task.id, vectorOnly.id])
+  })
+
   it('takes the snippet of a vector-only hit from the body lines of its best chunk, with their line', async () => {
     const connection = await writer()
     const { vectorOnly, keywordOnly } = await releaseNotes(connection)
