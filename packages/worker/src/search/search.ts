@@ -192,7 +192,7 @@ export function searchNotes(sql: SqlStorage, plan: SearchPlan, options: SearchOp
   if (plan.keyword.length === 0 && plan.vectors.length === 0)
     return []
 
-  const vectorHits = nearestNotes(sql, plan.vectors.map(({ vector }) => vector), filter, VECTOR_LIST_LIMIT)
+  const vectorHits = nearestNotes(sql, plan.vectors.map(({ vector }) => vector), { where: `(${filter.where}) AND ${getsVectors('notes')}`, params: filter.params }, VECTOR_LIST_LIMIT)
     .map(hits => hits.filter(hit => hit.score >= RANKING.vectorMinScore))
   const keywordRuns = plan.keyword.map(({ plan: keywords, weight }) => ({
     weight,

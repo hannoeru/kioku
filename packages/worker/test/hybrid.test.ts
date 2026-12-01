@@ -228,6 +228,19 @@ describe('memory_search with typed searches', () => {
     expect(ids(result)).toEqual([vectorOnly.id, both.id])
   })
 
+  it('leaves out the old chunk vectors of a note that became a task before the Queue removed them', async () => {
+    const connection = await writer()
+    const { both, vectorOnly } = await releaseNotes(connection)
+    const task = await write(connection, 'Release steps as a task', 'Do the release.', { type: 'task' })
+    await indexVectors(task, ['release steps'])
+    const result = await tool(connection, 'memory_search', {
+      searches: [
+        { type: 'vec', query: 'release steps' },
+      ],
+    })
+    expect(ids(result)).toEqual([vectorOnly.id, both.id])
+  })
+
   it('embeds every vec and hyde text in one Workers AI call', async () => {
     const connection = await writer()
     const { ai, calls } = recordingAi()
