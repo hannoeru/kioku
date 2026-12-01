@@ -1,7 +1,7 @@
 import type { ReconcileNote } from '../ops/model'
 import { z } from 'zod'
 import { EMBEDDING_DIMENSIONS } from '../semantic/embed'
-import { vectorBlob } from '../semantic/vectors'
+import { getsVectors, vectorBlob } from '../semantic/vectors'
 import { noteIdSchema } from './inputs'
 
 export interface ChunkRow {
@@ -12,7 +12,7 @@ export interface ChunkRow {
   embedded_version: number | null
 }
 
-const GETS_VECTORS = `n.type <> 'task' AND n.status <> 'archived'`
+const GETS_VECTORS = getsVectors('n')
 
 const VECTORS_CURRENT = `CASE WHEN ${GETS_VECTORS}
   THEN EXISTS (SELECT 1 FROM chunks c WHERE c.note_id = n.id)

@@ -2,7 +2,7 @@ import type { NoteType } from '../markdown/note'
 import type { FtsTable } from './fts'
 import type { RankedList } from './fuse'
 import type { FtsFragment, KeywordPlan } from './query'
-import { nearestNotes } from '../semantic/vectors'
+import { getsVectors, nearestNotes } from '../semantic/vectors'
 import { boost, RANKING, reciprocalRankFusion, searchWeight } from './fuse'
 import { searchKey } from './key'
 import { keywordTerms, lexKeywords, plainKeywords } from './query'
@@ -173,6 +173,10 @@ function keywordLists(sql: SqlStorage, plan: KeywordPlan, filter: NoteFilter, ti
   ]
 }
 
+function totalWeight(lists: RankedList[]): number {
+  return lists.reduce((sum, list) => sum + list.weight, 0)
+}
+
 interface CandidateRow extends Record<string, SqlStorageValue> {
   id: string
   title: string
@@ -180,6 +184,7 @@ interface CandidateRow extends Record<string, SqlStorageValue> {
   pinned: number
   updated_at: string
   exact: number
+  has_vectors: number
 }
 
 export function searchNotes(sql: SqlStorage, plan: SearchPlan, options: SearchOptions = {}): SearchHit[] {
@@ -187,20 +192,26 @@ export function searchNotes(sql: SqlStorage, plan: SearchPlan, options: SearchOp
   if (plan.keyword.length === 0 && plan.vectors.length === 0)
     return []
 
-  const vectorHits = nearestNotes(sql, plan.vectors.map(({ vector }) => vector), filter, VECTOR_LIST_LIMIT)
+  const vectorHits = nearestNotes(sql, plan.vectors.map(({ vector }) => vector), { where: `(${filter.where}) AND ${getsVectors('notes')}`, params: filter.params }, VECTOR_LIST_LIMIT)
     .map(hits => hits.filter(hit => hit.score >= RANKING.vectorMinScore))
   const keywordRuns = plan.keyword.map(({ plan: keywords, weight }) => ({
     weight,
     lists: keywordLists(sql, keywords, filter, titleOnly),
   }))
-  const lists: RankedList[] = [
-    ...keywordRuns.flatMap(({ weight, lists }) => lists.map(list => ({ ids: list.ids, weight: list.weight * weight }))),
-    ...vectorHits.map((hits, at) => ({
-      ids: hits.map(hit => hit.id),
-      weight: RANKING.vector * plan.vectors[at]!.weight,
-    })),
-  ]
-  const scores = reciprocalRankFusion(lists)
+  const keywordRanked = keywordRuns.flatMap(({ weight, lists }) => lists.map(list => ({ ids: list.ids, weight: list.weight * weight })))
+  const vectorRanked = vectorHits.map((hits, at) => ({
+    ids: hits.map(hit => hit.id),
+    weight: RANKING.vector * plan.vectors[at]!.weight,
+  }))
+  const scores = reciprocalRankFusion([
+    ...keywordRanked,
+    ...vectorRanked,
+  ])
+  const keywordScores = reciprocalRankFusion(keywordRanked)
+  const keywordWeight = totalWeight(keywordRanked)
+  const noVectorScale = keywordWeight > 0
+    ? (keywordWeight + totalWeight(vectorRanked)) / keywordWeight
+    : 1
   const keywordIds = new Set(keywordRuns.flatMap(({ lists }) => lists.flatMap(list => list.ids)))
   const bestChunks = new Map<string, VectorHit>()
   for (const hit of vectorHits.flat()) {
@@ -209,7 +220,7 @@ export function searchNotes(sql: SqlStorage, plan: SearchPlan, options: SearchOp
       bestChunks.set(hit.id, hit)
   }
   const rows = sql.exec<CandidateRow>(
-    `SELECT id, title, type, pinned, updated_at,
+    `SELECT id, title, type, pinned, updated_at, ${getsVectors('notes')} AS has_vectors,
        (title_key IN (SELECT value FROM json_each(?3)) OR topic_key COLLATE NOCASE IN (SELECT value FROM json_each(?1))) AS exact
      FROM notes
      WHERE (id IN (SELECT value FROM json_each(?2))
@@ -227,7 +238,9 @@ export function searchNotes(sql: SqlStorage, plan: SearchPlan, options: SearchOp
   return rows
     .map((row) => {
       const exact = row.exact === 1
-      const fused = (scores.get(row.id) ?? 0) + (exact
+      const fused = (row.has_vectors === 1
+        ? scores.get(row.id) ?? 0
+        : (keywordScores.get(row.id) ?? 0) * noVectorScale) + (exact
         ? RANKING.exactMatch
         : 0)
       return {

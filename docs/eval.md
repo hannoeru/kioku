@@ -136,9 +136,31 @@ These numbers were measured with real bge-m3 vectors and an exact cosine ranking
 | hybrid with the first weights, before | 0.744 | 0.718 | 0.707 | 0.683 |
 | hybrid with the first weights, with stopwords dropped | 0.883 | 0.839 | 0.845 | 0.839 |
 
-**Weights.** The grid had 240 weight sets. The best sets form a flat region with the vector list at about 4 to 12 times the weight of each keyword list and k = 5 or 10. Kioku uses keyword 1, vector 4, k = 5 and `vectorMinScore` 0.4. On the tune set this gives R@5 0.951 and MRR 0.915. On the held-out queries it gives R@5 0.897 and MRR 0.907, against 0.845 and 0.839 for the first weights with stopwords dropped, and 0.879 and 0.853 for vector-only. The vector list needs the larger weight because a query adds up to three keyword lists (word BM25, trigram BM25 and bigram BM25) and only one vector list.
+**Weights.** Without k = 3, the grid has 240 weight sets. The best sets form a flat region with the vector list at about 4 to 12 times the weight of each keyword list and k = 5 or 10. The grid picked keyword 1, vector 4, k = 5 and `vectorMinScore` 0.4. On the tune set this gives R@5 0.951 and MRR 0.915. On the held-out queries it gives R@5 0.897 and MRR 0.907, against 0.845 and 0.839 for the first weights with stopwords dropped, and 0.879 and 0.853 for vector-only. The vector list needs the larger weight because a query adds up to three keyword lists (word BM25, trigram BM25 and bigram BM25) and only one vector list.
+
+**Rank constant.** After the factor for notes without vectors (below), a lower k ranks the first vector hit of a cross-lingual query above a note that is a little lower in the vector list but first in an English keyword list. With keyword 1, vector 4 and `vectorMinScore` 0.4, on all 106 positive queries through the eval:
+
+| k | hybrid MRR | held-out hybrid MRR | typed MRR |
+| --- | --- | --- | --- |
+| 10 | 0.900 | 0.914 | 0.970 |
+| 5 | 0.914 | 0.914 | 0.975 |
+| 4 | 0.925 | 0.929 | 0.975 |
+| 3 | 0.929 | 0.929 | 0.975 |
+| 2 | 0.929 | 0.929 | 0.970 |
+| 1 | 0.929 | 0.929 | 0.970 |
+
+Recall@5 is the same for each k. Kioku uses k = 3, the highest k with the best hybrid MRR, because typed MRR drops from k = 2. Three cross-lingual queries move to rank 1: `when is my mom's birthday`, `when does my personal domain name expire` and `how often do I take piano lessons`. Hybrid cross-lingual MRR goes from 0.864 to 0.926, the same as vector-only.
 
 **Bigram weight.** The bigram list finds a substring of a Chinese or Japanese run, also inside a longer word, so it can rank a note that has the characters in another word. For `車検`, it finds `車検証` in the moving checklist, while the relevant note (`facts/car`) says "shaken inspection" in English. With the bigram list at the keyword weight 1, the first `lex` item of a typed search (factor 2) put that note first, and typed MRR on `short_ja` fell below hybrid (0.875 against 0.917), which fails the gate. Weights 0.5 and 0.25 gave the same results: every gate passes, and typed MRR over all positive queries is 0.947 (0.942 at weight 1). Kioku uses `bigram` 0.5, the larger weight, because the list is the only keyword list for a run that the segmenter splits into single characters.
+
+**Notes without vectors.** A `task` note gets no vectors, so only the keyword lists can rank it. With the vector list at 4 times the weight of a keyword list, each of the first 6 vector hits (4/11 or more) scores more than a task that is first in the word and the trigram list (2/6). For the cross-lingual query `when does my personal domain name expire`, the task `tasks/renew-domain` was first or second in the keyword lists and ninth in the hybrid result. Now the vault multiplies the keyword score of a note without vectors by the total weight of all the lists divided by the weight of the keyword lists, as if the note were at the same rank in the vector lists. This changed these numbers on all 106 positive queries:
+
+| Mode | R@5 before | R@5 after | MRR before | MRR after | Held-out MRR before | Held-out MRR after |
+| --- | --- | --- | --- | --- | --- | --- |
+| hybrid | 0.939 | 0.948 | 0.910 | 0.914 | 0.902 | 0.914 |
+| typed | 0.948 | 0.991 | 0.947 | 0.975 | 0.924 | 0.985 |
+
+The hybrid gain is the one query above (rank 9 to 2), which also raises hybrid cross-lingual R@5 from 0.907 to 0.944. The typed gain is larger, because the `lex` item of a paraphrase or cross-lingual query often names the words of the task: typed paraphrase and cross-lingual R@5 go to 1.000. Keyword-only and vector-only results do not change, because a search with one kind of list gets the factor 1. Negative queries keep the same false hits.
 
 **Vector score floor.** bge-m3 gives scores of about 0.4 to 0.55 to the nearest note of a question that no note answers, and some right answers score below 0.4 too. So a floor removes few false hits before it removes right answers:
 
@@ -255,24 +277,24 @@ qwen3 is better on cross-lingual queries and on typed recall. It is worse on the
 | Query kind | Queries | keyword R@5 | keyword MRR | vector R@5 | vector MRR | hybrid R@5 | hybrid MRR | typed R@5 | typed MRR |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | exact | 25 | 1.000 | 0.980 | 0.860 | 0.860 | 1.000 | 1.000 | 1.000 | 1.000 |
-| paraphrase | 26 | 0.462 | 0.380 | 0.923 | 0.873 | 0.885 | 0.853 | 0.923 | 0.904 |
-| cross_lingual | 27 | 0.259 | 0.209 | 0.889 | 0.926 | 0.907 | 0.850 | 0.907 | 0.944 |
+| paraphrase | 26 | 0.462 | 0.384 | 0.923 | 0.873 | 0.885 | 0.853 | 1.000 | 0.981 |
+| cross_lingual | 27 | 0.259 | 0.209 | 0.889 | 0.926 | 0.944 | 0.926 | 1.000 | 0.981 |
 | short_ja | 12 | 0.500 | 0.500 | 0.833 | 0.833 | 0.917 | 0.917 | 0.917 | 0.917 |
 | short_zh | 8 | 1.000 | 1.000 | 0.750 | 0.625 | 1.000 | 0.917 | 1.000 | 0.917 |
 | variant_zh | 8 | 1.000 | 1.000 | 1.000 | 0.938 | 1.000 | 1.000 | 1.000 | 1.000 |
-| all positive | 106 | 0.623 | 0.585 | 0.882 | 0.865 | 0.939 | 0.910 | 0.948 | 0.947 |
+| all positive | 106 | 0.623 | 0.586 | 0.882 | 0.865 | 0.948 | 0.929 | 0.991 | 0.975 |
 
 ### Held-out queries: hybrid and typed
 
 | Query kind | Queries | hybrid R@5 | hybrid MRR | typed R@5 | typed MRR |
 | --- | --- | --- | --- | --- | --- |
 | exact | 8 | 1.000 | 1.000 | 1.000 | 1.000 |
-| paraphrase | 8 | 0.750 | 0.771 | 0.875 | 0.813 |
-| cross_lingual | 9 | 0.833 | 0.846 | 0.833 | 0.889 |
+| paraphrase | 8 | 0.750 | 0.771 | 1.000 | 0.938 |
+| cross_lingual | 9 | 0.944 | 0.944 | 1.000 | 1.000 |
 | short_ja | 4 | 1.000 | 1.000 | 1.000 | 1.000 |
 | short_zh | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
 | variant_zh | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
-| all positive | 33 | 0.894 | 0.902 | 0.924 | 0.924 |
+| all positive | 33 | 0.924 | 0.929 | 1.000 | 0.985 |
 
 ### Negative queries (no relevant note)
 

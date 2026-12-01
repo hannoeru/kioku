@@ -95,10 +95,22 @@ describe('memory_search with a plain query', () => {
     const connection = await writer()
     const { both, keywordOnly, vectorOnly } = await releaseNotes(connection)
     const result = await tool(connection, 'memory_search', { query: 'release steps' })
-    // both: rank 1 in the two BM25 lists (weight 1) and rank 2 in the vector list (weight 4), with k = 5.
-    // vectorOnly: rank 1 in the vector list only, 4/6, beats keywordOnly: rank 2 in the two BM25 lists, 2/7.
+    // both: rank 1 in the two BM25 lists (weight 1) and rank 2 in the vector list (weight 4), with k = 3.
+    // vectorOnly: rank 1 in the vector list only, 4/4, beats keywordOnly: rank 2 in the two BM25 lists, 2/5.
     expect(ids(result)).toEqual([both.id, vectorOnly.id, keywordOnly.id])
     expect(result.structuredContent.notice, 'keywordOnly has no vectors').toBe('1 note has no vectors yet, so search by meaning can miss it.')
+  })
+
+  it('scales the keyword score of a note that gets no vectors by the share of the keyword lists, so a task can beat a vector-only hit', async () => {
+    const connection = await writer()
+    const both = await write(connection, 'Release steps for the CLI', 'Tag, build, publish.')
+    const task = await write(connection, 'Where the docs live', 'The release steps live in RELEASING.md.', { type: 'task' })
+    const vectorOnly = await write(connection, 'Publishing a new version', `${FILLER}\n\n## Publishing\n\nBump the version, tag it and push the tag.\nThen write the notes.`)
+    await indexVectors(both, ['Release steps for the CLI\nTag, build, publish.'])
+    await indexChunks(vectorOnly, ['unrelated words', 'release steps'])
+    const result = await tool(connection, 'memory_search', { query: 'release steps' })
+    // task: rank 2 in the two BM25 lists, 2/5, times (2.5 + 4) / 2.5 for the keyword weights 1, 1 and 0.5 and the vector weight 4, beats vectorOnly: 4/4.
+    expect(ids(result)).toEqual([both.id, task.id, vectorOnly.id])
   })
 
   it('takes the snippet of a vector-only hit from the body lines of its best chunk, with their line', async () => {
@@ -208,6 +220,19 @@ describe('memory_search with typed searches', () => {
   it('returns vector hits only for vec items, in vector order', async () => {
     const connection = await writer()
     const { both, vectorOnly } = await releaseNotes(connection)
+    const result = await tool(connection, 'memory_search', {
+      searches: [
+        { type: 'vec', query: 'release steps' },
+      ],
+    })
+    expect(ids(result)).toEqual([vectorOnly.id, both.id])
+  })
+
+  it('leaves out the old chunk vectors of a note that became a task before the Queue removed them', async () => {
+    const connection = await writer()
+    const { both, vectorOnly } = await releaseNotes(connection)
+    const task = await write(connection, 'Release steps as a task', 'Do the release.', { type: 'task' })
+    await indexVectors(task, ['release steps'])
     const result = await tool(connection, 'memory_search', {
       searches: [
         { type: 'vec', query: 'release steps' },
