@@ -69,4 +69,9 @@ export default antfu({
   rules: {
     'kioku/no-elapsed-time': 'error',
   },
+}, {
+  files: ['scripts/*.test.mjs'],
+  rules: {
+    'test/no-import-node-test': 'off',
+  },
 })

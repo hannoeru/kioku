@@ -9,13 +9,37 @@ function holdsNow(variable) {
   return variable.references.some(reference => isNowCall(reference.writeExpr))
 }
 
+function isProperty(node, name) {
+  return node.type === 'MemberExpression' && !node.computed && node.property.name === name
+}
+
+function isEnvMode(node) {
+  return isProperty(node, 'MODE')
+    && isProperty(node.object, 'env')
+    && node.object.object.type === 'MetaProperty'
+    && node.object.object.meta.name === 'import'
+    && node.object.object.property.name === 'meta'
+}
+
+function isBench(node) {
+  return node.type === 'Literal' && node.value === 'bench'
+}
+
+function isBenchPredicate(node) {
+  return node.type === 'BinaryExpression'
+    && node.operator === '==='
+    && ((isEnvMode(node.left) && isBench(node.right)) || (isBench(node.left) && isEnvMode(node.right)))
+}
+
 function inBenchMode(node, sourceCode) {
   return sourceCode.getAncestors(node).some(({ type, callee }) =>
     type === 'CallExpression'
     && callee.type === 'CallExpression'
-    && callee.callee.type === 'MemberExpression'
-    && callee.callee.property.name === 'runIf'
-    && /MODE\s*===\s*'bench'/u.test(sourceCode.getText(callee.arguments[0])))
+    && isProperty(callee.callee, 'runIf')
+    && callee.callee.object.type === 'Identifier'
+    && callee.callee.object.name === 'describe'
+    && callee.arguments.length === 1
+    && isBenchPredicate(callee.arguments[0]))
 }
 
 const noElapsedTime = {
