@@ -17,6 +17,11 @@ const durableObjectAbort = {
   message: 'Do not abort a Durable Object in a test: workerd on Linux logs each abort as an uncaught outputGateBroken exception. Reset the vault with emptyVault() from packages/worker/test/fixtures/vault.ts.',
 }
 
+const handWrittenContractEnum = {
+  selector: 'CallExpression[callee.property.name=\'enum\'][arguments.0.type=\'ArrayExpression\']',
+  message: 'Do not spell enum values by hand in the API contract. Import the tuple from vault/inputs.ts or vault/model.ts (or the module that owns the value, such as auth/scopes.ts) and pass it to z.enum, so the contract and the vault accept the same values.',
+}
+
 export default antfu({
   ignores: ['**/worker-configuration.d.ts', '!.agents', '!.agents/**'],
 }, {
@@ -39,6 +44,17 @@ export default antfu({
       ...antfuRestrictedSyntax,
       regExpFromString,
       directToolRegistration,
+    ],
+  },
+}, {
+  files: ['packages/worker/src/api/v1/**/*.ts'],
+  rules: {
+    'no-restricted-syntax': [
+      'error',
+      ...antfuRestrictedSyntax,
+      regExpFromString,
+      directToolRegistration,
+      handWrittenContractEnum,
     ],
   },
 }, {

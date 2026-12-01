@@ -10,7 +10,7 @@ import type { BackupSettings, GithubBackupRun, GithubBackupStatus } from '../../
 import { z } from 'zod'
 import { memoryScopes } from '../../auth/scopes'
 import { expiryDays } from '../../tokens/store'
-import { editOpsSchema, forgetReasonSchema, listCursorSchema, listLimitSchema, pathPrefixSchema, searchLimitSchema, searchQuerySchema, searchTagsSchema, sinceSchema, versionSchema } from '../../vault/inputs'
+import { editOpsSchema, forgetModes, forgetReasonSchema, listCursorSchema, listLimitSchema, listSorts, onDuplicateModes, pathPrefixSchema, searchLimitSchema, searchQuerySchema, searchTagsSchema, sinceSchema, versionSchema } from '../../vault/inputs'
 import { notePathSchema, noteStatusSchema, noteTypeSchema, tagsSchema, titleSchema, topicKeySchema } from '../../vault/model'
 import { backupSettingsPatchSchema } from '../../vault/settings'
 
@@ -36,7 +36,7 @@ export const listNotesQuery = z.strictObject({
   path_prefix: pathPrefixSchema.optional(),
   type: noteTypeSchema.optional(),
   status: noteStatusSchema.optional(),
-  sort: z.enum(['updated', 'created', 'title']).default('updated'),
+  sort: z.enum(listSorts).default('updated'),
   cursor: listCursorSchema.optional(),
   limit: z.coerce.number().pipe(listLimitSchema).default(50),
 })
@@ -51,7 +51,7 @@ export const foldersQuery = z.strictObject({
   status: noteStatusSchema.default('active'),
   type: noteTypeSchema.optional(),
   path_prefix: pathPrefixSchema.optional(),
-  sort: z.enum(['updated', 'created', 'title']).default('updated'),
+  sort: z.enum(listSorts).default('updated'),
 })
 export type { FolderNoteSummary }
 export type FoldersResponse = FoldersResult
@@ -128,7 +128,7 @@ export const createNoteBody = z.strictObject({
   path: notePathSchema.optional(),
   topic_key: topicKeySchema.optional(),
   pinned: z.boolean().optional(),
-  on_duplicate: z.enum(['return', 'create']).default('return'),
+  on_duplicate: z.enum(onDuplicateModes).default('return'),
 })
 export type CreateNoteResponse = WriteResult
 
@@ -149,7 +149,7 @@ export type RestoreNoteResponse = EditResult
 
 // POST /notes/:id/forget
 export const forgetNoteBody = z.strictObject({
-  mode: z.enum(['archive', 'delete']),
+  mode: z.enum(forgetModes),
   reason: forgetReasonSchema,
 })
 export type ForgetNoteResponse = ForgetResult
@@ -258,7 +258,7 @@ export const importBody = z.strictObject({
     path: z.string().min(1).max(1000),
     content: z.string(),
   })).min(1).max(IMPORT_BATCH_FILES),
-  on_duplicate: z.enum(['return', 'create']).default('return'),
+  on_duplicate: z.enum(onDuplicateModes).default('return'),
 })
 // Kioku export files keep their id, version, status and timestamps. A note whose id exists is unchanged when its content is equal and skipped as a duplicate otherwise; import never rewrites a note.
 export interface ImportResult {
