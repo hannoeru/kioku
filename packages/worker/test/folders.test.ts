@@ -14,6 +14,25 @@ async function setTimestamps(vault: Stub, id: string, createdAt: string, updated
   })
 }
 
+async function seedPastCap(vault: Stub): Promise<void> {
+  await runInDurableObject(vault, (_instance, state) => {
+    const now = new Date().toISOString()
+    for (let index = 0; index <= FOLDERS_NOTES_MAX; index++) {
+      const id = `n${String(index).padStart(5, '0')}`
+      state.storage.sql.exec(
+        `INSERT INTO notes (id, path, title, type, status, body, version, content_hash, created_at, updated_at)
+         VALUES (?, ?, ?, 'fact', 'active', '', 1, ?, ?, ?)`,
+        id,
+        `bulk/${id}`,
+        `Bulk ${id}`,
+        id,
+        now,
+        now,
+      )
+    }
+  })
+}
+
 async function seed(vault: Stub) {
   const alpha = await created(vault, note('alpha note', 'First.', {
     path: 'projects/kioku/alpha',
@@ -177,24 +196,24 @@ describe('vault folders', () => {
     expect(result.items.map(item => item.path)).toEqual(['alpha-docs/guide'])
   })
 
+  it(`answers in under 200 ms with ${FOLDERS_NOTES_MAX + 1} notes, so the vault is not held by the folders list`, async () => {
+    const vault = openVault()
+    await seedPastCap(vault)
+    await vault.folders({})
+
+    for (const input of [
+      {},
+      { status: 'archived' as const },
+    ]) {
+      const start = performance.now()
+      await vault.folders(input)
+      expect(performance.now() - start, JSON.stringify(input)).toBeLessThan(200)
+    }
+  })
+
   it(`caps items at ${FOLDERS_NOTES_MAX} and reports total and truncated`, async () => {
     const vault = openVault()
-    await runInDurableObject(vault, (_instance, state) => {
-      const now = new Date().toISOString()
-      for (let index = 0; index <= FOLDERS_NOTES_MAX; index++) {
-        const id = `n${String(index).padStart(5, '0')}`
-        state.storage.sql.exec(
-          `INSERT INTO notes (id, path, title, type, status, body, version, content_hash, created_at, updated_at)
-           VALUES (?, ?, ?, 'fact', 'active', '', 1, ?, ?, ?)`,
-          id,
-          `bulk/${id}`,
-          `Bulk ${id}`,
-          id,
-          now,
-          now,
-        )
-      }
-    })
+    await seedPastCap(vault)
 
     const result = await vault.folders({})
     expect(result.items).toHaveLength(FOLDERS_NOTES_MAX)
