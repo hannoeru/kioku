@@ -25,9 +25,9 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "2.0.0-rc.5",
-    "@cloudflare/vitest-plugin": "1.9.2",
-    "cf": "1.0.0-rc.6",
+    "@cloudflare/vite-plugin": "2.0.0-rc.7",
+    "@cloudflare/vitest-plugin": "1.10.1",
+    "cf": "1.0.0-rc.7",
     "drizzle-kit": "0.31.11",
     "vite": "8.4.0",
     "vitest": "5.1.2"

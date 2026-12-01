@@ -2,7 +2,9 @@ minimumReleaseAgeExcludePrune: true
 minimumReleaseAgeExclude:
   - hono@4.13.23
   - vite@8.4.0
-  - vue-router@5.5.3
+  - '@iconify-json/tabler@1.2.48'
+  - vue-router@5.6.0
+  - cf@1.0.0-rc.7
 
 trustPolicy: no-downgrade
 shellEmulator: true

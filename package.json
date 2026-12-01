@@ -2,7 +2,7 @@
   "name": "kioku",
   "type": "module",
   "private": true,
-  "packageManager": "pnpm@12.23.0",
+  "packageManager": "pnpm@12.25.1",
   "description": "One shared, searchable memory for all your AI tools, self-hosted on Cloudflare.",
   "license": "MIT",
   "homepage": "https://github.com/hannoeru/kioku#readme",
@@ -28,7 +28,7 @@
   },
   "devDependencies": {
     "@antfu/eslint-config": "10.0.0",
-    "eslint": "10.15.0",
+    "eslint": "10.16.0",
     "typescript": "6.0.3"
   }
 }
