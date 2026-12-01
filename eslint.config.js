@@ -12,6 +12,11 @@ const directToolRegistration = {
   message: 'Register an MCP tool with registerTool(server, ...) from packages/worker/src/mcp/tool.ts. It keeps only the keys of the output schema in structuredContent, so a new vault field cannot leak into MCP output.',
 }
 
+const durableObjectAbort = {
+  selector: 'CallExpression[callee.property.name=\'abort\']',
+  message: 'Do not abort a Durable Object in a test: workerd on Linux logs each abort as an uncaught outputGateBroken exception. Reset the vault with emptyVault() from packages/worker/test/fixtures/vault.ts.',
+}
+
 export default antfu({
   ignores: ['**/worker-configuration.d.ts', '!.agents', '!.agents/**'],
 }, {
@@ -35,5 +40,10 @@ export default antfu({
       regExpFromString,
       directToolRegistration,
     ],
+  },
+}, {
+  files: ['packages/worker/test/**/*.ts'],
+  rules: {
+    'no-restricted-syntax': ['error', ...antfuRestrictedSyntax, durableObjectAbort],
   },
 })
