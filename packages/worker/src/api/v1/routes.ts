@@ -1,6 +1,7 @@
 import type { Context } from 'hono'
 import type { GithubIdentity } from '../../auth/github'
 import type { AuthBindings } from '../../auth/routes'
+import type { Session } from '../../auth/session'
 import type { TokenEntry } from '../../tokens/store'
 import type { Actor } from '../../vault/model'
 import type { ApiError, AuditResponse, ClientsResponse, CreateNoteResponse, CreateTokenResponse, DriftReport, EditNoteResponse, ForgetNoteResponse, GraphResponse, HealthResponse, ListNotesResponse, NoteResponse, NoteVersionResponse, RestoreNoteResponse, SearchNotesResponse, SessionResponse, StatusResponse, TokensResponse, TokenSummary, UnarchiveNoteResponse, VersionsResponse } from './contract'
@@ -8,7 +9,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { parseSignInConfig } from '../../auth/config'
 import { sameSecret } from '../../auth/crypto'
-import { clearSession, readSession, sessionCsrfToken } from '../../auth/session'
+import { clearSession, readSession, refreshSession, sessionCsrfToken } from '../../auth/session'
 import { hybridSearch, writeWithDedup } from '../../search/hybrid'
 import { langOf } from '../../search/key'
 import { createToken, listTokens, revokeToken } from '../../tokens/store'
@@ -24,7 +25,7 @@ import { ApiFailure, toApiFailure } from './errors'
 
 export interface V1 {
   Bindings: AuthBindings
-  Variables: { session: GithubIdentity }
+  Variables: { session: Session }
 }
 
 type V1Context = Context<V1>
@@ -94,9 +95,12 @@ export function apiV1Routes(publicOrigin: string) {
 
   app.get('/session', async (c) => {
     const session = c.get('session')
-    const csrfToken = await sessionCsrfToken(c, parseSignInConfig(c.env))
+    const config = parseSignInConfig(c.env)
+    const cookie = await refreshSession(c, config, session)
+    const csrfToken = await sessionCsrfToken(c, config, cookie)
     return c.json({
-      ...session,
+      githubId: session.githubId,
+      login: session.login,
       csrfToken: csrfToken!,
     } satisfies SessionResponse)
   })

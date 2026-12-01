@@ -1,9 +1,11 @@
 import type { Dashboard } from './fixtures/session'
 import { env } from 'cloudflare:workers'
-import { describe, expect, it } from 'vitest'
+import { generateSignedCookie } from 'hono/cookie'
+import { describe, expect, it, vi } from 'vitest'
 import { isClientRevoked } from '../src/auth/revoked'
 import { vaultStub } from '../src/vault/stub'
-import { call, oauthConnection, origin, owner, patConnection, rpc, tool } from './fixtures/mcp'
+import { Browser } from './fixtures/http'
+import { call, oauthConnection, origin, owner, patConnection, rpc, testEnv, tool } from './fixtures/mcp'
 import { indexVectors, storeVectors, vectorOf } from './fixtures/semantic'
 import { api, dashboard, sessionBrowser } from './fixtures/session'
 import { actor, captureJobs, created, holdJobs, note, openVault } from './fixtures/vault'
@@ -142,6 +144,7 @@ describe('session auth', () => {
     const response = await browser.fetch(`${origin}/api/v1/session`)
     expect(response.status).toBe(200)
     expect(response.headers.get('Cache-Control')).toBe('no-store')
+    expect(response.headers.getSetCookie()).toEqual([])
     const session = await response.json<{ csrfToken: string }>()
     expect(session).toEqual({
       login: owner.login,
@@ -150,6 +153,68 @@ describe('session auth', () => {
     })
     const other = await dashboard()
     expect(other.csrf).not.toBe(session.csrfToken)
+  })
+
+  it.each([
+    {
+      kind: 'github',
+      login: owner.login,
+      remaining: 604_801,
+      refresh: false,
+    },
+    {
+      kind: 'github',
+      login: owner.login,
+      remaining: 604_800,
+      refresh: true,
+    },
+    {
+      kind: undefined,
+      login: owner.login,
+      remaining: 3600,
+      refresh: true,
+    },
+    {
+      kind: undefined,
+      login: 'break-glass',
+      remaining: 3600,
+      refresh: false,
+    },
+  ])('handles renewal for $kind / $login with $remaining seconds left', async ({ kind, login, remaining, refresh }) => {
+    const now = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+    try {
+      const cookie = await generateSignedCookie('kioku_session', JSON.stringify({
+        sid: crypto.randomUUID(),
+        githubId: owner.githubId,
+        login,
+        expiresAt: Math.floor(now / 1000) + remaining,
+        kind,
+      }), testEnv.COOKIE_SECRET, { prefix: 'host', maxAge: remaining })
+      const browser = new Browser(call)
+      const name = '__Host-kioku_session'
+      const value = cookie.slice(name.length + 1, cookie.indexOf(';'))
+      browser.cookies.set(name, value)
+
+      const head = await browser.fetch(`${origin}/api/v1/session`, { method: 'HEAD' })
+      expect(head.status).toBe(200)
+      expect(head.headers.getSetCookie()).toEqual([])
+
+      const response = await browser.fetch(`${origin}/api/v1/session`)
+      expect(response.status).toBe(200)
+      expect(response.headers.getSetCookie()).toEqual(refresh
+        ? [
+            expect.stringMatching(/^__Host-kioku_session=.+; Max-Age=1209600; Path=\/; HttpOnly; Secure; SameSite=Lax$/),
+          ]
+        : [])
+      expect(browser.cookies.get(name) === value).toBe(!refresh)
+      const { csrfToken } = await response.json<{ csrfToken: string }>()
+      expect((await api({ browser, csrf: csrfToken }, '/session/sign-out', { method: 'POST' })).status).toBe(204)
+      expect(browser.cookies.has(name)).toBe(false)
+    }
+    finally {
+      clock.mockRestore()
+    }
   })
 
   it('signs out with 204 and an expired session cookie, so the browser has no session afterwards', async () => {

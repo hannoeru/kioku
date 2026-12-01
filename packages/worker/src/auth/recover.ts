@@ -7,9 +7,7 @@ import { vaultStub } from '../vault/stub'
 import { parseSignInConfig } from './config'
 import { RECOVER_PATH, recoverBody } from './contract'
 import { sameSecret } from './crypto'
-import { sessionCookie } from './session'
-
-const breakGlassLogin = 'break-glass'
+import { breakGlassLogin, sessionCookie } from './session'
 
 const breakGlassTokenSchema = z.string().min(32, 'BREAK_GLASS_TOKEN must have at least 32 characters').optional()
 
@@ -54,7 +52,7 @@ export function recoverRoutes(publicOrigin: string) {
       throw new Error('ALLOWED_GITHUB_IDS is empty, so break-glass sign-in has no account to sign in')
     const actor: Actor = { clientId: 'break-glass', clientName: 'Break-glass sign-in', githubId }
     await vaultStub(c.env).breakGlassSignIn(actor)
-    c.header('Set-Cookie', await sessionCookie(config, { githubId, login: breakGlassLogin }), { append: true })
+    c.header('Set-Cookie', await sessionCookie(config, { githubId, login: breakGlassLogin }, 'break-glass'), { append: true })
     logAttempt('success', ip)
     return c.body(null, 204)
   })

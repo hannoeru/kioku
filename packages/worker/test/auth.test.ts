@@ -266,6 +266,15 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+it('issues a 14-day session on the dashboard GitHub callback', async () => {
+  const browser = new Browser(call)
+  const login = await browser.fetch(`${origin}/login?return_to=%2Fnotes`)
+  const callback = await signInAtGithub(browser, login)
+  expect(callback.status).toBe(302)
+  expect(callback.headers.get('Location')).toBe('/notes')
+  expect(callback.headers.getSetCookie().find(cookie => cookie.startsWith('__Host-kioku_session='))).toMatch(/Max-Age=1209600;/)
+})
+
 describe('dynamic client registration flow', () => {
   it('registers, shows consent, signs in with GitHub, exchanges the code and calls memory_status', async () => {
     const clientId = await registerClient()
@@ -298,7 +307,7 @@ describe('dynamic client registration flow', () => {
     expect(params.get('iss')).toBe(origin)
     expect(browser.cookies.has('__Host-kioku_session')).toBe(true)
     const sessionCookie = callback.headers.getSetCookie().find(cookie => cookie.startsWith('__Host-kioku_session='))
-    expect(sessionCookie).toMatch(/Max-Age=43200/)
+    expect(sessionCookie).toMatch(/Max-Age=1209600/)
     expect(sessionCookie).toMatch(/Secure/)
     expect(sessionCookie).toMatch(/HttpOnly/)
     expect(sessionCookie).toMatch(/SameSite=Lax/)

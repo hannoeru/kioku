@@ -105,7 +105,7 @@ GitHub sign-in can stop. For example, someone deletes the GitHub App, GitHub is 
 
 - `BREAK_GLASS_TOKEN` is an optional Worker secret of at least 32 characters. When it is not set, `POST /api/recover` answers 404 and the page shows "Break-glass sign-in is off on this server." A value shorter than 32 characters makes `POST /api/recover` fail with 500.
 - The `/recover` page shows a form with one password field. It sends the token as JSON (`{ "token": "..." }`) to `POST /api/recover`, which compares it in constant time. The request must have the same `Origin` as the server and the content type `application/json`. A wrong token gets `403` with `{ "error": "forbidden", "message": "Wrong token." }`, and the page shows the message.
-- A correct token gets `204` and sets the normal `__Host-kioku_session` cookie for the first ID in `ALLOWED_GITHUB_IDS`, with the login `break-glass`. The page then opens `/`. The session lasts 12 hours, the same as after GitHub sign-in.
+- A correct token gets `204` and sets the `__Host-kioku_session` cookie for the first ID in `ALLOWED_GITHUB_IDS`, with the login `break-glass`. The page then opens `/`. A break-glass session has a fixed 12-hour expiry. A GitHub session lasts 14 days and renews when the dashboard checks it with 7 days or less remaining.
 - The burst limit (10 requests for each address and minute) applies to `POST /api/recover`. The daily sign-in cap does not, so strangers who use up the cap with `/login` cannot block recovery.
 - Each attempt writes a log line `break-glass sign-in` with `result` (`success`, `wrong_token` or `foreign_origin`) and the client address. The token is never logged. A success also writes an audit row with the op `break_glass_sign_in`.
 
