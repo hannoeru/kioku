@@ -19,7 +19,7 @@ type Weights = Pick<typeof RANKING, 'keyword' | 'vector' | 'rrfK' | 'vectorMinSc
 const GRID = {
   keyword: [0.5, 1],
   vector: [0.8, 1, 2, 3, 4, 6],
-  rrfK: [5, 10, 20, 60],
+  rrfK: [3, 5, 10, 20, 60],
   vectorMinScore: [0, 0.35, 0.4, 0.45, 0.5],
 }
 const FIRST_SEARCH = [1, 1.5, 2, 3, 4]

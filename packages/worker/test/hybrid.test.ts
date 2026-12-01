@@ -95,8 +95,8 @@ describe('memory_search with a plain query', () => {
     const connection = await writer()
     const { both, keywordOnly, vectorOnly } = await releaseNotes(connection)
     const result = await tool(connection, 'memory_search', { query: 'release steps' })
-    // both: rank 1 in the two BM25 lists (weight 1) and rank 2 in the vector list (weight 4), with k = 5.
-    // vectorOnly: rank 1 in the vector list only, 4/6, beats keywordOnly: rank 2 in the two BM25 lists, 2/7.
+    // both: rank 1 in the two BM25 lists (weight 1) and rank 2 in the vector list (weight 4), with k = 3.
+    // vectorOnly: rank 1 in the vector list only, 4/4, beats keywordOnly: rank 2 in the two BM25 lists, 2/5.
     expect(ids(result)).toEqual([both.id, vectorOnly.id, keywordOnly.id])
     expect(result.structuredContent.notice, 'keywordOnly has no vectors').toBe('1 note has no vectors yet, so search by meaning can miss it.')
   })
@@ -109,7 +109,7 @@ describe('memory_search with a plain query', () => {
     await indexVectors(both, ['Release steps for the CLI\nTag, build, publish.'])
     await indexChunks(vectorOnly, ['unrelated words', 'release steps'])
     const result = await tool(connection, 'memory_search', { query: 'release steps' })
-    // task: rank 2 in the two BM25 lists, 2/7, times (2.5 + 4) / 2.5 for the keyword weights 1, 1 and 0.5 and the vector weight 4, beats vectorOnly: 4/6.
+    // task: rank 2 in the two BM25 lists, 2/5, times (2.5 + 4) / 2.5 for the keyword weights 1, 1 and 0.5 and the vector weight 4, beats vectorOnly: 4/4.
     expect(ids(result)).toEqual([both.id, task.id, vectorOnly.id])
   })
 
