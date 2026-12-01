@@ -7,6 +7,7 @@ import { vaultStub } from '../vault/stub'
 import { signedIn } from './access'
 import { ownerDescription } from './instructions'
 import { registerNoteResources } from './resources'
+import { registerTool } from './tool'
 import { registerMemoryTools } from './tools'
 
 const statusOutput = z.object({
@@ -33,7 +34,8 @@ export function createKiokuServer(caller: Caller | undefined, instructions: stri
     ? {}
     : { instructions })
 
-  server.registerTool(
+  registerTool(
+    server,
     'memory_status',
     {
       title: 'Memory status',

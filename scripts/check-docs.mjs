@@ -97,7 +97,7 @@ function normalizeRoute(route) {
 
 const routes = registeredRoutes()
 const tools = new Set([
-  ...allText(['packages/worker/src/']).matchAll(/registerTool\(\s*'(\w+)'/g),
+  ...allText(['packages/worker/src/']).matchAll(/registerTool\(\s*server,\s*'(\w+)'/g),
 ].map(match => match[1]))
 
 const envNames = new Set(

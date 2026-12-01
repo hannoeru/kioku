@@ -55,3 +55,4 @@ A check enforces each rule in this table, so an agent that does not read the rul
 | Rule | Check |
 | --- | --- |
 | No write brings back the content of a hard-deleted note. | `VaultStore` refuses a content hash that has a tombstone in `create`, `insertImported` and `update` (`packages/worker/src/vault/store.ts`). Test: `packages/worker/test/vault-delete.test.ts`. |
+| MCP `structuredContent` has only the keys of the tool's output schema. | `registerTool` in `packages/worker/src/mcp/tool.ts` parses the result with the output schema, which drops other keys. ESLint (`no-restricted-syntax`) refuses `server.registerTool` in `packages/worker/src/`. Test: `packages/worker/test/api-v1.test.ts`. |
