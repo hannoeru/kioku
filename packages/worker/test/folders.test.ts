@@ -1,7 +1,9 @@
 import type { VaultDurableObject } from '../src/vault'
+import type { listSorts } from '../src/vault/inputs'
 import { runInDurableObject } from 'cloudflare:test'
 import { describe, expect, it } from 'vitest'
-import { FOLDERS_NOTES_MAX } from '../src/vault/folders'
+import { FOLDERS_NOTES_MAX, foldersQueries } from '../src/vault/folders'
+import { foldersInputSchema } from '../src/vault/inputs'
 import { origin } from './fixtures/mcp'
 import { api, dashboard, sessionBrowser } from './fixtures/session'
 import { actor, created, note, openVault, rejection } from './fixtures/vault'
@@ -12,6 +14,34 @@ async function setTimestamps(vault: Stub, id: string, createdAt: string, updated
   await runInDurableObject(vault, (_instance, state) => {
     state.storage.sql.exec('UPDATE notes SET created_at = ?, updated_at = ? WHERE id = ?', createdAt, updatedAt, id)
   })
+}
+
+async function seedPastCap(vault: Stub): Promise<void> {
+  await runInDurableObject(vault, (_instance, state) => {
+    const now = new Date().toISOString()
+    for (let index = 0; index <= FOLDERS_NOTES_MAX; index++) {
+      const id = `n${String(index).padStart(5, '0')}`
+      state.storage.sql.exec(
+        `INSERT INTO notes (id, path, title, type, status, body, version, content_hash, created_at, updated_at)
+         VALUES (?, ?, ?, 'fact', ?, '', 1, ?, ?, ?)`,
+        id,
+        `bulk/${id}`,
+        `Bulk ${id}`,
+        index % 2 === 0
+          ? 'active'
+          : 'archived',
+        id,
+        now,
+        now,
+      )
+    }
+  })
+}
+
+async function listPlan(vault: Stub, sort: typeof listSorts[number]): Promise<string[]> {
+  const { list } = foldersQueries(foldersInputSchema.parse({ sort }))
+  return runInDurableObject(vault, (_instance, state) =>
+    state.storage.sql.exec<{ detail: string }>(`EXPLAIN QUERY PLAN ${list.query}`, ...list.params).toArray().map(row => row.detail))
 }
 
 async function seed(vault: Stub) {
@@ -76,7 +106,9 @@ describe('vault folders', () => {
           type: 'project',
           path: 'projects/kioku/alpha',
           status: 'active',
+          tags: [],
           pinned: true,
+          version: 1,
           lang: null,
           created_at: '2026-11-01T00:00:00.000Z',
           updated_at: '2026-11-05T00:00:00.000Z',
@@ -87,7 +119,9 @@ describe('vault folders', () => {
           type: 'note',
           path: 'Projects/tokyo',
           status: 'active',
+          tags: [],
           pinned: false,
+          version: 1,
           lang: 'ja',
           created_at: '2026-11-02T00:00:00.000Z',
           updated_at: '2026-11-04T00:00:00.000Z',
@@ -98,7 +132,9 @@ describe('vault folders', () => {
           type: 'fact',
           path: 'projects/beta',
           status: 'active',
+          tags: [],
           pinned: false,
+          version: 1,
           lang: null,
           created_at: '2026-11-03T00:00:00.000Z',
           updated_at: '2026-11-02T00:00:00.000Z',
@@ -109,7 +145,9 @@ describe('vault folders', () => {
           type: 'decision',
           path: 'projects/spec-v2',
           status: 'active',
+          tags: [],
           pinned: false,
+          version: 1,
           lang: null,
           created_at: '2026-11-04T00:00:00.000Z',
           updated_at: '2026-11-01T00:00:00.000Z',
@@ -169,29 +207,55 @@ describe('vault folders', () => {
     expect(result.items.map(item => item.path)).toEqual(['alpha-docs/guide'])
   })
 
+  it.each([
+    { sort: 'updated', index: 'notes_updated' },
+    { sort: 'created', index: 'notes_created' },
+  ] as const)('reads the $sort list in the order of the $index index, in one scan of notes and with no sort step', async ({ sort, index }) => {
+    const vault = openVault()
+    await seedPastCap(vault)
+
+    const plan = await listPlan(vault, sort)
+
+    expect(plan.filter(step => step.startsWith('SCAN notes'))).toEqual([`SCAN notes USING INDEX ${index}`])
+    expect(plan.filter(step => step.includes('TEMP B-TREE'))).toEqual([])
+    expect(plan.filter(step => step.includes('CORRELATED'))).toEqual([])
+  })
+
+  it('reads the title list in one scan of notes and sorts it once, because no index orders titles without case', async () => {
+    const vault = openVault()
+    await seedPastCap(vault)
+
+    const plan = await listPlan(vault, 'title')
+
+    expect(plan.filter(step => step.startsWith('SCAN notes'))).toEqual(['SCAN notes'])
+    expect(plan.filter(step => step.includes('TEMP B-TREE'))).toEqual(['USE TEMP B-TREE FOR ORDER BY'])
+    expect(plan.filter(step => step.includes('CORRELATED'))).toEqual([])
+  })
+
   it(`caps items at ${FOLDERS_NOTES_MAX} and reports total and truncated`, async () => {
     const vault = openVault()
-    await runInDurableObject(vault, (_instance, state) => {
-      const now = new Date().toISOString()
-      for (let index = 0; index <= FOLDERS_NOTES_MAX; index++) {
-        const id = `n${String(index).padStart(5, '0')}`
-        state.storage.sql.exec(
-          `INSERT INTO notes (id, path, title, type, status, body, version, content_hash, created_at, updated_at)
-           VALUES (?, ?, ?, 'fact', 'active', '', 1, ?, ?, ?)`,
-          id,
-          `bulk/${id}`,
-          `Bulk ${id}`,
-          id,
-          now,
-          now,
-        )
-      }
-    })
+    await seedPastCap(vault)
 
-    const result = await vault.folders({})
+    const result = await vault.folders({
+      status: ['active', 'archived'],
+    })
     expect(result.items).toHaveLength(FOLDERS_NOTES_MAX)
     expect(result.total).toBe(FOLDERS_NOTES_MAX + 1)
     expect(result.truncated).toBe(true)
+  })
+
+  it('returns only the archived notes for status archived, with their total and no truncation', async () => {
+    const vault = openVault()
+    await seedPastCap(vault)
+    const archived = Math.floor((FOLDERS_NOTES_MAX + 1) / 2)
+
+    const result = await vault.folders({ status: 'archived' })
+
+    expect(result.items).toHaveLength(archived)
+    expect(result.items.every(item => item.status === 'archived')).toBe(true)
+    expect(result.total).toBe(archived)
+    expect(result.truncated).toBe(false)
+    expect((await vault.folders({})).total).toBe(FOLDERS_NOTES_MAX + 1 - archived)
   })
 
   it('refuses an input outside the schema', async () => {

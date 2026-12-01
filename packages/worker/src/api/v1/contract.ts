@@ -3,7 +3,7 @@ import type { SnapshotSummary } from '../../ops/snapshot'
 import type { NoteLang } from '../../search/key'
 import type { EditResult, ForgetResult, ReadNote, UnarchiveResult, WriteResult } from '../../vault'
 import type { Collection } from '../../vault/collections'
-import type { FolderNoteSummary, FoldersResult } from '../../vault/folders'
+import type { FoldersResult } from '../../vault/folders'
 import type { Graph } from '../../vault/graph'
 import type { NoteSummary, SearchResult } from '../../vault/recall'
 import type { BackupSettings, GithubBackupRun, GithubBackupStatus } from '../../vault/settings'
@@ -53,7 +53,6 @@ export const foldersQuery = z.strictObject({
   path_prefix: pathPrefixSchema.optional(),
   sort: z.enum(listSorts).default('updated'),
 })
-export type { FolderNoteSummary }
 export type FoldersResponse = FoldersResult
 
 // GET /search

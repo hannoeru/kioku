@@ -1,4 +1,4 @@
-import type { FolderNoteSummary, FoldersResponse } from '../api/types'
+import type { FoldersResponse, NoteSummary } from '../api/types'
 
 export interface FolderNode {
   kind: 'folder'
@@ -17,7 +17,7 @@ export interface NoteNode {
   name: string
   path: string
   depth: number
-  note: FolderNoteSummary
+  note: NoteSummary
 }
 
 export type TreeNode = FolderNode | NoteNode

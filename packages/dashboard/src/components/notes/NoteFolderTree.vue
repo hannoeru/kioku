@@ -45,12 +45,7 @@ const noneExpanded = computed(() => allFolderPaths.value.every(path => !props.ex
       class="flex items-center justify-between gap-2 border-b border-default bg-muted/30 px-3 py-1.5 sm:px-4"
     >
       <p class="min-w-0 truncate text-xs text-muted tabular">
-        <template v-if="props.truncated">
-          First {{ props.shown.toLocaleString() }} of {{ props.total.toLocaleString() }} notes
-        </template>
-        <template v-else>
-          {{ folderCount.toLocaleString() }} {{ folderCount === 1 ? 'folder' : 'folders' }} · {{ props.shown.toLocaleString() }} {{ props.shown === 1 ? 'note' : 'notes' }}
-        </template>
+        {{ folderCount.toLocaleString() }} {{ folderCount === 1 ? 'folder' : 'folders' }} · {{ props.shown.toLocaleString() }} {{ props.shown === 1 ? 'note' : 'notes' }}
       </p>
       <div class="flex shrink-0 items-center gap-0.5">
         <UTooltip text="Expand all folders">

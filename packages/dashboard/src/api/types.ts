@@ -14,7 +14,6 @@ export type {
   CreateTokenResponse,
   DriftReport,
   EditNoteResponse,
-  FolderNoteSummary,
   FoldersResponse,
   ForgetNoteResponse,
   GithubBackupResponse,

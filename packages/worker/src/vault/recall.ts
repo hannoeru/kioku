@@ -46,7 +46,7 @@ export interface NoteSummary {
   lang: NoteLang | null
 }
 
-interface SummaryRow extends Record<string, SqlStorageValue> {
+export interface SummaryRow extends Record<string, SqlStorageValue> {
   id: string
   title: string
   type: NoteType
@@ -60,9 +60,9 @@ interface SummaryRow extends Record<string, SqlStorageValue> {
   lang: NoteLang | null
 }
 
-const SUMMARY_COLUMNS = 'id, title, type, path, status, tags_json, pinned, version, created_at, updated_at, lang'
+export const SUMMARY_COLUMNS = 'id, title, type, path, status, tags_json, pinned, version, created_at, updated_at, lang'
 
-function toSummary(row: SummaryRow): NoteSummary {
+export function toSummary(row: SummaryRow): NoteSummary {
   const { tags_json, pinned, ...rest } = row
   return {
     ...rest,
@@ -78,7 +78,27 @@ function pathPrefixFilter(prefix: string): NoteFilter {
   }
 }
 
-function combine(filters: NoteFilter[]): NoteFilter {
+export function noteFilters(input: { status: readonly NoteStatus[], type?: NoteType, path_prefix?: string }): NoteFilter[] {
+  const filters: NoteFilter[] = [
+    {
+      where: 'notes.status IN (SELECT value FROM json_each(?))',
+      params: [
+        JSON.stringify(input.status),
+      ],
+    },
+  ]
+  if (input.type) {
+    filters.push({
+      where: 'notes.type = ?',
+      params: [input.type],
+    })
+  }
+  if (input.path_prefix)
+    filters.push(pathPrefixFilter(input.path_prefix))
+  return filters
+}
+
+export function combine(filters: NoteFilter[]): NoteFilter {
   return filters.length === 0
     ? { where: '1', params: [] }
     : {
@@ -93,7 +113,7 @@ const cursorSchema = z.tuple([
   z.string(),
 ])
 
-const SORTS = {
+export const SORTS = {
   updated: {
     column: 'updated_at',
     field: 'updated_at',
@@ -131,14 +151,7 @@ function decodeCursor(cursor: string, sort: keyof typeof SORTS): [string, string
 
 export function listNotes(sql: SqlStorage, input: ListParams): { items: NoteSummary[], next_cursor: string | null } {
   const sort = SORTS[input.sort]
-  const filters: NoteFilter[] = [
-    {
-      where: 'notes.status IN (SELECT value FROM json_each(?))',
-      params: [
-        JSON.stringify(input.status),
-      ],
-    },
-  ]
+  const filters = noteFilters(input)
   if (input.since) {
     filters.push({
       where: 'notes.updated_at >= ?',
@@ -147,14 +160,6 @@ export function listNotes(sql: SqlStorage, input: ListParams): { items: NoteSumm
       ],
     })
   }
-  if (input.type) {
-    filters.push({
-      where: 'notes.type = ?',
-      params: [input.type],
-    })
-  }
-  if (input.path_prefix)
-    filters.push(pathPrefixFilter(input.path_prefix))
   if (input.cursor) {
     const [value, id] = decodeCursor(input.cursor, input.sort)
     filters.push({
