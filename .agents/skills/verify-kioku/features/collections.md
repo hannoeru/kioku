@@ -13,6 +13,7 @@ Preconditions:
 
 Steps:
 
+- **Folder in use.** Write an agent note with `"path":"wiki/old"` and archive it with `memory_forget`. Then `collection add <folder> --name wiki` with the admin token fails with `returned HTTP 409: 1 notes already use the folder wiki/: active notes, or notes that do not come from this collection.` An archived or superseded agent note blocks the folder too, because a collection makes every note in its folder read-only.
 - **Create needs admin.** `collection add $D --name handbook --description "The team handbook"` with the write token fails with `returned HTTP 403: Creating a collection or changing its description needs a token with the memory:admin scope`. The same command with the admin token prints `created 2`.
 - **Sync with a write token.** `collection sync` with the write token prints `created 0, updated 0, unchanged 2`: a PUT that changes nothing works with `memory:write`, and the file with a byte order mark is not uploaded again.
 - **Description change needs admin.** `collection add $D --name handbook --description "Other text"` with the write token gets the same 403.
