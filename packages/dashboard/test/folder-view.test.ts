@@ -1,4 +1,4 @@
-import type { FolderNoteSummary } from '../src/api/types'
+import type { NoteSummary } from '../src/api/types'
 import type { Mounted } from './harness'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FOLDERS_NOTES_MAX } from '../src/api/types'
@@ -28,11 +28,13 @@ function folderList(): HTMLUListElement {
   return list
 }
 
-function folderItem(overrides: Partial<FolderNoteSummary> & Pick<FolderNoteSummary, 'id' | 'title' | 'path'>): FolderNoteSummary {
+function folderItem(overrides: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title' | 'path'>): NoteSummary {
   return {
     type: 'fact',
     status: 'active',
+    tags: [],
     pinned: false,
+    version: 1,
     lang: null,
     created_at: '2026-11-20T10:00:00.000Z',
     updated_at: '2026-11-21T09:00:00.000Z',
@@ -200,7 +202,7 @@ describe('notes folder view', () => {
 
   it('starts collapsed when items exceed 50 even with few top-level folders, auto-expands the open note ancestors, and respects manual collapse', async () => {
     // 3 top-level folders (<= 8) with 60 notes (> 50): must start collapsed under && condition.
-    const items: FolderNoteSummary[] = []
+    const items: NoteSummary[] = []
     for (let folderIndex = 0; folderIndex < 3; folderIndex++) {
       for (let noteIndex = 0; noteIndex < 20; noteIndex++) {
         const id = `01JD00000000000000000${String(folderIndex * 20 + noteIndex).padStart(5, '0')}`

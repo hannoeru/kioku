@@ -1,15 +1,17 @@
-import type { FolderNoteSummary } from '../src/api/types'
+import type { NoteSummary } from '../src/api/types'
 import { describe, expect, it } from 'vitest'
 import { ancestorFolders, buildFolderTree, collectAllFolderPaths, flattenVisibleNoteIds } from '../src/lib/folders'
 
-function item(id: string, path: string, overrides: Partial<FolderNoteSummary> = {}): FolderNoteSummary {
+function item(id: string, path: string, overrides: Partial<NoteSummary> = {}): NoteSummary {
   return {
     id,
     title: overrides.title ?? path.split('/').at(-1) ?? path,
     type: 'fact',
     path,
     status: 'active',
+    tags: [],
     pinned: false,
+    version: 1,
     lang: null,
     created_at: '2026-11-20T10:00:00.000Z',
     updated_at: '2026-11-20T10:00:00.000Z',

@@ -46,7 +46,7 @@ export interface NoteSummary {
   lang: NoteLang | null
 }
 
-interface SummaryRow extends Record<string, SqlStorageValue> {
+export interface SummaryRow extends Record<string, SqlStorageValue> {
   id: string
   title: string
   type: NoteType
@@ -60,9 +60,9 @@ interface SummaryRow extends Record<string, SqlStorageValue> {
   lang: NoteLang | null
 }
 
-const SUMMARY_COLUMNS = 'id, title, type, path, status, tags_json, pinned, version, created_at, updated_at, lang'
+export const SUMMARY_COLUMNS = 'id, title, type, path, status, tags_json, pinned, version, created_at, updated_at, lang'
 
-function toSummary(row: SummaryRow): NoteSummary {
+export function toSummary(row: SummaryRow): NoteSummary {
   const { tags_json, pinned, ...rest } = row
   return {
     ...rest,
@@ -71,14 +71,14 @@ function toSummary(row: SummaryRow): NoteSummary {
   }
 }
 
-function pathPrefixFilter(prefix: string): NoteFilter {
+export function pathPrefixFilter(prefix: string): NoteFilter {
   return {
     where: 'substr(notes.path, 1, length(?)) = ?',
     params: [prefix, prefix],
   }
 }
 
-function combine(filters: NoteFilter[]): NoteFilter {
+export function combine(filters: NoteFilter[]): NoteFilter {
   return filters.length === 0
     ? { where: '1', params: [] }
     : {
@@ -93,7 +93,7 @@ const cursorSchema = z.tuple([
   z.string(),
 ])
 
-const SORTS = {
+export const SORTS = {
   updated: {
     column: 'updated_at',
     field: 'updated_at',
