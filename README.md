@@ -98,6 +98,10 @@ The dashboard shows note text safely: it never runs HTML or scripts from a note 
 
 [CONTRIBUTING.md](CONTRIBUTING.md) shows how to run Kioku locally, how the parts fit together and how to work on the dashboard. Everyone in the project follows the [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems privately, as [SECURITY.md](SECURITY.md) describes.
 
+## Sponsor
+
+Kioku is free and open source. If it helps you, you can support its work through [GitHub Sponsors](https://github.com/sponsors/hannoeru).
+
 ## Credits
 
 The search and agent surface of Kioku follows [qmd](https://github.com/tobi/qmd) by Tobi Lütke (MIT): typed sub-queries (`lex`, `vec` and `hyde`) that the agent writes, collections of Markdown folders, line ranges and the agent CLI. qmd is also a good way to search a Kioku export offline ([docs/cli.md](docs/cli.md#search-an-export-offline-with-qmd)).
