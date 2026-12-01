@@ -27,7 +27,9 @@ async function seedPastCap(vault: Stub): Promise<void> {
         id,
         `bulk/${id}`,
         `Bulk ${id}`,
-        'active',
+        index % 2 === 0
+          ? 'active'
+          : 'archived',
         id,
         now,
         now,
@@ -234,10 +236,26 @@ describe('vault folders', () => {
     const vault = openVault()
     await seedPastCap(vault)
 
-    const result = await vault.folders({})
+    const result = await vault.folders({
+      status: ['active', 'archived'],
+    })
     expect(result.items).toHaveLength(FOLDERS_NOTES_MAX)
     expect(result.total).toBe(FOLDERS_NOTES_MAX + 1)
     expect(result.truncated).toBe(true)
+  })
+
+  it('returns only the archived notes for status archived, with their total and no truncation', async () => {
+    const vault = openVault()
+    await seedPastCap(vault)
+    const archived = Math.floor((FOLDERS_NOTES_MAX + 1) / 2)
+
+    const result = await vault.folders({ status: 'archived' })
+
+    expect(result.items).toHaveLength(archived)
+    expect(result.items.every(item => item.status === 'archived')).toBe(true)
+    expect(result.total).toBe(archived)
+    expect(result.truncated).toBe(false)
+    expect((await vault.folders({})).total).toBe(FOLDERS_NOTES_MAX + 1 - archived)
   })
 
   it('refuses an input outside the schema', async () => {
