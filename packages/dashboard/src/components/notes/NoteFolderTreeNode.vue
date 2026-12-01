@@ -6,6 +6,7 @@ import { computed, useId } from 'vue'
 const props = defineProps<{
   node: TreeNode
   expanded: ReadonlySet<string>
+  truncated: boolean
   openId?: string
   noteLink: (id: string) => RouteLocationRaw
 }>()
@@ -20,10 +21,12 @@ const isSelected = computed(() => props.node.kind === 'note' && props.node.note.
 const folderLabel = computed(() => {
   if (props.node.kind !== 'folder')
     return ''
-  const count = `${props.node.noteCount} ${props.node.noteCount === 1 ? 'note' : 'notes'}`
-  return props.node.isCollection
-    ? `${props.node.name} collection, ${count}`
-    : `${props.node.name}, ${count}`
+  const base = props.node.isCollection
+    ? `${props.node.name} collection`
+    : props.node.name
+  if (props.truncated)
+    return base
+  return `${base}, ${props.node.noteCount} ${props.node.noteCount === 1 ? 'note' : 'notes'}`
 })
 </script>
 
@@ -59,7 +62,7 @@ const folderLabel = computed(() => {
         size="xs"
         class="shrink-0"
       />
-      <span class="shrink-0 text-xs text-muted tabular">{{ props.node.noteCount }}</span>
+      <span v-if="!props.truncated" class="shrink-0 text-xs text-muted tabular">{{ props.node.noteCount }}</span>
     </button>
 
     <ul v-if="isExpanded" :id="groupId" class="ms-4 border-s border-accented ps-1.5">
@@ -68,6 +71,7 @@ const folderLabel = computed(() => {
         :key="child.key"
         :node="child"
         :expanded="props.expanded"
+        :truncated="props.truncated"
         :open-id="props.openId"
         :note-link="props.noteLink"
         @toggle="emit('toggle', $event)"

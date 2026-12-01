@@ -323,6 +323,16 @@ describe('notes folder view', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))
     await vi.waitFor(() => expect(app.router.currentRoute.value.fullPath).toBe(`/notes/${otherId}?view=folders`))
 
+    // Collapsing the open note's folder keeps ArrowDown/ArrowUp from jumping to another note.
+    document.body.querySelector<HTMLButtonElement>('button[aria-label="beta, 1 note"]')!.click()
+    await vi.waitFor(() => expect(folderList().textContent).not.toContain('Beta'))
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    await settle()
+    expect(app.router.currentRoute.value.fullPath).toBe(`/notes/${otherId}?view=folders`)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))
+    await settle()
+    expect(app.router.currentRoute.value.fullPath).toBe(`/notes/${otherId}?view=folders`)
+
     // On note-edit, arrow keys are ignored.
     await app.router.push({
       name: 'note-edit',
@@ -335,7 +345,7 @@ describe('notes folder view', () => {
     expect(app.router.currentRoute.value.name).toBe('note-edit')
   })
 
-  it('shows empty state, error retry, and truncation alert', async () => {
+  it('shows empty state, error retry, and truncation alert while hiding partial folder counts', async () => {
     const emptyServer = new FakeServer()
       .on('GET /api/v1/folders', {
         items: [],
@@ -351,17 +361,27 @@ describe('notes folder view', () => {
       .on('GET /api/v1/folders', { error: 'internal', message: 'Temporary failure.' }, 500)
       .on('GET /api/v1/folders', {
         items: [
-          folderItem({ id: noteId, title: 'Recovered', path: 'docs/recovered' }),
+          folderItem({ id: noteId, title: 'Recovered', path: 'docs/sub/recovered' }),
+          folderItem({ id: otherId, title: 'Guide', path: 'handbook/guide' }),
         ],
-        collections: [],
+        collections: ['handbook'],
         total: FOLDERS_NOTES_MAX + 12,
         truncated: true,
       })
     await open('/notes?view=folders', errorServer)
     await vi.waitFor(() => expect(pageText()).toContain('Temporary failure.'))
     button('Try again').click()
-    await vi.waitFor(() => expect(pageText()).toContain('Recovered'))
+    await vi.waitFor(() => expect(pageText()).toContain('Guide'))
     expect(pageText()).toContain(`Showing the first ${FOLDERS_NOTES_MAX.toLocaleString()} of ${(FOLDERS_NOTES_MAX + 12).toLocaleString()} notes.`)
+    expect(pageText()).toContain(`First 2 of ${(FOLDERS_NOTES_MAX + 12).toLocaleString()} notes`)
+
+    // Per-folder counts are omitted both visually and in aria-labels when truncated.
+    const docsBtn = document.body.querySelector<HTMLButtonElement>('button[aria-label="docs"]')!
+    expect(docsBtn.textContent?.trim()).toBe('docs')
+    const subBtn = document.body.querySelector<HTMLButtonElement>('button[aria-label="sub"]')!
+    expect(subBtn.textContent?.trim()).toBe('sub')
+    const handbookBtn = document.body.querySelector<HTMLButtonElement>('button[aria-label="handbook collection"]')!
+    expect(handbookBtn.textContent?.replace(/\s+/g, ' ').trim()).toBe('handbookcollection')
   })
 
   it('invalidates the folders query when a note changes', async () => {

@@ -154,6 +154,8 @@ function step(offset: 1 | -1) {
   if (ids.length === 0)
     return
   const index = openId.value ? ids.indexOf(openId.value) : -1
+  if (view.value === 'folders' && openId.value && index === -1)
+    return
   const nextId = index === -1
     ? (offset === 1 ? ids[0] : ids.at(-1))
     : ids[index + offset]

@@ -8,6 +8,7 @@
 - **Supersession**: a new note replaces an old one. The old note gets status `superseded` and stays readable. It happens only when the write asks for it (`supersedes` or `supersede_topic`).
 - **Observation**: a body line `- [category] text #tag`.
 - **Link** (relation): a body line `- relation [[Target]]`. A link with no matching note is an unresolved wikilink.
+- **Folders view**: the folder tree on the Notes page and the `GET /api/v1/folders` data that group matching notes by path, with collection roots marked. It shows at most 5,000 notes in the chosen sort order.
 - **Graph**: the dashboard page and the `GET /api/v1/graph` data that show notes as nodes and links as edges. It shows at most 5,000 notes, the most linked first.
 - **Local graph**: the graph of one note and the notes within 1 to 3 links of it.
 - **Chunk**: a part of a note body that gets one embedding. The vault keeps the chunk vector in the `chunks` row.
