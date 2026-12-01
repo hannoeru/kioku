@@ -14,6 +14,8 @@ import type {
   DriftReport,
   EditNoteBody,
   EditNoteResponse,
+  FoldersParams,
+  FoldersResponse,
   ForgetNoteBody,
   ForgetNoteResponse,
   GithubBackupResponse,
@@ -182,6 +184,8 @@ export function createApi(options: ApiOptions) {
     },
     listNotes: (query: ListNotesParams) =>
       call<ListNotesResponse>('GET', '/notes', { query }),
+    folders: (query: FoldersParams) =>
+      call<FoldersResponse>('GET', '/folders', { query }),
     searchNotes: (query: SearchNotesParams) =>
       call<SearchNotesResponse>('GET', '/search', { query }),
     graph: (query: GraphParams) =>

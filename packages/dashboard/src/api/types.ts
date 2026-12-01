@@ -14,6 +14,8 @@ export type {
   CreateTokenResponse,
   DriftReport,
   EditNoteResponse,
+  FolderNoteSummary,
+  FoldersResponse,
   ForgetNoteResponse,
   GithubBackupResponse,
   GithubBackupRun,
@@ -41,6 +43,7 @@ type Input<Schema extends { _zod: { input: unknown } }> = Schema['_zod']['input'
 type QueryParams<Schema extends { _zod: { input: unknown } }> = Omit<Input<Schema>, 'limit'> & { limit?: number }
 
 export type ListNotesParams = QueryParams<typeof Contract.listNotesQuery>
+export type FoldersParams = Input<typeof Contract.foldersQuery>
 export type SearchNotesParams = Omit<QueryParams<typeof Contract.searchNotesQuery>, 'tags'> & { tags?: string[] }
 export type AuditParams = QueryParams<typeof Contract.auditQuery>
 export type GraphParams = Omit<Input<typeof Contract.graphQuery>, 'status' | 'include_unresolved'> & { status?: NoteStatus[], include_unresolved?: boolean }
@@ -66,6 +69,7 @@ export type ExpiryDays = NonNullable<CreateTokenBody['expires_in_days']>
 
 export const API_BASE: typeof Contract.API_BASE = '/api/v1'
 export const CSRF_HEADER: typeof Contract.CSRF_HEADER = 'X-Kioku-CSRF'
+export const FOLDERS_NOTES_MAX: typeof Contract.FOLDERS_NOTES_MAX = 5_000
 export const GRAPH_NODES_MAX: typeof Contract.GRAPH_NODES_MAX = 5_000
 export const CONSENT_PATH: typeof Contract.CONSENT_PATH = '/oauth/consent'
 export const RECOVER_PATH: typeof Contract.RECOVER_PATH = '/api/recover'

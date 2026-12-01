@@ -147,4 +147,27 @@ describe('the API client', () => {
     const [search] = server.callsTo('GET /api/v1/search')
     expect(Object.fromEntries(search!.query)).toEqual({ q: 'store', tags: 'a,b' })
   })
+
+  it('requests /folders with the active filter query and omits undefined fields', async () => {
+    const server = new FakeServer().on('GET /api/v1/folders', {
+      items: [],
+      collections: [],
+      total: 0,
+      truncated: false,
+    })
+    const { api } = apiFor(server)
+    await api.folders({
+      type: 'project',
+      status: 'archived',
+      path_prefix: 'projects/',
+      sort: 'title',
+    })
+    const [call] = server.callsTo('GET /api/v1/folders')
+    expect(Object.fromEntries(call!.query)).toEqual({
+      type: 'project',
+      status: 'archived',
+      path_prefix: 'projects/',
+      sort: 'title',
+    })
+  })
 })
