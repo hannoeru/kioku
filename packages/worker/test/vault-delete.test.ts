@@ -1,4 +1,9 @@
+import { runInDurableObject } from 'cloudflare:test'
+import { drizzle } from 'drizzle-orm/durable-sqlite'
 import { describe, expect, it } from 'vitest'
+import * as schema from '../src/vault/schema'
+import { VaultStore } from '../src/vault/store'
+import { contentHash } from '../src/vault/text'
 import { patConnection, text, tool } from './fixtures/mcp'
 import { actor, captureJobs, created, note, openVault } from './fixtures/vault'
 
@@ -204,5 +209,52 @@ describe('hard delete tombstones', () => {
     })
 
     expect(edited, 'the edit does not bring deleted content back, because the note already holds it').toMatchObject({ status: 'updated', version: 2 })
+  })
+  it('refuses deleted content in the store itself, so a write path that skips the tombstone check writes nothing', async () => {
+    const vault = openVault()
+    const deleted = await created(vault, note('Old salary note', 'The salary is 100.'))
+    await vault.forget(actor, {
+      ids: [deleted.id],
+      mode: 'delete',
+      reason: 'private',
+    })
+    const other = await created(vault, note('Temp', 'tmp'))
+    const hash = await contentHash('Old salary note', 'The salary is 100.')
+    const refusal = 'the owner deleted this content on'
+
+    await runInDurableObject(vault, (_instance, state) => {
+      const store = new VaultStore(drizzle(state.storage, { schema }), state.storage.sql)
+      const current = store.byId(other.id)!
+      expect(() => store.update(current, { title: 'Old salary note', body: 'The salary is 100.', contentHash: hash }, actor, 'edit', 'probe')).toThrow(refusal)
+      expect(() => store.create({
+        title: 'Old salary note',
+        body: 'The salary is 100.',
+        type: 'note',
+        tags: [],
+        pinned: false,
+        source: {},
+        extra_frontmatter: {},
+        contentHash: hash,
+      }, actor, [])).toThrow(refusal)
+      expect(() => store.insertImported({
+        ...current,
+        id: deleted.id,
+        path: 'note/old-salary-note',
+        title: 'Old salary note',
+        body: 'The salary is 100.',
+        content_hash: hash,
+      }, actor)).toThrow(refusal)
+    })
+
+    expect((await vault.read(actor, {
+      refs: [other.id, deleted.id],
+    })).notes).toMatchObject([
+      {
+        id: other.id,
+        version: 1,
+        title: 'Temp',
+        body: 'tmp',
+      },
+    ])
   })
 })

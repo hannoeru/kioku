@@ -47,3 +47,14 @@ Every pnpm workspace package is a folder in `packages/`, except `integrations/pi
 - Tests run locally with `remoteBindings: false`. They must not need a Cloudflare account. Workers AI has no local simulation, so put it behind a small interface and give tests a fake.
 - Never commit secrets. Local secrets go in `packages/worker/.dev.vars`, which Git ignores. `packages/worker/.dev.vars.example` lists the names.
 - Do not create Cloudflare resources, set secrets or deploy. The owner does that.
+
+## Checked rules
+
+A check enforces each rule in this table, so an agent that does not read the rule still cannot break it. When a review finds a mistake that happened before, add the check and its row in the same change. Remove a row when its mistake cannot happen.
+
+| Rule | Check |
+| --- | --- |
+| No write brings back the content of a hard-deleted note. | `VaultStore` refuses a content hash that has a tombstone in `create`, `insertImported` and `update` (`packages/worker/src/vault/store.ts`). Test: `packages/worker/test/vault-delete.test.ts`. |
+| MCP `structuredContent` has only the keys of the tool's output schema. | `registerTool` in `packages/worker/src/mcp/tool.ts` parses the result with the output schema, which drops other keys. ESLint (`no-restricted-syntax`) refuses `server.registerTool` in `packages/worker/src/`. Test: `packages/worker/test/api-v1.test.ts`. |
+| No regular expression is built from a string. | ESLint (`no-restricted-syntax`) refuses `new RegExp(x)` and `RegExp(x)` unless `x` is a string literal, in `packages/*/src/`. Regex literals get `regexp/no-super-linear-backtracking`. |
+| A worker test never aborts a Durable Object. | ESLint (`no-restricted-syntax`) refuses an `abort()` call in `packages/worker/test/`. `emptyVault` in `packages/worker/test/fixtures/vault.ts` resets the vault. |

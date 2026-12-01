@@ -588,6 +588,9 @@ describe('hybrid search through REST and MCP', () => {
     expect(rest.results.map((hit: { score: number }) => hit.score)).toEqual(mcp.structuredContent.results.map((hit: { score: number }) => hit.score))
     expect(rest.results[0]).toHaveProperty('lang', null)
     expect(mcp.structuredContent.results[0], 'the MCP tools do not publish the note language').not.toHaveProperty('lang')
+    const listed = await tool(await patConnection(['memory:read']), 'memory_list', {})
+    expect(listed.structuredContent.items[0]).toHaveProperty('id')
+    expect(listed.structuredContent.items[0], 'memory_list does not publish the note language').not.toHaveProperty('lang')
   })
 })
 

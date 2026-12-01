@@ -29,6 +29,7 @@ function token(rule: Omit<TokenRule, 'kind' | 'pattern'> & { pattern: string, fl
   const { pattern, flags = '', ...rest } = rule
   return {
     kind: 'token',
+    // eslint-disable-next-line no-restricted-syntax -- SECRET_RULES patterns are constants, not caller input, and secrets.test.ts bounds their backtracking. Expires 2027-06-01.
     pattern: new RegExp(pattern, `dg${flags}`),
     ...rest,
   }

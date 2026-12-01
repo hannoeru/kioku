@@ -28,10 +28,9 @@ export function searchKey(text: string): string {
   return key
 }
 
-const CJK_CHAR = String.raw`\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー`
-const CJK_RUN = new RegExp(`[${CJK_CHAR}]+`, 'gu')
-const CJK_ONLY = new RegExp(`^[${CJK_CHAR}]+$`, 'u')
-const HAS_CJK = new RegExp(`[${CJK_CHAR}]`, 'u')
+const CJK_RUN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]+/gu
+const CJK_ONLY = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]+$/u
+const HAS_CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]/u
 
 export const isCjkRun = (text: string): boolean => CJK_ONLY.test(text)
 export const cjkRuns = (text: string): string[] => text.match(CJK_RUN) ?? []
