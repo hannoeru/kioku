@@ -130,13 +130,18 @@ describe('break-glass sign-in at POST /api/recover', () => {
 
     expect(response.status).toBe(204)
     expect(response.headers.getSetCookie()[0]).toMatch(/^__Host-kioku_session=.+; Max-Age=43200; Path=\/; HttpOnly; Secure; SameSite=Lax$/)
+    const signedValue = decodeURIComponent(browser.cookies.get('__Host-kioku_session')!)
+    expect(JSON.parse(signedValue.slice(0, signedValue.lastIndexOf('.')))).toMatchObject({ kind: 'break-glass' })
 
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 6 * 60 * 60 * 1000)
     const session = await browser.fetch(`${origin}/api/v1/session`)
     expect(session.status).toBe(200)
+    expect(session.headers.getSetCookie()).toEqual([])
     expect(await session.json()).toMatchObject({
       githubId: 1001,
       login: 'break-glass',
     })
+    vi.mocked(Date.now).mockRestore()
 
     expect(await breakGlassAudit()).toEqual([
       expect.objectContaining({

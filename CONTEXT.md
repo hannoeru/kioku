@@ -37,7 +37,7 @@
 - **GitHub backup**: the notes in the export layout (`notes/<path>.md` and `kioku-manifest.json`) committed to a GitHub repository and branch that the owner sets, through the sign-in GitHub App. One run makes at most one commit with only the changed files. A run is nightly or from Back up now, one at a time.
 - **Personal access token (PAT)**: a bearer token with the `kioku_pat_` prefix, stored hashed, with scopes and an expiry. The token list keeps every token with its status: `active`, `expired` or `revoked`.
 - **Allowlist**: the numeric GitHub user IDs in `ALLOWED_GITHUB_IDS` that can sign in.
-- **Sign-in page**: a dashboard page that works without a dashboard session and shows no dashboard shell: the consent page, the break-glass sign-in and the sign-in error page.
+- **Sign-in page**: a dashboard page that works without a dashboard session and shows no dashboard shell. These pages include `/sign-in` (also shown after signing out), the consent page, the break-glass sign-in and the sign-in error page.
 - **Consent page**: the sign-in page at `/authorize` where the owner allows or denies an OAuth client. It gets the consent request (the client, its trust level, the scopes and a consent handle) from `GET /oauth/consent` and sends the decision to `POST /oauth/consent`.
 - **Consent handle**: the random value that the library gives to one consent request. A binding cookie ties it to the browser that loaded the request, and it works once.
 - **Break-glass sign-in**: the sign-in page at `/recover`. It gives a dashboard session for the break-glass token (`BREAK_GLASS_TOKEN`), without GitHub.

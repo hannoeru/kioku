@@ -1,33 +1,49 @@
 import type { Context } from 'hono'
 import type { SignInConfig } from './config'
 import type { GithubIdentity } from './github'
-import { deleteCookie, generateSignedCookie, getCookie, getSignedCookie } from 'hono/cookie'
+import { deleteCookie, generateSignedCookie, getSignedCookie } from 'hono/cookie'
 import { z } from 'zod'
 import { hmac, randomToken } from './crypto'
 
 const cookieName = 'kioku_session'
-const sessionSeconds = 12 * 60 * 60
+const SESSION_SECONDS = 14 * 24 * 60 * 60
+const SESSION_REFRESH_THRESHOLD_SECONDS = 7 * 24 * 60 * 60
+const SESSION_MAX_SECONDS = 30 * 24 * 60 * 60
+const BREAK_GLASS_SESSION_SECONDS = 12 * 60 * 60
+export const breakGlassLogin = 'break-glass'
 
 const sessionSchema = z.object({
   sid: z.string().min(1),
   githubId: z.number().int().positive(),
   login: z.string().min(1),
   expiresAt: z.number().int(),
+  issuedAt: z.number().int().optional(),
+  kind: z.enum(['github', 'break-glass']).default('github'),
 })
 
-export function sessionCookie(config: SignInConfig, identity: GithubIdentity): Promise<string> {
-  const expiresAt = Math.floor(Date.now() / 1000) + sessionSeconds
-  const value = JSON.stringify({
+export type Session = z.infer<typeof sessionSchema> & { issuedAt: number }
+
+export function sessionCookie(config: SignInConfig, identity: GithubIdentity, kind: Session['kind'] = 'github'): Promise<string> {
+  const sessionSeconds = kind === 'github'
+    ? SESSION_SECONDS
+    : BREAK_GLASS_SESSION_SECONDS
+  const issuedAt = Math.floor(Date.now() / 1000)
+  return serializeSession(config, {
     sid: randomToken(),
     githubId: identity.githubId,
     login: identity.login,
-    expiresAt,
-  })
-  return generateSignedCookie(cookieName, value, config.cookieSecret, {
+    issuedAt,
+    expiresAt: issuedAt + sessionSeconds,
+    kind,
+  }, sessionSeconds)
+}
+
+function serializeSession(config: SignInConfig, session: Session, maxAge: number): Promise<string> {
+  return generateSignedCookie(cookieName, JSON.stringify(session), config.cookieSecret, {
     prefix: 'host',
     httpOnly: true,
     sameSite: 'Lax',
-    maxAge: sessionSeconds,
+    maxAge,
   })
 }
 
@@ -35,14 +51,26 @@ export function clearSession(c: Context): void {
   deleteCookie(c, cookieName, { prefix: 'host', httpOnly: true, sameSite: 'Lax' })
 }
 
-export async function sessionCsrfToken(c: Context, config: SignInConfig): Promise<string | undefined> {
-  const session = getCookie(c, cookieName, 'host')
-  return session
-    ? hmac(config.cookieSecret, `kioku-csrf:${session}`)
-    : undefined
+export function sessionCsrfToken(config: SignInConfig, sid: string): Promise<string> {
+  return hmac(config.cookieSecret, `kioku-csrf:${sid}`)
 }
 
-export async function readSession(c: Context, config: SignInConfig): Promise<GithubIdentity | undefined> {
+export async function refreshSession(c: Context, config: SignInConfig, session: Session): Promise<string | undefined> {
+  const now = Math.floor(Date.now() / 1000)
+  const maxExpiresAt = session.issuedAt + SESSION_MAX_SECONDS
+  if (c.req.method !== 'GET' || session.kind !== 'github' || session.expiresAt <= now
+    || session.expiresAt - now > SESSION_REFRESH_THRESHOLD_SECONDS || session.expiresAt >= maxExpiresAt) {
+    return undefined
+  }
+
+  const sid = randomToken()
+  const expiresAt = Math.min(now + SESSION_SECONDS, maxExpiresAt)
+  const cookie = await serializeSession(config, { ...session, sid, expiresAt }, expiresAt - now)
+  c.header('Set-Cookie', cookie, { append: true })
+  return sid
+}
+
+export async function readSession(c: Context, config: SignInConfig): Promise<Session | undefined> {
   const value = await getSignedCookie(c, config.cookieSecret, cookieName, 'host')
   if (!value)
     return undefined
@@ -54,9 +82,18 @@ export async function readSession(c: Context, config: SignInConfig): Promise<Git
     return undefined
   }
   const session = sessionSchema.safeParse(json)
-  if (!session.success || session.data.expiresAt <= Math.floor(Date.now() / 1000))
+  const now = Math.floor(Date.now() / 1000)
+  if (!session.success || session.data.expiresAt <= now)
     return undefined
   if (!config.allowedGithubIds.has(session.data.githubId))
     return undefined
-  return { githubId: session.data.githubId, login: session.data.login }
+  const kind = session.data.login === breakGlassLogin && typeof json === 'object' && json !== null && !('kind' in json)
+    ? 'break-glass'
+    : session.data.kind
+  const issuedAt = session.data.issuedAt ?? session.data.expiresAt - (kind === 'github'
+    ? SESSION_SECONDS
+    : BREAK_GLASS_SESSION_SECONDS)
+  if (kind === 'github' && issuedAt + SESSION_MAX_SECONDS <= now)
+    return undefined
+  return { ...session.data, kind, issuedAt }
 }

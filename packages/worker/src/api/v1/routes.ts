@@ -1,6 +1,7 @@
 import type { Context } from 'hono'
 import type { GithubIdentity } from '../../auth/github'
 import type { AuthBindings } from '../../auth/routes'
+import type { Session } from '../../auth/session'
 import type { TokenEntry } from '../../tokens/store'
 import type { Actor } from '../../vault/model'
 import type { ApiError, AuditResponse, ClientsResponse, CreateNoteResponse, CreateTokenResponse, DriftReport, EditNoteResponse, ForgetNoteResponse, GraphResponse, HealthResponse, ListNotesResponse, NoteResponse, NoteVersionResponse, RestoreNoteResponse, SearchNotesResponse, SessionResponse, StatusResponse, TokensResponse, TokenSummary, UnarchiveNoteResponse, VersionsResponse } from './contract'
@@ -8,7 +9,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { parseSignInConfig } from '../../auth/config'
 import { sameSecret } from '../../auth/crypto'
-import { clearSession, readSession, sessionCsrfToken } from '../../auth/session'
+import { clearSession, readSession, refreshSession, sessionCsrfToken } from '../../auth/session'
 import { hybridSearch, writeWithDedup } from '../../search/hybrid'
 import { langOf } from '../../search/key'
 import { createToken, listTokens, revokeToken } from '../../tokens/store'
@@ -24,7 +25,7 @@ import { ApiFailure, toApiFailure } from './errors'
 
 export interface V1 {
   Bindings: AuthBindings
-  Variables: { session: GithubIdentity }
+  Variables: { session: Session }
 }
 
 type V1Context = Context<V1>
@@ -84,8 +85,8 @@ export function apiV1Routes(publicOrigin: string) {
     if (!safeMethods.has(c.req.method)) {
       if (c.req.header('Origin') !== publicOrigin)
         throw new ApiFailure('forbidden', 'This request must come from this server.')
-      const csrf = await sessionCsrfToken(c, config)
-      if (!csrf || !await sameSecret(c.req.header(CSRF_HEADER) ?? '', csrf))
+      const csrf = await sessionCsrfToken(config, session.sid)
+      if (!await sameSecret(c.req.header(CSRF_HEADER) ?? '', csrf))
         throw new ApiFailure('forbidden', `Send the ${CSRF_HEADER} header with the csrfToken of GET /api/v1/session.`)
     }
     c.set('session', session)
@@ -94,10 +95,13 @@ export function apiV1Routes(publicOrigin: string) {
 
   app.get('/session', async (c) => {
     const session = c.get('session')
-    const csrfToken = await sessionCsrfToken(c, parseSignInConfig(c.env))
+    const config = parseSignInConfig(c.env)
+    const refreshedSid = await refreshSession(c, config, session)
+    const csrfToken = await sessionCsrfToken(config, refreshedSid ?? session.sid)
     return c.json({
-      ...session,
-      csrfToken: csrfToken!,
+      githubId: session.githubId,
+      login: session.login,
+      csrfToken,
     } satisfies SessionResponse)
   })
 

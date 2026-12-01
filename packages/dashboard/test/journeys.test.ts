@@ -1,5 +1,5 @@
 import type { Mounted } from './harness'
-import { onlineManager } from '@tanstack/vue-query'
+import { onlineManager, useQueryClient } from '@tanstack/vue-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CSRF_HEADER } from '../src/api/types'
 import { note, noteId, otherId, session, summary, versions } from './fixtures'
@@ -718,18 +718,49 @@ describe('dashboard journeys', () => {
     expect(name()).toBe('')
   })
 
-  it('signs out from the user menu and then goes to the GitHub sign-in', async () => {
+  it.each(['click', 'Enter'])('signs out from the user menu with %s and clears cached dashboard data', async (activation) => {
     const server = new FakeServer()
       .on('GET /api/v1/notes', { items: [], next_cursor: null })
       .on('POST /api/v1/session/sign-out', null, 204)
     const app = await open('/notes', server)
+    const queryClient = app.wrapper.vm.$.appContext.app.runWithContext(useQueryClient)
+    expect(queryClient.getQueryCache().getAll().map(query => query.queryKey[0])).toEqual(expect.arrayContaining(['session', 'notes']))
 
     const menu = app.wrapper.find('button[aria-label="Signed in as owner. Account menu"]')
     await menu.trigger('keydown', { key: 'Enter' })
-    await vi.waitFor(() => expect(document.body.querySelector('[role="menuitem"]')).not.toBeNull())
-    document.body.querySelector<HTMLElement>('[role="menuitem"]')!.click()
-    await vi.waitFor(() => expect(app.signIns).toEqual(['/']))
+    const item = await vi.waitFor(() => {
+      const item = document.body.querySelector<HTMLElement>('[role="menuitem"]')
+      expect(item?.textContent?.trim()).toBe('Sign out')
+      return item!
+    })
+    if (activation === 'click')
+      item.click()
+    else
+      item.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await vi.waitFor(() => {
+      expect(app.navigations).toEqual(['/sign-in?signed_out=1'])
+      expect(queryClient.getQueryCache().getAll()).toEqual([])
+    })
+    expect(app.signIns).toEqual([])
     expect(server.callsTo('POST /api/v1/session/sign-out')[0]!.headers.get(CSRF_HEADER)).toBe(session.csrfToken)
+  })
+
+  it.each([
+    ['/sign-in', 'Sign in to Kioku', '/'],
+    ['/sign-in?signed_out=1', 'You\'re signed out', '/'],
+    ['/sign-in?return_to=%2Fnotes%3Ftype%3Dfact', 'Sign in to Kioku', '/notes?type=fact'],
+    ['/sign-in?return_to=https%3A%2F%2Fexample.com', 'Sign in to Kioku', '/'],
+    ['/sign-in?return_to=%2F%2Fexample.com', 'Sign in to Kioku', '/'],
+    ['/sign-in?return_to=%2F%5Cexample.com', 'Sign in to Kioku', '/'],
+    ['/sign-in?return_to=%2F.%2F%2Fexample.com', 'Sign in to Kioku', '/'],
+    ['/sign-in?return_to=%2Fnotes&return_to=%2Fsearch', 'Sign in to Kioku', '/'],
+  ])('renders %s without a session and links to a safe return path', async (path, heading, returnTo) => {
+    const server = new FakeServer({ signedIn: false })
+    const app = await open(path, server)
+    expect(app.wrapper.get('h1').text()).toBe(heading)
+    expect(app.wrapper.get(`a[href="/login?return_to=${encodeURIComponent(returnTo)}"]`).text()).toBe('Sign in with GitHub')
+    expect(server.calls).toEqual([])
+    expect(app.signIns).toEqual([])
   })
 
   it('shows a new token once and forgets it after the owner dismisses it', async () => {
