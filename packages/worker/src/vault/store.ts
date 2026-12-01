@@ -166,6 +166,12 @@ export class VaultStore {
     return row && { deleted_at: row.deletedAt, reason: row.reason }
   }
 
+  private refuseTombstoned(contentHash: string, noteId: string): void {
+    const tombstone = this.tombstone(contentHash)
+    if (tombstone)
+      throw new Error(`note ${noteId}: the owner deleted this content on ${tombstone.deleted_at}. Check VaultStore.tombstone before the commit and return a tombstoned result.`)
+  }
+
   activeByTopic(topicKey: string): Note[] {
     return this.db.select().from(notes).where(and(eq(notes.topicKey, topicKey), eq(notes.status, 'active'))).orderBy(sql`${notes.updatedAt} DESC`, sql`${notes.id} DESC`).all().map(toNote)
   }
@@ -289,6 +295,7 @@ export class VaultStore {
 
   create(input: NewNote, actor: Actor, supersede: Note[], op: 'create' | 'collection' = 'create', summaryPrefix = ''): Committed[] {
     const id = this.newId()
+    this.refuseTombstoned(input.contentHash, id)
     const now = new Date().toISOString()
     const topicKey = input.topic_key ?? supersede[0]?.topic_key ?? null
     const row = this.db.insert(notes).values({
@@ -327,6 +334,7 @@ export class VaultStore {
   }
 
   insertImported(note: Note, actor: Actor): Committed {
+    this.refuseTombstoned(note.content_hash, note.id)
     const row = this.db.insert(notes).values({
       id: note.id,
       path: note.path,
@@ -362,6 +370,8 @@ export class VaultStore {
       if (holder)
         throw new Error(`path ${change.path} is in use by note ${holder.id}`)
     }
+    if (change.contentHash !== undefined && change.contentHash !== note.content_hash)
+      this.refuseTombstoned(change.contentHash, note.id)
     const now = new Date().toISOString()
     const row = this.db.update(notes).set({
       ...(change.title !== undefined && { title: change.title }),
