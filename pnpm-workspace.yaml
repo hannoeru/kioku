@@ -13,6 +13,9 @@ packages:
   - packages/*
   - integrations/pi
 
+overrides:
+  cross-spawn@<7.1.0: 7.1.2
+
 allowBuilds:
   '@google/genai': false
   esbuild: true
