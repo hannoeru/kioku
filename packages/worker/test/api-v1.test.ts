@@ -120,6 +120,29 @@ const writeRoutes: [string, string, unknown][] = [
 ]
 
 describe('session auth', () => {
+  const daySeconds = 24 * 60 * 60
+  const sessionUrl = `${origin}/api/v1/session`
+  const sessionCookieName = '__Host-kioku_session'
+
+  async function browserWithSession({ login = owner.login, expiresAt, kind, issuedAt }: {
+    login?: string
+    expiresAt: number
+    kind?: 'github'
+    issuedAt?: number
+  }): Promise<Browser> {
+    const cookie = await generateSignedCookie('kioku_session', JSON.stringify({
+      sid: crypto.randomUUID(),
+      githubId: owner.githubId,
+      login,
+      expiresAt,
+      kind,
+      issuedAt,
+    }), testEnv.COOKIE_SECRET, { prefix: 'host' })
+    const browser = new Browser(call)
+    browser.cookies.set(sessionCookieName, cookie.slice(sessionCookieName.length + 1, cookie.indexOf(';')))
+    return browser
+  }
+
   it('answers 401 ApiError without a session on every route, and never redirects', async () => {
     for (const path of readRoutes)
       await apiError(await call(`${origin}/api/v1${path}`), 401, 'unauthorized')
@@ -157,60 +180,134 @@ describe('session auth', () => {
 
   it.each([
     {
-      kind: 'github',
-      login: owner.login,
+      behavior: 'keeps a GitHub session with more than 7 days left',
+      kind: 'github' as const,
       remaining: 604_801,
       refresh: false,
     },
     {
-      kind: 'github',
-      login: owner.login,
+      behavior: 'renews a GitHub session with exactly 7 days left on GET',
+      kind: 'github' as const,
       remaining: 604_800,
       refresh: true,
     },
     {
-      kind: undefined,
-      login: owner.login,
+      behavior: 'renews a legacy GitHub session with one hour left on GET',
       remaining: 3600,
       refresh: true,
     },
     {
-      kind: undefined,
+      behavior: 'keeps a legacy break-glass session with one hour left',
       login: 'break-glass',
       remaining: 3600,
       refresh: false,
     },
-  ])('handles renewal for $kind / $login with $remaining seconds left', async ({ kind, login, remaining, refresh }) => {
+  ])('$behavior and never renews on HEAD', async ({ kind, login, remaining, refresh }) => {
     const now = Date.now()
     const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
     try {
-      const cookie = await generateSignedCookie('kioku_session', JSON.stringify({
-        sid: crypto.randomUUID(),
-        githubId: owner.githubId,
+      const browser = await browserWithSession({
         login,
         expiresAt: Math.floor(now / 1000) + remaining,
         kind,
-      }), testEnv.COOKIE_SECRET, { prefix: 'host', maxAge: remaining })
-      const browser = new Browser(call)
-      const name = '__Host-kioku_session'
-      const value = cookie.slice(name.length + 1, cookie.indexOf(';'))
-      browser.cookies.set(name, value)
+      })
+      const value = browser.cookies.get(sessionCookieName)
 
-      const head = await browser.fetch(`${origin}/api/v1/session`, { method: 'HEAD' })
+      const head = await browser.fetch(sessionUrl, { method: 'HEAD' })
       expect(head.status).toBe(200)
       expect(head.headers.getSetCookie()).toEqual([])
 
-      const response = await browser.fetch(`${origin}/api/v1/session`)
+      const response = await browser.fetch(sessionUrl)
       expect(response.status).toBe(200)
       expect(response.headers.getSetCookie()).toEqual(refresh
         ? [
             expect.stringMatching(/^__Host-kioku_session=.+; Max-Age=1209600; Path=\/; HttpOnly; Secure; SameSite=Lax$/),
           ]
         : [])
-      expect(browser.cookies.get(name) === value).toBe(!refresh)
+      expect(browser.cookies.get(sessionCookieName) === value).toBe(!refresh)
       const { csrfToken } = await response.json<{ csrfToken: string }>()
       expect((await api({ browser, csrf: csrfToken }, '/session/sign-out', { method: 'POST' })).status).toBe(204)
-      expect(browser.cookies.has(name)).toBe(false)
+      expect(browser.cookies.has(sessionCookieName)).toBe(false)
+    }
+    finally {
+      clock.mockRestore()
+    }
+  })
+
+  it('limits renewal near day 30 and rejects the old CSRF token with the renewed cookie', async () => {
+    const now = Math.floor(Date.now() / 1000)
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now * 1000)
+    try {
+      const browser = await browserWithSession({
+        kind: 'github',
+        issuedAt: now - 20 * daySeconds,
+        expiresAt: now + 8 * daySeconds,
+      })
+      const initial = await browser.fetch(sessionUrl)
+      expect(initial.headers.getSetCookie()).toEqual([])
+      const { csrfToken: oldCsrf } = await initial.json<{ csrfToken: string }>()
+
+      clock.mockReturnValue((now + 6 * daySeconds) * 1000)
+      const renewed = await browser.fetch(sessionUrl)
+      expect(renewed.status).toBe(200)
+      expect(renewed.headers.getSetCookie()[0]).toMatch(/; Max-Age=345600;/)
+      const { csrfToken } = await renewed.json<{ csrfToken: string }>()
+      expect(csrfToken).not.toBe(oldCsrf)
+      await apiError(await api({ browser, csrf: oldCsrf }, '/session/sign-out', { method: 'POST' }), 403, 'forbidden')
+      expect((await api({ browser, csrf: csrfToken }, '/session/sign-out', { method: 'POST' })).status).toBe(204)
+    }
+    finally {
+      clock.mockRestore()
+    }
+  })
+
+  it.each(['current', 'legacy'])('stops weekly renewals of a %s GitHub session at the 30-day cap', async (format) => {
+    const issuedAt = Math.floor(Date.now() / 1000)
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(issuedAt * 1000)
+    try {
+      const browser = format === 'legacy'
+        ? await browserWithSession({ expiresAt: issuedAt + 14 * daySeconds })
+        : await sessionBrowser()
+
+      for (const [day, maxAgeDays] of [
+        [7, 14],
+        [14, 14],
+        [21, 9],
+      ] as const) {
+        clock.mockReturnValue((issuedAt + day * daySeconds) * 1000)
+        const response = await browser.fetch(sessionUrl)
+        expect(response.status).toBe(200)
+        expect(response.headers.getSetCookie()[0]).toContain(`; Max-Age=${maxAgeDays * daySeconds};`)
+      }
+
+      clock.mockReturnValue((issuedAt + 28 * daySeconds) * 1000)
+      const capped = await browser.fetch(sessionUrl)
+      expect(capped.status).toBe(200)
+      expect(capped.headers.getSetCookie()).toEqual([])
+
+      clock.mockReturnValue((issuedAt + 30 * daySeconds) * 1000)
+      await apiError(await browser.fetch(sessionUrl), 401, 'unauthorized')
+    }
+    finally {
+      clock.mockRestore()
+    }
+  })
+
+  it('enforces the GitHub session cap when the cookie expiry is later', async () => {
+    const now = Math.floor(Date.now() / 1000)
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now * 1000)
+    try {
+      const browser = await browserWithSession({
+        kind: 'github',
+        issuedAt: now - 29 * daySeconds,
+        expiresAt: now + 2 * daySeconds,
+      })
+      const response = await browser.fetch(sessionUrl)
+      expect(response.status).toBe(200)
+      expect(response.headers.getSetCookie()).toEqual([])
+
+      clock.mockReturnValue((now + daySeconds) * 1000)
+      await apiError(await browser.fetch(sessionUrl), 401, 'unauthorized')
     }
     finally {
       clock.mockRestore()

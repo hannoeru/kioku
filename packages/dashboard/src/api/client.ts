@@ -180,7 +180,6 @@ export function createApi(options: ApiOptions) {
         if (forbidden.code !== 'forbidden')
           throw forbidden
 
-        // A different tab may have rotated the cookie or already signed out.
         response = await send('GET', '/session', {})
         if (response.ok) {
           const current: SessionResponse = await response.json()

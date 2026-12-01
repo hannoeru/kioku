@@ -13,13 +13,11 @@ const returnTo = computed(() => {
   const origin = window.location.origin
   try {
     const url = new URL(value, origin)
-    if (url.origin === origin && !url.pathname.startsWith('//'))
-      return value
+    return url.origin === origin && !url.pathname.startsWith('//') ? value : '/'
   }
   catch {
-    // A malformed path falls back to the dashboard.
+    return '/'
   }
-  return '/'
 })
 </script>
 

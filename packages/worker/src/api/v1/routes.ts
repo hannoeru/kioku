@@ -85,8 +85,8 @@ export function apiV1Routes(publicOrigin: string) {
     if (!safeMethods.has(c.req.method)) {
       if (c.req.header('Origin') !== publicOrigin)
         throw new ApiFailure('forbidden', 'This request must come from this server.')
-      const csrf = await sessionCsrfToken(c, config)
-      if (!csrf || !await sameSecret(c.req.header(CSRF_HEADER) ?? '', csrf))
+      const csrf = await sessionCsrfToken(config, session.sid)
+      if (!await sameSecret(c.req.header(CSRF_HEADER) ?? '', csrf))
         throw new ApiFailure('forbidden', `Send the ${CSRF_HEADER} header with the csrfToken of GET /api/v1/session.`)
     }
     c.set('session', session)
@@ -96,12 +96,12 @@ export function apiV1Routes(publicOrigin: string) {
   app.get('/session', async (c) => {
     const session = c.get('session')
     const config = parseSignInConfig(c.env)
-    const cookie = await refreshSession(c, config, session)
-    const csrfToken = await sessionCsrfToken(c, config, cookie)
+    const refreshedSid = await refreshSession(c, config, session)
+    const csrfToken = await sessionCsrfToken(config, refreshedSid ?? session.sid)
     return c.json({
       githubId: session.githubId,
       login: session.login,
-      csrfToken: csrfToken!,
+      csrfToken,
     } satisfies SessionResponse)
   })
 
