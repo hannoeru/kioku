@@ -199,6 +199,10 @@ describe('checkDashboardHtml', () => {
     '<component :is="node.tag">{{ node.text }}</component>',
     '<code>v-html=</code>',
     '<p>:innerHTML= is text</p>',
+    '<code>v-bind="{ innerHTML: html }"</code>',
+    '<p v-bind="{ title: html, details: { innerHTML: html } }" />',
+    '<p :details="{ innerHTML: html }" />',
+    '<p v-bind="{ [innerHTML]: html }" />',
     `<p title=':innerHTML="x" and v-html="x"'>Text</p>`,
     '<!-- <p :innerHTML="x" /> -->',
   ]
@@ -223,9 +227,28 @@ describe('checkDashboardHtml', () => {
     })
   }
 
+  for (const binding of [
+    'v-bind="{ innerHTML: html }"',
+    'v-bind=\'{ "outerHTML": html }\'',
+    'v-bind="{ \'InNeR-HtMl\': html }"',
+    'v-bind="{ [\'OUTER-HTML\']: html }"',
+    'v-bind="{ [`outerHTML`]: html }"',
+    'v-bind="{ innerHTML }"',
+  ]) {
+    it(`refuses ${binding} inside a nested template`, () => {
+      const source = `<template><template v-if="ok"><div ${binding} /></template></template>`
+      assert.match(checkDashboardHtml([file], () => source)[0], /do not render HTML from a string/)
+    })
+  }
+
   for (const sink of [
     'el.innerHTML = html',
     'el.outerHTML = html',
+    'el["innerHTML"] = html',
+    'el[\'outerHTML\'] = html',
+    'el[\'innerHTML\'] += html',
+    'Object.assign(target, { innerHTML: html })',
+    'Object.assign(target, { "outerHTML": html })',
     'h("div", { innerHTML: html })',
     'const props = { "outerHTML": html }',
     'props = ({ innerHTML: html } as const)',
@@ -241,6 +264,8 @@ describe('checkDashboardHtml', () => {
 
   for (const source of [
     'el.innerHTML === html',
+    'el[\'innerHTML\'] === html',
+    'type Probe = { "innerHTML": string }',
     'el.innerHTML == html',
     'a === el.innerHTML',
     'interface Probe { innerHTML: string }',

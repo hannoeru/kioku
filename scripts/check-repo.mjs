@@ -135,10 +135,29 @@ export function checkSecrets(files, read, isIgnored) {
 }
 
 const htmlBinding = /^(?:v-html|(?::|v-bind:)(?:inner|outer)-?html)(?:\.|$)/i
+const hyphenatedHtmlProperty = /^(?:inner|outer)-html$/i
 const htmlProperties = new Set(['innerHTML', 'outerHTML'])
 
+function bindingObjectRendersHtml(prop) {
+  const expression = prop.exp?.ast
+  if (prop.name !== 'bind' || prop.arg || expression?.type !== 'ObjectExpression')
+    return false
+  return expression.properties.some(({ key, computed }) => {
+    if (computed && key?.type === 'TemplateLiteral' && key.expressions.length === 0)
+      return isTemplateHtmlProperty(key.quasis[0].value.cooked)
+    const name = key?.type === 'Identifier' && !computed
+      ? key.name
+      : key?.value
+    return isTemplateHtmlProperty(name)
+  })
+}
+
+function isTemplateHtmlProperty(name) {
+  return typeof name === 'string' && (htmlProperties.has(name) || hyphenatedHtmlProperty.test(name))
+}
+
 function templateRendersHtml(node) {
-  return node.props?.some(prop => htmlBinding.test(prop.rawName ?? prop.name))
+  return node.props?.some(prop => htmlBinding.test(prop.rawName ?? prop.name) || bindingObjectRendersHtml(prop))
     || node.children?.some(templateRendersHtml)
 }
 
@@ -155,9 +174,14 @@ function isArgumentOrAssignedValue(node) {
 function scriptRendersHtml(source) {
   const script = ts.createSourceFile('dashboard.ts', source, ts.ScriptTarget.Latest, true)
   function visit(node) {
-    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken
-      && ts.isPropertyAccessExpression(node.left) && htmlProperties.has(node.left.name.text)) {
-      return true
+    if (ts.isBinaryExpression(node) && ts.isAssignmentOperator(node.operatorToken.kind)) {
+      const { left } = node
+      if (ts.isPropertyAccessExpression(left) && htmlProperties.has(left.name.text))
+        return true
+      if (ts.isElementAccessExpression(left) && ts.isStringLiteral(left.argumentExpression)
+        && htmlProperties.has(left.argumentExpression.text)) {
+        return true
+      }
     }
     if (ts.isCallExpression(node)) {
       const callee = node.expression
