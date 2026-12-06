@@ -64,7 +64,6 @@ One Worker does all the work. `@cloudflare/workers-oauth-provider` wraps it. `/m
 
 - Use the terms in [CONTEXT.md](CONTEXT.md) in code, tests and docs.
 - Open an issue before you add a new dependency.
-- Write commit messages and pull request titles in the [Conventional Commits](https://www.conventionalcommits.org/) format.
 
 [AGENTS.md](AGENTS.md) has the full conventions for people and coding agents.
 
