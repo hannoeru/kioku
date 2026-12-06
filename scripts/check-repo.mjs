@@ -186,8 +186,8 @@ function templateRendersHtml(node) {
     || node.children?.some(templateRendersHtml)
 }
 
-function scriptRendersHtml(source) {
-  const script = ts.createSourceFile('dashboard.ts', source, ts.ScriptTarget.Latest, true)
+function scriptRendersHtml(file, source) {
+  const script = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
   function visit(node) {
     if (ts.isBinaryExpression(node) && assignmentOperators.has(node.operatorToken.kind)) {
       const { left } = node
@@ -220,14 +220,14 @@ function scriptRendersHtml(source) {
 export function checkDashboardHtml(files, read) {
   return files
     .filter((file) => {
-      if (!file.startsWith('packages/dashboard/src/') || !/\.(?:vue|ts|js)$/.test(file))
+      if (!file.startsWith('packages/dashboard/src/') || !/\.(?:vue|[cm]?[jt]s|[jt]sx)$/.test(file))
         return false
       const source = read(file)
       if (!file.endsWith('.vue'))
-        return scriptRendersHtml(source)
+        return scriptRendersHtml(file, source)
       const { descriptor } = parse(source, { filename: file })
       return (descriptor.template?.ast && templateRendersHtml(descriptor.template.ast))
-        || [descriptor.script, descriptor.scriptSetup].some(block => block && scriptRendersHtml(block.content))
+        || [descriptor.script, descriptor.scriptSetup].some(block => block && scriptRendersHtml(`${file}.${block.lang ?? 'js'}`, block.content))
     })
     .map(file => `${file}: do not render HTML from a string. Note text is untrusted: build the page from the Markdown syntax tree, as packages/dashboard/src/components/notes/MarkdownBody.ts does.`)
 }

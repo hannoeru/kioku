@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { describe, it } from 'node:test'
@@ -306,6 +305,16 @@ describe('checkDashboardHtml', () => {
     })
   }
 
+  for (const [extension, source] of [
+    ['mts', 'el.innerHTML = s'],
+    ['tsx', '<div>{el.innerHTML = s}</div>'],
+    ['jsx', '<div>{el.innerHTML = s}</div>'],
+  ]) {
+    it(`refuses an HTML assignment in a .${extension} file`, () => {
+      assert.match(checkDashboardHtml([`packages/dashboard/src/zz.${extension}`], () => source)[0], /do not render HTML from a string/)
+    })
+  }
+
   it('ignores the tests, which read outerHTML', () => {
     assert.deepEqual(checkDashboardHtml(['packages/dashboard/test/a.test.ts'], () => 'el.outerHTML = x'), [])
   })
@@ -359,7 +368,7 @@ describe('checkSecretRulesDocumented', () => {
 })
 
 function scratchRepo(t) {
-  const root = mkdtempSync(path.join(tmpdir(), 'check-repo-'))
+  const root = mkdtempSync(path.resolve(import.meta.dirname, '../node_modules/check-repo-'))
   t.after(() => rmSync(root, { force: true, recursive: true }))
   const write = (file, contents) => {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true })
@@ -367,7 +376,6 @@ function scratchRepo(t) {
   }
   mkdirSync(path.join(root, 'scripts'))
   copyFileSync(new URL('./check-repo.mjs', import.meta.url), path.join(root, 'scripts/check-repo.mjs'))
-  symlinkSync(path.resolve(import.meta.dirname, '../node_modules'), path.join(root, 'node_modules'), 'junction')
   write('packages/worker/cloudflare.config.ts', 'const env = { SAMPLE: bindings.secret() }')
   write('packages/worker/vitest.config.ts', vitestConfig)
   write(outboundFake, '')
