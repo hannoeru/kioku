@@ -17,7 +17,8 @@ workflows:
         - 'gitleaks/gitleaks-action@v3'
     '.github/workflows/semgrep.yml':
         - 'actions/checkout@v7'
-    '.github/workflows/smoke.yml': []
+    '.github/workflows/smoke.yml':
+        - 'actions/checkout@v7'
     '.github/workflows/zizmor.yml':
         - 'actions/checkout@v7'
         - 'zizmorcore/zizmor-action@v0.9.2'
