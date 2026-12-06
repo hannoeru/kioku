@@ -8,6 +8,8 @@ Design (source of truth for the owner's agents): https://app.notion.com/p/41e130
 
 The scripts in each `package.json` are the commands, and "Set up" and "Run locally" in `CONTRIBUTING.md` give the order. `pnpm check` runs lint, typecheck and test; CI runs it and the production build.
 
+- `claude plugin validate integrations/claude`: checks the Claude plugin.
+
 ## Layout
 
 - `integrations/claude/skills/kioku-memory/` is the one skill of the Claude plugin, the Pi package and the ChatGPT plugin (`kioku plugin chatgpt` copies it).
