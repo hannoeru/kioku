@@ -4,8 +4,14 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 
-const exactVersion = /^\d+\.\d+\.\d+(?:-[\w.]+)?$/
-const dependencyFields = ['dependencies', 'devDependencies', 'optionalDependencies']
+const exactVersion = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-z-][0-9a-z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-z-][0-9a-z-]*))*)?(?:\+[0-9a-z-]+(?:\.[0-9a-z-]+)*)?$/i
+const dependencyFields = [
+  'dependencies',
+  'devDependencies',
+  'optionalDependencies',
+  'peerDependencies',
+]
+const workerConfig = 'packages/worker/cloudflare.config.ts'
 const nodePackages = new Set(['packages/cli', 'packages/eval', 'integrations/pi'])
 
 const replacedPackages = {
@@ -27,15 +33,43 @@ export function checkPackageJson(file, json) {
   const dir = path.posix.dirname(file)
   for (const field of dependencyFields) {
     for (const [name, version] of Object.entries(json[field] ?? {})) {
-      if (version !== 'workspace:*' && !exactVersion.test(version))
-        failures.push(`${file}: ${field}.${name} is \`${version}\`. Pin it to an exact version, such as the one in pnpm-lock.yaml.`)
+      if (field !== 'peerDependencies' && version !== 'workspace:*' && !exactVersion.test(version)) {
+        const instruction = typeof version === 'string' && version.startsWith('workspace:')
+          ? 'Use `workspace:*`, the only allowed workspace version.'
+          : 'Pin it to an exact version, such as the one in pnpm-lock.yaml.'
+        failures.push(`${file}: ${field}.${name} is \`${version}\`. ${instruction}`)
+      }
       if (name === '@types/node' && !nodePackages.has(dir))
         failures.push(`${file}: @types/node goes only in the packages that run in Node (${[...nodePackages].join(', ')}). The worker gets its types from \`cf workers types\`.`)
-      if (replacedPackages[name])
+      if (Object.hasOwn(replacedPackages, name))
         failures.push(`${file}: do not add ${name}. Use ${replacedPackages[name]}.`)
     }
   }
   return failures
+}
+
+export function stripComments(source) {
+  const stringsAndComments = /"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`|(\/\/[^\r\n]*|\/\*[\s\S]*?\*\/)/g
+  return source.replace(stringsAndComments, (match, comment) => comment
+    ? comment.replace(/[^\r\n]/g, ' ')
+    : match)
+}
+
+function readsCloudflareEnv(source) {
+  if (/\bprocess\s*\.\s*env\s*(?:\.\s*CLOUDFLARE_|\[\s*['"]CLOUDFLARE_)/.test(source))
+    return true
+  for (const [, fields] of source.matchAll(/\{([^{}]*)\}\s*=\s*process\s*\.\s*env\b/g)) {
+    if (/(?:^|,)\s*['"]?CLOUDFLARE_/.test(fields))
+      return true
+  }
+  if (!/\benv\s*(?:\.\s*CLOUDFLARE_|\[\s*['"]CLOUDFLARE_)/.test(source))
+    return false
+  if (/\b(?:const|let|var)\s+env\s*=\s*process\s*\.\s*env\b/.test(source))
+    return true
+  const processBindings = /\{([^{}]*)\}\s*(?:from\s*['"](?:node:)?process['"]|=\s*process\b(?!\s*[.[]))/g
+  return [
+    ...source.matchAll(processBindings),
+  ].some(([, fields]) => /(?:^|,)\s*env\s*(?:,|$)/.test(fields))
 }
 
 export function checkWorkerConfig(files, read) {
@@ -44,44 +78,61 @@ export function checkWorkerConfig(files, read) {
     if (/(?:^|\/)wrangler\.(?:toml|json|jsonc)$/.test(file))
       failures.push(`${file}: do not add a Wrangler configuration file. packages/worker/cloudflare.config.ts is the only Worker configuration, and the \`cf\` CLI reads it.`)
   }
-  if (!files.includes('packages/worker/cloudflare.config.ts'))
-    failures.push('packages/worker/cloudflare.config.ts is missing. It is the only Worker configuration.')
-  const vitestConfig = read('packages/worker/vitest.config.ts')
-  if (!/\bremoteBindings: false\b/.test(vitestConfig))
+  if (!files.includes(workerConfig))
+    failures.push(`${workerConfig} is missing. It is the only Worker configuration.`)
+  const vitestConfig = stripComments(read('packages/worker/vitest.config.ts'))
+  if (!/\bremoteBindings\s*:\s*false\b/.test(vitestConfig))
     failures.push('packages/worker/vitest.config.ts: keep `remoteBindings: false` in cloudflareTest(), so that tests need no Cloudflare account. Give a binding with no local simulation (such as Workers AI) a fake in miniflare.serviceBindings.')
-  if (!/\boutboundService: 'outbound'/.test(vitestConfig))
+  if (!/\boutboundService\s*:\s*['"]outbound['"]/.test(vitestConfig))
     failures.push('packages/worker/vitest.config.ts: keep `outboundService: \'outbound\'` (test/fakes/outbound.mjs), so that no worker test reaches the network.')
-  for (const file of files.filter(file => /^packages\/[^/]+\/test\//.test(file))) {
-    if (/process\.env(?:\.|\[')CLOUDFLARE_/.test(read(file)))
+  const [, outbound] = vitestConfig.match(/\{([^{}]*\bname\s*:\s*['"]outbound['"][^{}]*)\}/) ?? []
+  const [, scriptPath] = outbound?.match(/\bscriptPath\s*:\s*['"]([^'"]+)['"]/) ?? []
+  if (!scriptPath || !files.includes(path.posix.join('packages/worker', scriptPath)))
+    failures.push('packages/worker/vitest.config.ts: set `scriptPath` for the `outbound` fake to a file that exists.')
+  for (const file of files.filter(file => /^packages\/[^/]+\/test\/.*\.[cm]?[jt]sx?$/.test(file))) {
+    if (readsCloudflareEnv(stripComments(read(file))))
       failures.push(`${file}: a test must not read a CLOUDFLARE_* variable. Tests run with no Cloudflare account; use a fake binding.`)
   }
   return failures
 }
 
-export function checkSecrets(read, isIgnored) {
+export function checkSecrets(files, read, isIgnored) {
   const failures = []
   for (const file of ['packages/worker/.dev.vars', 'packages/worker/.dev.vars.production']) {
     if (!isIgnored(file))
       failures.push(`.gitignore: ${file} must be ignored, because it holds local secrets.`)
   }
-  if (isIgnored('packages/worker/.dev.vars.example'))
+  if (isIgnored('packages/worker/.dev.vars.example', false))
     failures.push('.gitignore: packages/worker/.dev.vars.example must not be ignored. It lists the secret names.')
   const example = read('packages/worker/.dev.vars.example')
   const listed = new Set([
     ...example.matchAll(/^(?:# )?([A-Z][A-Z0-9_]*)=/gm),
   ].map(match => match[1]))
-  for (const [, name] of read('packages/worker/cloudflare.config.ts').matchAll(/\b([A-Z][A-Z0-9_]*): [^,\n]*bindings\.secret\(\)/g)) {
+  if (!files.includes(workerConfig))
+    return failures
+  const config = stripComments(read(workerConfig))
+  const declared = new Set([
+    ...config.matchAll(/\bbindings\.secret\(\s*['"]([A-Z0-9_]+)['"]/g),
+    ...config.matchAll(/\b([A-Z][A-Z0-9_]*):[^,;{}]*?\bbindings\.secret\(\s*\)/g),
+  ].map(match => match[1]))
+  for (const name of declared) {
     if (!listed.has(name))
       failures.push(`packages/worker/.dev.vars.example: add \`${name}=\` (or \`# ${name}=\` when it is optional). cloudflare.config.ts declares it as a secret.`)
   }
   return failures
 }
 
-const htmlSinks = /\bv-html\b|\.(?:inner|outer)HTML\s*=|\binsertAdjacentHTML\(|\bdocument\.write\(/
+const htmlDirective = /<[a-z][\w.:-]*(?:\s+[^<>"'=\s]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*?\s+v-html\s*=/i
+const htmlSinks = /\.(?:inner|outer)HTML\s*=(?!=)|[{,]\s*(?:['"](?:inner|outer)HTML['"]|(?:inner|outer)HTML)\s*:|\binsertAdjacentHTML\s*\(|\bdocument\s*\.\s*write\s*\(/
 
 export function checkDashboardHtml(files, read) {
   return files
-    .filter(file => file.startsWith('packages/dashboard/src/') && htmlSinks.test(read(file)))
+    .filter((file) => {
+      if (!file.startsWith('packages/dashboard/src/'))
+        return false
+      const source = read(file)
+      return (file.endsWith('.vue') && htmlDirective.test(source)) || htmlSinks.test(source)
+    })
     .map(file => `${file}: do not render HTML from a string. Note text is untrusted: build the page from the Markdown syntax tree, as packages/dashboard/src/components/notes/MarkdownBody.ts does.`)
 }
 
@@ -89,8 +140,11 @@ export function checkSecretRulesDocumented(read) {
   const ids = [
     ...read('packages/worker/src/secrets/rules.ts').matchAll(/^\s+id: '([\w-]+)'/gm),
   ].map(match => match[1])
+  const doc = read('docs/secret-scanning.md')
+  const section = doc.split(/^## /m).find(section => /^Rules[ \t]*\r?\n/.test(section)) ?? ''
+  const table = section.split(/\r?\n\r?\n/).find(block => block.startsWith('| Rule id |')) ?? ''
   const rows = new Set([
-    ...read('docs/secret-scanning.md').matchAll(/^\| `([\w-]+)` \|/gm),
+    ...table.matchAll(/^\| `([\w-]+)` \|/gm),
   ].map(match => match[1]))
   const failures = ids
     .filter(id => !rows.has(id))
@@ -105,24 +159,28 @@ export function checkSecretRulesDocumented(read) {
 
 function main() {
   const root = path.resolve(import.meta.dirname, '..')
-  const files = execFileSync('git', [
+  const tracked = new Set(execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' }).split('\0'))
+  const untracked = execFileSync('git', [
     'ls-files',
-    '--cached',
+    '-z',
     '--others',
     '--exclude-standard',
-  ], { cwd: root, encoding: 'utf8' })
-    .split('\n')
-    .filter(file => file && existsSync(path.join(root, file)))
+  ], { cwd: root, encoding: 'utf8' }).split('\0')
+  const files = [
+    ...tracked,
+    ...untracked,
+  ].filter(file => file && existsSync(path.join(root, file)))
   const read = file => readFileSync(path.join(root, file), 'utf8')
-  function isIgnored(file) {
+  function isIgnored(file, trackedOnly = true) {
     try {
-      execFileSync('git', [
+      const [source, , pattern] = execFileSync('git', [
         'check-ignore',
-        '--quiet',
+        '-v',
+        '-z',
         '--no-index',
-        file,
-      ], { cwd: root, stdio: 'ignore' })
-      return true
+        '--stdin',
+      ], { cwd: root, encoding: 'utf8', input: `${file}\0` }).split('\0')
+      return !pattern.startsWith('!') && (!trackedOnly || (path.posix.basename(source) === '.gitignore' && tracked.has(source)))
     }
     catch {
       return false
@@ -131,7 +189,7 @@ function main() {
   const failures = [
     ...files.filter(file => file.endsWith('package.json')).flatMap(file => checkPackageJson(file, JSON.parse(read(file)))),
     ...checkWorkerConfig(files, read),
-    ...checkSecrets(read, isIgnored),
+    ...checkSecrets(files, read, isIgnored),
     ...checkDashboardHtml(files, read),
     ...checkSecretRulesDocumented(read),
   ]

@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import process from 'node:process'
 import { describe, it } from 'node:test'
-import { checkDashboardHtml, checkPackageJson, checkSecretRulesDocumented, checkSecrets, checkWorkerConfig } from './check-repo.mjs'
+import { checkDashboardHtml, checkPackageJson, checkSecretRulesDocumented, checkSecrets, checkWorkerConfig, stripComments } from './check-repo.mjs'
 
 describe('checkPackageJson', () => {
   it('passes exact versions and workspace:*', () => {
     assert.deepEqual(checkPackageJson('packages/worker/package.json', {
-      dependencies: { 'zod': '4.6.7', '@kioku/cli': 'workspace:*' },
-      devDependencies: { '@cloudflare/vite-plugin': '2.0.0-rc.7' },
+      dependencies: { 'zod': '4.6.7', '@kioku/cli': 'workspace:*', 'constructor': '1.0.0' },
+      devDependencies: { '@cloudflare/vite-plugin': '1.2.3-rc.1+build.7', 'vitest': '1.2.3-rc-hotfix.1' },
       peerDependencies: { '@earendil-works/pi-coding-agent': '*' },
     }), [])
   })
@@ -17,15 +22,33 @@ describe('checkPackageJson', () => {
     '>=4',
     '*',
     'latest',
-    'workspace:^',
     '4.x',
+    '01.2.3',
+    '1.2.3-rc_1',
   ]) {
-    it(`refuses the range ${version}`, () => {
+    it(`refuses the non-exact version ${version}`, () => {
       assert.match(checkPackageJson('packages/cli/package.json', {
         dependencies: { zod: version },
       })[0], /Pin it to an exact version/)
     })
   }
+
+  for (const version of ['workspace:0.0.0', 'workspace:^1']) {
+    it(`requires workspace:* in place of ${version}`, () => {
+      assert.match(checkPackageJson('packages/worker/package.json', {
+        dependencies: { '@kioku/cli': version },
+      })[0], /Use `workspace:\*`, the only allowed workspace version/)
+    })
+  }
+
+  it('checks peer names and allows peer version ranges', () => {
+    assert.deepEqual(checkPackageJson('packages/worker/package.json', {
+      peerDependencies: { zod: '^4.0.0' },
+    }), [])
+    assert.match(checkPackageJson('packages/worker/package.json', {
+      peerDependencies: { valibot: '^1.0.0' },
+    })[0], /do not add valibot\. Use zod/)
+  })
 
   it('refuses @types/node outside the Node packages', () => {
     assert.match(checkPackageJson('packages/worker/package.json', {
@@ -50,10 +73,35 @@ describe('checkPackageJson', () => {
   }
 })
 
-const vitestConfig = 'cloudflareTest({ remoteBindings: false, miniflare: { outboundService: \'outbound\' } })'
+describe('stripComments', () => {
+  it('removes both comment forms and preserves strings and line breaks', () => {
+    const source = 'const url = "https://example.com" // comment\nconst text = \'a\\\'/* b */\' /* first\nsecond */\nconst template = `// text`'
+    assert.deepEqual(stripComments(source).split('\n').map(line => line.trimEnd()), [
+      'const url = "https://example.com"',
+      'const text = \'a\\\'/* b */\'',
+      '',
+      'const template = `// text`',
+    ])
+  })
+})
+
+const vitestConfig = `cloudflareTest({
+  remoteBindings: false,
+  miniflare: {
+    outboundService: 'outbound',
+    workers: [{ name: 'outbound', scriptPath: './test/fakes/outbound.mjs' }],
+  },
+})`
+
+const outboundFake = 'packages/worker/test/fakes/outbound.mjs'
 
 describe('checkWorkerConfig', () => {
-  const files = ['packages/worker/cloudflare.config.ts', 'packages/worker/vitest.config.ts', 'packages/worker/test/a.test.ts']
+  const files = [
+    'packages/worker/cloudflare.config.ts',
+    'packages/worker/vitest.config.ts',
+    'packages/worker/test/a.test.ts',
+    outboundFake,
+  ]
   const read = overrides => file => overrides[file] ?? (file.endsWith('vitest.config.ts')
     ? vitestConfig
     : '')
@@ -70,22 +118,38 @@ describe('checkWorkerConfig', () => {
     assert.match(checkWorkerConfig(files.slice(1), read({}))[0], /cloudflare\.config\.ts is missing/)
   })
 
-  it('refuses remote bindings in tests', () => {
+  it('refuses remote bindings even when a comment says they are off', () => {
     const config = {
-      'packages/worker/vitest.config.ts': vitestConfig.replace('false', 'true'),
+      'packages/worker/vitest.config.ts': vitestConfig.replace('false,', 'true, // remoteBindings: false'),
     }
     assert.match(checkWorkerConfig(files, read(config))[0], /remoteBindings: false/)
   })
 
-  it('refuses tests that can reach the network', () => {
-    const config = { 'packages/worker/vitest.config.ts': 'cloudflareTest({ remoteBindings: false })' }
+  it('refuses an outbound service specified only in a comment', () => {
+    const config = {
+      'packages/worker/vitest.config.ts': vitestConfig.replace('outboundService:', '// outboundService:'),
+    }
     assert.match(checkWorkerConfig(files, read(config))[0], /outboundService/)
   })
 
-  it('refuses a test that reads a Cloudflare account variable', () => {
-    const test = { 'packages/worker/test/a.test.ts': 'const token = process.env.CLOUDFLARE_API_TOKEN' }
-    assert.match(checkWorkerConfig(files, read(test))[0], /CLOUDFLARE_\* variable/)
-    const fake = { 'packages/worker/test/a.test.ts': 'expect(env).toEqual({ CLOUDFLARE_ACCOUNT_ID: id })' }
+  it('refuses an outbound fake whose scriptPath is missing from the checkout', () => {
+    assert.match(checkWorkerConfig(files.filter(file => file !== outboundFake), read({}))[0], /scriptPath.*exists/)
+  })
+
+  for (const source of [
+    'const token = process.env.CLOUDFLARE_API_TOKEN',
+    'const token = process.env["CLOUDFLARE_API_TOKEN"]',
+    'const { CLOUDFLARE_API_TOKEN: token } = process.env',
+    'import { env } from "node:process"\nconst token = env.CLOUDFLARE_API_TOKEN',
+    'const { env } = process\nconst token = env.CLOUDFLARE_API_TOKEN',
+  ]) {
+    it(`refuses Cloudflare account access in ${JSON.stringify(source)}`, () => {
+      assert.match(checkWorkerConfig(files, read({ 'packages/worker/test/a.test.ts': source }))[0], /CLOUDFLARE_\* variable/)
+    })
+  }
+
+  it('allows account variable names in comments and fake data', () => {
+    const fake = { 'packages/worker/test/a.test.ts': '// process.env.CLOUDFLARE_API_TOKEN\nexpect(env).toEqual({ CLOUDFLARE_ACCOUNT_ID: id })' }
     assert.deepEqual(checkWorkerConfig(files, read(fake)), [])
   })
 })
@@ -98,16 +162,31 @@ describe('checkSecrets', () => {
   const repo = { 'packages/worker/cloudflare.config.ts': config, 'packages/worker/.dev.vars.example': example }
 
   it('passes when the example lists every declared secret', () => {
-    assert.deepEqual(checkSecrets(read(repo), ignored), [])
+    assert.deepEqual(checkSecrets(Object.keys(repo), read(repo), ignored), [])
+  })
+
+  for (const declaration of [
+    'MISSING: bindings.secret(\n  "MISSING",\n),',
+    'MISSING:\n  mode !== "production" && bindings.secret(),',
+  ]) {
+    it(`requires the example entry for ${JSON.stringify(declaration)}`, () => {
+      const changed = { ...repo, 'packages/worker/cloudflare.config.ts': `${config}\n${declaration}` }
+      assert.match(checkSecrets(Object.keys(changed), read(changed), ignored)[0], /add `MISSING=`/)
+    })
+  }
+
+  it('does not require commented-out secret declarations', () => {
+    const changed = { ...repo, 'packages/worker/cloudflare.config.ts': `${config}\n// MISSING: bindings.secret(),\n/* bindings.secret('OTHER') */` }
+    assert.deepEqual(checkSecrets(Object.keys(changed), read(changed), ignored), [])
   })
 
   it('refuses a secret that the example does not list', () => {
-    const failures = checkSecrets(read({ ...repo, 'packages/worker/.dev.vars.example': 'COOKIE_SECRET=\n' }), ignored)
+    const failures = checkSecrets(Object.keys(repo), read({ ...repo, 'packages/worker/.dev.vars.example': 'COOKIE_SECRET=\n' }), ignored)
     assert.deepEqual(failures, ['packages/worker/.dev.vars.example: add `BREAK_GLASS_TOKEN=` (or `# BREAK_GLASS_TOKEN=` when it is optional). cloudflare.config.ts declares it as a secret.'])
   })
 
   it('refuses a .gitignore that lets .dev.vars in', () => {
-    assert.match(checkSecrets(read(repo), () => false)[0], /\.dev\.vars must be ignored/)
+    assert.match(checkSecrets(Object.keys(repo), read(repo), () => false)[0], /\.dev\.vars must be ignored/)
   })
 })
 
@@ -118,11 +197,24 @@ describe('checkDashboardHtml', () => {
     assert.deepEqual(checkDashboardHtml([file], () => '<component :is="node.tag">{{ node.text }}</component>'), [])
   })
 
-  for (const sink of ['<div v-html="html" />', 'el.innerHTML = html', 'el.insertAdjacentHTML(\'beforeend\', html)']) {
+  for (const sink of [
+    '<div class="sample" v-html="html" />',
+    'el.innerHTML = html',
+    'el.outerHTML = html',
+    'h("div", { innerHTML: html })',
+    'el.insertAdjacentHTML(\'beforeend\', html)',
+    'document.write(html)',
+  ]) {
     it(`refuses ${sink}`, () => {
       assert.match(checkDashboardHtml([file], () => sink)[0], /do not render HTML from a string/)
     })
   }
+
+  it('allows comparisons and literal template text', () => {
+    assert.deepEqual(checkDashboardHtml([file], () => 'el.innerHTML === html'), [])
+    assert.deepEqual(checkDashboardHtml([file], () => 'el.innerHTML == html'), [])
+    assert.deepEqual(checkDashboardHtml([file], () => '<template><code>v-html=</code></template>'), [])
+  })
 
   it('ignores the tests, which read outerHTML', () => {
     assert.deepEqual(checkDashboardHtml(['packages/dashboard/test/a.test.ts'], () => 'el.outerHTML = x'), [])
@@ -131,7 +223,7 @@ describe('checkDashboardHtml', () => {
 
 describe('checkSecretRulesDocumented', () => {
   const rules = `export const SECRET_RULES = [\n  {\n    id: 'github-pat',\n  },\n  {\n    id: 'npm-token',\n  },\n]`
-  const doc = '| Rule id | Finds |\n| --- | --- |\n| `github-pat` | `ghp_` tokens |\n| `npm-token` | `npm_` tokens |\n'
+  const doc = '## Rules\n\n| Rule id | Finds |\n| --- | --- |\n| `github-pat` | `ghp_` tokens |\n| `npm-token` | `npm_` tokens |\n'
   const read = (files = {}) => file => files[file] ?? (file.endsWith('rules.ts')
     ? rules
     : doc)
@@ -147,10 +239,82 @@ describe('checkSecretRulesDocumented', () => {
     assert.deepEqual(checkSecretRulesDocumented(read(files)), ['docs/secret-scanning.md: add a row for the secret rule `npm-token` to the table in "Rules".'])
   })
 
+  it('refuses a rule moved from the Rules table to another section', () => {
+    const row = '| `npm-token` | `npm_` tokens |\n'
+    const files = {
+      'docs/secret-scanning.md': `${doc.replace(row, '')}\n## Other\n\n| Rule id | Finds |\n| --- | --- |\n${row}`,
+    }
+    assert.match(checkSecretRulesDocumented(read(files))[0], /add a row for the secret rule `npm-token`/)
+  })
+
+  it('ignores other tables, even within the Rules section', () => {
+    const files = { 'docs/secret-scanning.md': `${doc}\n### Examples\n\n| Input | Meaning |\n| --- | --- |\n| \`other\` | Unrelated |\n` }
+    assert.deepEqual(checkSecretRulesDocumented(read(files)), [])
+  })
+
   it('refuses a row without a rule', () => {
     const files = {
       'packages/worker/src/secrets/rules.ts': rules.replace(/id: 'npm-token'/, 'id: \'other\''),
     }
     assert.match(checkSecretRulesDocumented(read(files)).join('\n'), /lists `npm-token`, but SECRET_RULES/)
+  })
+})
+
+function scratchRepo(t) {
+  const root = mkdtempSync(path.join(tmpdir(), 'check-repo-'))
+  t.after(() => rmSync(root, { force: true, recursive: true }))
+  const write = (file, contents) => {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true })
+    writeFileSync(path.join(root, file), contents)
+  }
+  mkdirSync(path.join(root, 'scripts'))
+  copyFileSync(new URL('./check-repo.mjs', import.meta.url), path.join(root, 'scripts/check-repo.mjs'))
+  write('packages/worker/cloudflare.config.ts', 'const env = { SAMPLE: bindings.secret() }')
+  write('packages/worker/vitest.config.ts', vitestConfig)
+  write(outboundFake, '')
+  write('packages/worker/.dev.vars.example', 'SAMPLE=\n')
+  write('.gitignore', '.dev.vars\n.dev.vars.*\n!.dev.vars.example\n')
+  write('packages/worker/src/secrets/rules.ts', 'export const SECRET_RULES = []\n')
+  write('docs/secret-scanning.md', '## Rules\n')
+  const git = (...args) => execFileSync('git', args, { cwd: root })
+  git('init', '--quiet')
+  git('add', '.')
+  return {
+    write,
+    remove: file => rmSync(path.join(root, file)),
+    git,
+    check: () => spawnSync(process.execPath, ['scripts/check-repo.mjs'], { cwd: root, encoding: 'utf8' }),
+  }
+}
+
+describe('check-repo CLI', () => {
+  it('checks a tracked Vue file with a non-ASCII path', (t) => {
+    const repo = scratchRepo(t)
+    const file = 'packages/dashboard/src/Révision.vue'
+    repo.write(file, '<template><div v-html="html" /></template>')
+    repo.git('add', file)
+    const result = repo.check()
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /Révision\.vue: do not render HTML from a string/)
+  })
+
+  it('reports a missing Worker configuration without reading it', (t) => {
+    const repo = scratchRepo(t)
+    repo.remove('packages/worker/cloudflare.config.ts')
+    const result = repo.check()
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /cloudflare\.config\.ts is missing/)
+    assert.doesNotMatch(result.stderr, /ENOENT/)
+  })
+
+  it('accepts an ignore rule from a tracked .gitignore and rejects a local exclude', (t) => {
+    const repo = scratchRepo(t)
+    const allowed = repo.check()
+    assert.equal(allowed.status, 0, allowed.stderr)
+    repo.write('.gitignore', '')
+    repo.write('.git/info/exclude', '.dev.vars\n.dev.vars.*\n!.dev.vars.example\n')
+    const result = repo.check()
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /\.gitignore: packages\/worker\/\.dev\.vars must be ignored/)
   })
 })
