@@ -85,6 +85,24 @@ export function checkDashboardHtml(files, read) {
     .map(file => `${file}: do not render HTML from a string. Note text is untrusted: build the page from the Markdown syntax tree, as packages/dashboard/src/components/notes/MarkdownBody.ts does.`)
 }
 
+export function checkSecretRulesDocumented(read) {
+  const ids = [
+    ...read('packages/worker/src/secrets/rules.ts').matchAll(/^\s+id: '([\w-]+)'/gm),
+  ].map(match => match[1])
+  const rows = new Set([
+    ...read('docs/secret-scanning.md').matchAll(/^\| `([\w-]+)` \|/gm),
+  ].map(match => match[1]))
+  const failures = ids
+    .filter(id => !rows.has(id))
+    .map(id => `docs/secret-scanning.md: add a row for the secret rule \`${id}\` to the table in "Rules".`)
+  const known = new Set(ids)
+  for (const row of rows) {
+    if (!known.has(row))
+      failures.push(`docs/secret-scanning.md: the table lists \`${row}\`, but SECRET_RULES in packages/worker/src/secrets/rules.ts has no such rule.`)
+  }
+  return failures
+}
+
 function main() {
   const root = path.resolve(import.meta.dirname, '..')
   const files = execFileSync('git', [
@@ -115,6 +133,7 @@ function main() {
     ...checkWorkerConfig(files, read),
     ...checkSecrets(read, isIgnored),
     ...checkDashboardHtml(files, read),
+    ...checkSecretRulesDocumented(read),
   ]
   if (failures.length) {
     console.error(failures.join('\n'))

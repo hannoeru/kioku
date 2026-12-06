@@ -231,6 +231,11 @@ describe('rule set', () => {
       expect(rule.source).not.toBe('')
   })
 
+  it('has only lowercase keywords, because the scan lowercases the text once', () => {
+    for (const rule of SECRET_RULES)
+      expect(rule.keywords, rule.id).toEqual(rule.keywords.map(keyword => keyword.toLowerCase()))
+  })
+
   it('has a test case for every rule', () => {
     expect(cases.map(c => c.rule).sort()).toEqual(SECRET_RULES.map(rule => rule.id).sort())
   })

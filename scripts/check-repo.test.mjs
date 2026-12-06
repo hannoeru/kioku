@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { checkDashboardHtml, checkPackageJson, checkSecrets, checkWorkerConfig } from './check-repo.mjs'
+import { checkDashboardHtml, checkPackageJson, checkSecretRulesDocumented, checkSecrets, checkWorkerConfig } from './check-repo.mjs'
 
 describe('checkPackageJson', () => {
   it('passes exact versions and workspace:*', () => {
@@ -126,5 +126,31 @@ describe('checkDashboardHtml', () => {
 
   it('ignores the tests, which read outerHTML', () => {
     assert.deepEqual(checkDashboardHtml(['packages/dashboard/test/a.test.ts'], () => 'el.outerHTML = x'), [])
+  })
+})
+
+describe('checkSecretRulesDocumented', () => {
+  const rules = `export const SECRET_RULES = [\n  {\n    id: 'github-pat',\n  },\n  {\n    id: 'npm-token',\n  },\n]`
+  const doc = '| Rule id | Finds |\n| --- | --- |\n| `github-pat` | `ghp_` tokens |\n| `npm-token` | `npm_` tokens |\n'
+  const read = (files = {}) => file => files[file] ?? (file.endsWith('rules.ts')
+    ? rules
+    : doc)
+
+  it('passes when the table lists every rule', () => {
+    assert.deepEqual(checkSecretRulesDocumented(read()), [])
+  })
+
+  it('refuses a rule without a row', () => {
+    const files = {
+      'docs/secret-scanning.md': doc.replace(/^\| `npm-token`.*\n/m, ''),
+    }
+    assert.deepEqual(checkSecretRulesDocumented(read(files)), ['docs/secret-scanning.md: add a row for the secret rule `npm-token` to the table in "Rules".'])
+  })
+
+  it('refuses a row without a rule', () => {
+    const files = {
+      'packages/worker/src/secrets/rules.ts': rules.replace(/id: 'npm-token'/, 'id: \'other\''),
+    }
+    assert.match(checkSecretRulesDocumented(read(files)).join('\n'), /lists `npm-token`, but SECRET_RULES/)
   })
 })
