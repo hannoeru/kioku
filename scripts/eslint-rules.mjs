@@ -70,12 +70,12 @@ const noElapsedTime = {
   },
 }
 
-const allowedComment = /https?:\/\/|eslint-disable|eslint-enable|@ts-(?:expect-error|ignore|nocheck)|^\/ <reference |TODO\(#\d+\)|#__PURE__|@vitest-environment/
+const allowedComment = /https?:\/\/|TODO\(#\d+\)|#__PURE__|^\/\s*<reference(?=\s|>)|^(?:eslint-disable(?:-next-line|-line)?|eslint-enable|@ts-(?:check|expect-error|ignore|nocheck)|@vitest-environment)(?=\s|$)|^(?:SPDX-License-Identifier|@license|Copyright)(?=[:\s]|$)/
 
 const noNarrativeComment = {
   meta: {
     type: 'suggestion',
-    docs: { description: 'Code has no comment unless it holds a link, a lint or type directive, or an issue reference.' },
+    docs: { description: 'Code comments are limited to links, directives, issue references and license headers.' },
     schema: [],
     messages: {
       narrative: 'Delete this comment, or make the code say it with a clear name. Keep a comment only for a constraint the code cannot express, and give it a link to the source (an issue, a bug, the documentation), or write TODO(#<issue>).',

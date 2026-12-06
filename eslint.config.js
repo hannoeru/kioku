@@ -24,7 +24,12 @@ const handWrittenContractEnum = {
 }
 
 export default antfu({
-  ignores: ['**/worker-configuration.d.ts', '!.agents', '!.agents/**'],
+  ignores: [
+    '**/worker-configuration.d.ts',
+    'eslint-suppressions.json',
+    '!.agents',
+    '!.agents/**',
+  ],
 }, {
   files: ['packages/eval/src/main.ts'],
   rules: {
