@@ -24,8 +24,7 @@ const kioku = defineWorker({
   exports: {
     VaultDurableObject: exports.durableObject({ storage: 'sqlite' }),
     DailyLimits: exports.durableObject({ storage: 'sqlite' }),
-    // A tombstone: the code has no VaultRegistry class, so the deploy deletes its namespace and data. A provisioned namespace
-    // without an entry fails the deploy (orphaned_provisioned_namespace). Remove the entry when the deploy lists it as safe to remove.
+    // Keep this entry until the deploy reports it is safe to remove. https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/
     VaultRegistry: exports.durableObject({ state: 'deleted' }),
   },
   triggers: [
@@ -67,7 +66,6 @@ export default defineConfig(({ mode }) => {
         GITHUB_CLIENT_SECRET: bindings.secret(),
         COOKIE_SECRET: bindings.secret(),
         ALLOWED_GITHUB_IDS: bindings.secret(),
-        // Optional, so production declares none of these: a declared secret must exist before cf deploy, and an undeclared one is not loaded from .dev.vars.
         BREAK_GLASS_TOKEN: mode !== 'production' && bindings.secret(),
         GITHUB_APP_ID: mode !== 'production' && bindings.secret(),
         GITHUB_APP_PRIVATE_KEY: mode !== 'production' && bindings.secret(),

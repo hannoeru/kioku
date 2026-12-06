@@ -1,0 +1,197 @@
+{
+  "packages/cli/src/collections.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 1
+    }
+  },
+  "packages/cli/src/memory.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 1
+    }
+  },
+  "packages/dashboard/src/api/client.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 2
+    }
+  },
+  "packages/dashboard/src/lib/session.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 1
+    }
+  },
+  "packages/dashboard/src/main.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 1
+    }
+  },
+  "packages/worker/src/api/v1/contract.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 40
+    }
+  },
+  "packages/worker/src/api/zip.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 1
+    }
+  },
+  "packages/worker/src/auth/props.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 1
+    }
+  },
+  "packages/worker/src/backup/github.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 10
+    }
+  },
+  "packages/worker/src/indexer/consumer.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 1
+    }
+  },
+  "packages/worker/src/limits/burst.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 1
+    }
+  },
+  "packages/worker/src/markdown/derived.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 1
+    }
+  },
+  "packages/worker/src/markdown/note.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 1
+    }
+  },
+  "packages/worker/src/mcp/handler.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 2
+    }
+  },
+  "packages/worker/src/ops/reconcile.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 2
+    }
+  },
+  "packages/worker/src/ops/schedule.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 1
+    }
+  },
+  "packages/worker/src/ops/snapshot.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 1
+    }
+  },
+  "packages/worker/src/semantic/vectors.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 1
+    }
+  },
+  "packages/worker/src/tokens/resolve.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 3
+    }
+  },
+  "packages/worker/src/vault.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 4
+    }
+  },
+  "packages/worker/src/vault/collections.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 1
+    }
+  },
+  "packages/worker/src/vault/commit.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 1
+    }
+  },
+  "packages/worker/src/vault/model.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 1
+    }
+  },
+  "packages/worker/src/vault/settings.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 3
+    }
+  },
+  "packages/worker/src/vault/store.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 2
+    }
+  },
+  "packages/worker/src/vault/stub.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 1
+    }
+  },
+  "packages/worker/test/chunk.test.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 1
+    }
+  },
+  "packages/worker/test/eval/eval.test.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 1
+    }
+  },
+  "packages/worker/test/eval/metrics.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 2
+    }
+  },
+  "packages/worker/test/eval/types.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 1
+    }
+  },
+  "packages/worker/test/fakes/github.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 2
+    }
+  },
+  "packages/worker/test/fixtures/nightly.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 1
+    }
+  },
+  "packages/worker/test/fixtures/semantic.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 3
+    }
+  },
+  "packages/worker/test/fixtures/vault.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 3
+    }
+  },
+  "packages/worker/test/fts-search.test.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 1
+    }
+  },
+  "packages/worker/test/graph.test.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 1
+    }
+  },
+  "packages/worker/test/hybrid.test.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 8
+    }
+  },
+  "packages/worker/test/setup.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 1
+    }
+  },
+  "packages/worker/test/vector-scan.test.ts": {
+    "kioku/no-narrative-comment": {
+      "count": 3
+    }
+  }
+}

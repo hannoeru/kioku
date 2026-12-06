@@ -39,6 +39,8 @@ Kioku uses the [`cf` CLI](https://developers.cloudflare.com/cf/) and `packages/w
 
    Later deploys keep the secrets. To change one secret, run `pnpm exec cf workers secrets update <NAME> --worker kioku --type secret_text --text '<value>'`.
 
+   `cf deploy` requires each declared secret to exist, and `cf` reads only declared secrets from `.dev.vars`. The production configuration leaves `BREAK_GLASS_TOKEN`, `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` for you to set with `cf workers secrets update` when you need them.
+
 5. **Check the deploy.** `<origin>/api/health` must return `"ok": true` with `"trigram": true`, which proves that the production SQLite has the trigram tokenizer. `POST <origin>/mcp` without a token must return `401`.
 
 If you add a custom domain, use only the host in `KIOKU_PUBLIC_ORIGIN`. Any other host, including the `workers.dev` URL, gets a different OAuth issuer, and `/mcp` refuses it.

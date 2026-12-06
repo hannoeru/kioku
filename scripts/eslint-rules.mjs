@@ -70,8 +70,32 @@ const noElapsedTime = {
   },
 }
 
+const allowedComment = /https?:\/\/|TODO\(#\d+\)|#__PURE__|^\/\s*<reference(?=\s|>)|^(?:eslint-disable(?:-next-line|-line)?|eslint-enable|@ts-(?:check|expect-error|ignore|nocheck)|@vitest-environment)(?=\s|$)|^(?:SPDX-License-Identifier|@license|Copyright)(?=[:\s]|$)/
+
+const noNarrativeComment = {
+  meta: {
+    type: 'suggestion',
+    docs: { description: 'Code comments are limited to links, directives, issue references and license headers.' },
+    schema: [],
+    messages: {
+      narrative: 'Delete this comment, or make the code say it with a clear name. Keep a comment only for a constraint the code cannot express, and give it a link to the source (an issue, a bug, the documentation), or write TODO(#<issue>).',
+    },
+  },
+  create(context) {
+    return {
+      Program() {
+        for (const comment of context.sourceCode.getAllComments()) {
+          if (comment.type !== 'Shebang' && !allowedComment.test(comment.value.trim()))
+            context.report({ loc: comment.loc, messageId: 'narrative' })
+        }
+      },
+    }
+  },
+}
+
 export default {
   rules: {
     'no-elapsed-time': noElapsedTime,
+    'no-narrative-comment': noNarrativeComment,
   },
 }

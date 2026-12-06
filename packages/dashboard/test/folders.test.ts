@@ -71,7 +71,6 @@ describe('buildFolderTree', () => {
     if (kioku.kind !== 'folder')
       return
     expect(kioku.noteCount).toBe(3)
-    // Subfolders come before notes, and notes keep server order (n1 before n2).
     expect(kioku.children.map(node => [node.kind, node.name, node.depth])).toEqual([
       ['folder', 'api', 2],
       ['note', 'arch', 2],
@@ -94,7 +93,6 @@ describe('buildFolderTree', () => {
     expect(foo.kind).toBe('folder')
     if (foo.kind !== 'folder')
       return
-    // Folder `foo` counts only notes inside `foo/...` (not sibling note `foo`).
     expect(foo.noteCount).toBe(2)
     expect(foo.children.map(node => node.key)).toEqual(['folder:foo/bar', 'note:n2'])
     const bar = foo.children[0]!
@@ -167,16 +165,12 @@ describe('collectAllFolderPaths and flattenVisibleNoteIds', () => {
 
     expect(collectAllFolderPaths(tree)).toEqual(['a', 'a/sub', 'b'])
 
-    // Nothing expanded: only root notes are visible.
     expect(flattenVisibleNoteIds(tree, new Set())).toEqual(['n-root'])
 
-    // Only `a` expanded (`a/sub` stays collapsed).
     expect(flattenVisibleNoteIds(tree, new Set(['a']))).toEqual(['n-a2', 'n-a3', 'n-root'])
 
-    // `a` and `a/sub` expanded: deep note appears before direct notes of `a`.
     expect(flattenVisibleNoteIds(tree, new Set(['a', 'a/sub']))).toEqual(['n-a1', 'n-a2', 'n-a3', 'n-root'])
 
-    // Everything expanded.
     expect(flattenVisibleNoteIds(tree, new Set(collectAllFolderPaths(tree)))).toEqual([
       'n-a1',
       'n-a2',
@@ -185,7 +179,6 @@ describe('collectAllFolderPaths and flattenVisibleNoteIds', () => {
       'n-root',
     ])
 
-    // Expanding a nested folder whose parent is collapsed does not expose its notes.
     expect(flattenVisibleNoteIds(tree, new Set(['a/sub']))).toEqual(['n-root'])
   })
 })

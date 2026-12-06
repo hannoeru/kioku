@@ -1,6 +1,36 @@
+import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { RuleTester } from 'eslint'
+import { ESLint, RuleTester } from 'eslint'
 import kioku from './eslint-rules.mjs'
+
+it('requires the comment rule in linted source files', async () => {
+  const eslint = new ESLint()
+  for (const file of [
+    'integrations/pi/index.ts',
+    'scripts/check-repo.mjs',
+    'packages/worker/src/vault.ts',
+  ]) {
+    const config = await eslint.calculateConfigForFile(file)
+    assert.equal(config.rules['kioku/no-narrative-comment']?.[0], 2, file)
+  }
+  for (const file of ['packages/dashboard/src/App.vue', 'docs/secret-scanning.md/0.ts']) {
+    const config = await eslint.calculateConfigForFile(file)
+    assert.equal(config?.rules?.['kioku/no-narrative-comment'], undefined, file)
+  }
+})
+
+it('keeps generated files and the suppressions file outside ESLint', async () => {
+  const eslint = new ESLint()
+  for (const file of [
+    'packages/dashboard/auto-imports.d.ts',
+    'packages/dashboard/components.d.ts',
+    'packages/worker/.cloudflare/dashboard-types/example.d.ts',
+    'node_modules/example/index.js',
+    'eslint-suppressions.json',
+  ]) {
+    assert.equal(await eslint.isPathIgnored(file), true, file)
+  }
+})
 
 RuleTester.describe = describe
 RuleTester.it = it
@@ -54,5 +84,37 @@ ruleTester.run('no-elapsed-time', kioku.rules['no-elapsed-time'], {
       code: suite(`process.env.MODE === 'bench'`),
       errors: invalid,
     },
+  ],
+})
+
+const narrative = [
+  { messageId: 'narrative' },
+]
+
+ruleTester.run('no-narrative-comment', kioku.rules['no-narrative-comment'], {
+  valid: [
+    `// See https://developers.cloudflare.com/queues/platform/limits/\nconst max = 100`,
+    `// eslint-disable-next-line no-console\nconsole.log(1)`,
+    `console.log(1) // eslint-disable-line no-console`,
+    `/* eslint-disable no-console */\nconsole.log(1)\n/* eslint-enable no-console */`,
+    `// @ts-check\nconst x = 1`,
+    `// @ts-expect-error the stub has no type\nconst x = y`,
+    `// @ts-ignore\nconst x = y`,
+    `// @ts-nocheck\nconst x = y`,
+    `// @vitest-environment happy-dom\nexport {}`,
+    `/// <reference types="vite/client" />\nexport {}`,
+    `///<reference types="vite/client" />\nexport {}`,
+    `///  \t<reference types="vite/client" />\nexport {}`,
+    `// SPDX-License-Identifier: MIT\nexport {}`,
+    `/* @license MIT */\nexport {}`,
+    `/* Copyright (c) 2026 Example */\nexport {}`,
+    `// TODO(#42) drop this after the migration\nconst x = 1`,
+    `const x = /* #__PURE__ */ make()`,
+  ],
+  invalid: [
+    { code: `// Subfolders come before notes.\nexpect(1).toBe(1)`, errors: narrative },
+    { code: `/* Builds the tree. */\nfunction build() {}`, errors: narrative },
+    { code: `// TODO: fix later\nconst x = 1`, errors: narrative },
+    { code: `// This comment mentions eslint-disable.\nconst x = 1`, errors: narrative },
   ],
 })

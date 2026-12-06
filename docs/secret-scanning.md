@@ -99,9 +99,6 @@ Source: gitleaks `config/gitleaks.toml` at commit `5f6ec56cfa6f8c67648d863582c7a
 2. Add the rule to `SECRET_RULES` in `packages/worker/src/secrets/rules.ts`. Put it before the generic assignment rules, so that it wins when both match.
    - Use a token rule when the secret has its own prefix or shape. Write its `pattern` as a regular expression literal with the `d` and `g` flags. Put the secret in capture group 1. Use `(?![\w-])` instead of the gitleaks end group.
    - Use an assignment rule when only the key tells you that the value is a secret. Give a `key` expression and a `value` expression for the full value.
-   - Write the keywords in lowercase.
    - Give each quantifier an upper limit, and do not put a quantified class next to a class that matches the same characters.
 3. Add a case to `cases` in `packages/worker/test/secrets.test.ts`, with at least one text that the rule must find and one near miss that it must not find, such as a placeholder or a sentence about the token type. Build test secrets with the `random` helper. Do not put real-looking secrets in the source. The test `has a test case for every rule` fails until the case exists.
 4. Add an input that targets the new expression to the `performance` test if it can backtrack.
-5. Add a row to the table in this file.
-6. Run `pnpm check`.
