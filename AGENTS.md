@@ -26,7 +26,7 @@ In `packages/worker/`:
 - `pnpm build`: `cf build`, which writes the Build Output to `.cloudflare/output/v1/`. It is a production build, so it needs `KIOKU_PUBLIC_ORIGIN` (an `https` origin). Any valid origin works for a local check, for example `KIOKU_PUBLIC_ORIGIN=https://kioku.example.com pnpm build`.
 - `pnpm cf-typegen`: `cf workers types`. Run it after you change `cloudflare.config.ts` so that your editor sees the new `Env`. Git ignores the generated file.
 
-The Worker uses the `cf` CLI and `packages/worker/cloudflare.config.ts`. Do not add a Wrangler configuration file. To find a `cf` command, use `cf cli search "<task>"` and `--help`.
+To find a `cf` command, use `cf cli search "<task>"` and `--help`.
 
 ## Layout
 
@@ -42,7 +42,6 @@ Every pnpm workspace package is a folder in `packages/`, except `integrations/pi
 
 - Do not add a dependency outside the stack in the design without approval from the owner.
 - Check each API against its current documentation (Cloudflare `llms.txt` pages, package READMEs and type definitions) before you use it.
-- Tests run locally with `remoteBindings: false`. They must not need a Cloudflare account. Workers AI has no local simulation, so put it behind a small interface and give tests a fake.
 - Never commit secrets. Local secrets go in `packages/worker/.dev.vars`, which Git ignores. `packages/worker/.dev.vars.example` lists the names.
 - Do not create Cloudflare resources, set secrets or deploy. The owner does that.
 
@@ -59,4 +58,5 @@ A check enforces each rule in this table, so an agent that does not read the rul
 | The API contract reuses the enum tuples of the vault and the model. | ESLint (`no-restricted-syntax`) refuses `z.enum([...])` with an array literal in `packages/worker/src/api/v1/`. Pass a tuple such as `listSorts` or `onDuplicateModes` from `packages/worker/src/vault/inputs.ts`. |
 | A test asserts the mechanism, not elapsed time. | ESLint (`kioku/no-elapsed-time` from `scripts/eslint-rules.mjs`, set in `eslint.config.js`) refuses `performance.now()` or `Date.now()` minus a variable that holds an earlier `now()`, in test files. Only a `describe.runIf(import.meta.env.MODE === 'bench')` benchmark, with exactly that predicate, measures time. Test: `scripts/eslint-rules.test.mjs`. |
 | Each dependency has an exact version, `@types/node` is only in the Node packages, zod is the one schema library, and no package replaced by the stack comes back (`agents`, `@modelcontextprotocol/sdk`, `@cloudflare/vitest-pool-workers`, `wrangler`). | `scripts/check-repo.mjs` (`checkPackageJson`, run by `pnpm lint`) reads each `package.json` and names the version or the package to use instead. Test: `scripts/check-repo.test.mjs`. |
+| `packages/worker/cloudflare.config.ts` is the only Worker configuration, and worker tests need no Cloudflare account and no network. | `scripts/check-repo.mjs` (`checkWorkerConfig`) refuses a `wrangler.toml` or `wrangler.json*` file, a missing `cloudflare.config.ts`, a `packages/worker/vitest.config.ts` without `remoteBindings: false` or the `outbound` fake, and a test that reads `process.env.CLOUDFLARE_*`. Test: `scripts/check-repo.test.mjs`. |
 | Code has no narrative comment. | ESLint (`kioku/no-narrative-comment`) refuses a comment in `packages/*/src/` and `packages/*/test/` unless it holds a URL, an `eslint-disable`, a `@ts-` directive, a `/// <reference`, `#__PURE__` or `TODO(#<issue>)`. `eslint-suppressions.json` holds the comments that were there before the rule; ESLint fails when a file gets more, and when a suppressed comment is gone until `eslint --prune-suppressions` runs. Test: `scripts/eslint-rules.test.mjs`. |

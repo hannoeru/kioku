@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 
@@ -38,6 +38,26 @@ export function checkPackageJson(file, json) {
   return failures
 }
 
+export function checkWorkerConfig(files, read) {
+  const failures = []
+  for (const file of files) {
+    if (/(?:^|\/)wrangler\.(?:toml|json|jsonc)$/.test(file))
+      failures.push(`${file}: do not add a Wrangler configuration file. packages/worker/cloudflare.config.ts is the only Worker configuration, and the \`cf\` CLI reads it.`)
+  }
+  if (!files.includes('packages/worker/cloudflare.config.ts'))
+    failures.push('packages/worker/cloudflare.config.ts is missing. It is the only Worker configuration.')
+  const vitestConfig = read('packages/worker/vitest.config.ts')
+  if (!/\bremoteBindings: false\b/.test(vitestConfig))
+    failures.push('packages/worker/vitest.config.ts: keep `remoteBindings: false` in cloudflareTest(), so that tests need no Cloudflare account. Give a binding with no local simulation (such as Workers AI) a fake in miniflare.serviceBindings.')
+  if (!/\boutboundService: 'outbound'/.test(vitestConfig))
+    failures.push('packages/worker/vitest.config.ts: keep `outboundService: \'outbound\'` (test/fakes/outbound.mjs), so that no worker test reaches the network.')
+  for (const file of files.filter(file => /^packages\/[^/]+\/test\//.test(file))) {
+    if (/process\.env(?:\.|\[')CLOUDFLARE_/.test(read(file)))
+      failures.push(`${file}: a test must not read a CLOUDFLARE_* variable. Tests run with no Cloudflare account; use a fake binding.`)
+  }
+  return failures
+}
+
 function main() {
   const root = path.resolve(import.meta.dirname, '..')
   const files = execFileSync('git', [
@@ -47,10 +67,11 @@ function main() {
     '--exclude-standard',
   ], { cwd: root, encoding: 'utf8' })
     .split('\n')
-    .filter(Boolean)
+    .filter(file => file && existsSync(path.join(root, file)))
   const read = file => readFileSync(path.join(root, file), 'utf8')
   const failures = [
     ...files.filter(file => file.endsWith('package.json')).flatMap(file => checkPackageJson(file, JSON.parse(read(file)))),
+    ...checkWorkerConfig(files, read),
   ]
   if (failures.length) {
     console.error(failures.join('\n'))

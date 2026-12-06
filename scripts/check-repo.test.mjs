@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { checkPackageJson } from './check-repo.mjs'
+import { checkPackageJson, checkWorkerConfig } from './check-repo.mjs'
 
 describe('checkPackageJson', () => {
   it('passes exact versions and workspace:*', () => {
@@ -48,4 +48,44 @@ describe('checkPackageJson', () => {
       })[0], replacement)
     })
   }
+})
+
+const vitestConfig = 'cloudflareTest({ remoteBindings: false, miniflare: { outboundService: \'outbound\' } })'
+
+describe('checkWorkerConfig', () => {
+  const files = ['packages/worker/cloudflare.config.ts', 'packages/worker/vitest.config.ts', 'packages/worker/test/a.test.ts']
+  const read = overrides => file => overrides[file] ?? (file.endsWith('vitest.config.ts')
+    ? vitestConfig
+    : '')
+
+  it('passes the worker as it is', () => {
+    assert.deepEqual(checkWorkerConfig(files, read({})), [])
+  })
+
+  it('refuses a Wrangler configuration file', () => {
+    assert.match(checkWorkerConfig([...files, 'packages/worker/wrangler.jsonc'], read({}))[0], /Wrangler/)
+  })
+
+  it('refuses a missing cloudflare.config.ts', () => {
+    assert.match(checkWorkerConfig(files.slice(1), read({}))[0], /cloudflare\.config\.ts is missing/)
+  })
+
+  it('refuses remote bindings in tests', () => {
+    const config = {
+      'packages/worker/vitest.config.ts': vitestConfig.replace('false', 'true'),
+    }
+    assert.match(checkWorkerConfig(files, read(config))[0], /remoteBindings: false/)
+  })
+
+  it('refuses tests that can reach the network', () => {
+    const config = { 'packages/worker/vitest.config.ts': 'cloudflareTest({ remoteBindings: false })' }
+    assert.match(checkWorkerConfig(files, read(config))[0], /outboundService/)
+  })
+
+  it('refuses a test that reads a Cloudflare account variable', () => {
+    const test = { 'packages/worker/test/a.test.ts': 'const token = process.env.CLOUDFLARE_API_TOKEN' }
+    assert.match(checkWorkerConfig(files, read(test))[0], /CLOUDFLARE_\* variable/)
+    const fake = { 'packages/worker/test/a.test.ts': 'expect(env).toEqual({ CLOUDFLARE_ACCOUNT_ID: id })' }
+    assert.deepEqual(checkWorkerConfig(files, read(fake)), [])
+  })
 })
