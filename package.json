@@ -15,7 +15,7 @@
     "node": ">=26"
   },
   "scripts": {
-    "lint": "node scripts/check-docs.mjs && eslint .",
+    "lint": "node scripts/check-docs.mjs && node scripts/check-repo.mjs && eslint .",
     "lint:fix": "eslint . --fix",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test && node --test scripts/*.test.mjs",

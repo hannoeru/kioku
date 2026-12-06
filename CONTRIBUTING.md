@@ -63,7 +63,7 @@ One Worker does all the work. `@cloudflare/workers-oauth-provider` wraps it. `/m
 ## Rules
 
 - Use the terms in [CONTEXT.md](CONTEXT.md) in code, tests and docs.
-- Pin each dependency to an exact version. Open an issue before you add a new dependency.
+- Open an issue before you add a new dependency.
 - Tests must not need a Cloudflare account or the network. Put Workers AI behind a small interface and use a fake in tests.
 - Never commit secrets. Local secrets go in `packages/worker/.dev.vars`, which Git ignores.
 - Write commit messages and pull request titles in the [Conventional Commits](https://www.conventionalcommits.org/) format.
