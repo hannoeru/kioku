@@ -199,6 +199,9 @@ describe('checkDashboardHtml', () => {
     '<component :is="node.tag">{{ node.text }}</component>',
     '<code>v-html=</code>',
     '<p>:innerHTML= is text</p>',
+    '<p>.innerHTML= is text</p>',
+    '<div .title="title" />',
+    '<iframe :src="url" />',
     '<code>v-bind="{ innerHTML: html }"</code>',
     '<p v-bind="{ title: html, details: { innerHTML: html } }" />',
     '<p :details="{ innerHTML: html }" />',
@@ -220,6 +223,14 @@ describe('checkDashboardHtml', () => {
     'v-bind:inner-html',
     ':outerHTML',
     'V-BIND:OUTER-HTML',
+    '.innerHTML',
+    '.outerHTML',
+    '.inner-html',
+    '.outer-html',
+    'srcdoc',
+    ':srcdoc',
+    'v-bind:srcdoc',
+    '.srcdoc',
   ]) {
     it(`refuses the ${binding} binding inside a nested template`, () => {
       const source = `<template><template v-if="ok"><p class="sample" ${binding}="x" /></template></template>`
@@ -234,6 +245,7 @@ describe('checkDashboardHtml', () => {
     'v-bind="{ [\'OUTER-HTML\']: html }"',
     'v-bind="{ [`outerHTML`]: html }"',
     'v-bind="{ innerHTML }"',
+    'v-bind="{ srcdoc: html }"',
   ]) {
     it(`refuses ${binding} inside a nested template`, () => {
       const source = `<template><template v-if="ok"><div ${binding} /></template></template>`

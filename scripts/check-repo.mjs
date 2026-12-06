@@ -134,8 +134,8 @@ export function checkSecrets(files, read, isIgnored) {
   return failures
 }
 
-const htmlBinding = /^(?:v-html|(?::|v-bind:)(?:inner|outer)-?html)(?:\.|$)/i
-const hyphenatedHtmlProperty = /^(?:inner|outer)-html$/i
+const htmlBinding = /^(?:v-html|(?::|v-bind:|\.)(?:inner|outer)-?html|(?::|v-bind:|\.)?srcdoc)(?:\.|$)/i
+const templateHtmlProperty = /^(?:(?:inner|outer)-html|srcdoc)$/i
 const htmlProperties = new Set(['innerHTML', 'outerHTML'])
 
 function bindingObjectRendersHtml(prop) {
@@ -153,7 +153,7 @@ function bindingObjectRendersHtml(prop) {
 }
 
 function isTemplateHtmlProperty(name) {
-  return typeof name === 'string' && (htmlProperties.has(name) || hyphenatedHtmlProperty.test(name))
+  return typeof name === 'string' && (htmlProperties.has(name) || templateHtmlProperty.test(name))
 }
 
 function templateRendersHtml(node) {
