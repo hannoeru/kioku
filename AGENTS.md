@@ -2,44 +2,30 @@
 
 Kioku is a self-hosted remote MCP memory server on Cloudflare. One Worker serves OAuth, the `/mcp` endpoint, the REST API and the dashboard.
 
-Design (source of truth for the owner's agents): https://app.notion.com/p/41e1307d1cb98137b274f454379aff03. The page is private. Do not edit it. Put proposed design changes in your report. Contributors without access follow `README.md`, `CONTEXT.md` and `docs/`.
-
-Domain terms are in `CONTEXT.md`. Use them in code, tests and reports.
+Design (source of truth for the owner's agents): https://app.notion.com/p/41e1307d1cb98137b274f454379aff03. The page is private. Contributors without access follow `README.md`, `CONTEXT.md` and `docs/`.
 
 ## Commands
 
-Use Node 26 (`mise.toml`; run `mise install`). CI reads the same file.
+The scripts in each `package.json` are the commands. These are the ones to know:
 
-
-Run from the repository root:
-
-- `pnpm install`: install all workspace packages.
-- `pnpm lint`: `scripts/check-docs.mjs`, then ESLint with `@antfu/eslint-config`. `pnpm lint:fix` fixes what ESLint can. The docs check reads every Markdown file and fails on: a repository path or a relative link that does not exist, an `#anchor` that is not a heading, a `/api`, `/oauth` or `/.well-known` route that no Worker route registers, an MCP tool that the server does not register, an environment, secret or constant name (such as `KIOKU_ORIGIN`) that the config, `.dev.vars.example`, the workflows and the package sources do not use, and a `kioku` command or flag that `packages/cli/` does not define. Its `ignore` list gives a reason for each entry.
-- `pnpm typecheck`: in `packages/worker/`, `cf workers types` (it writes `.cloudflare/types/index.d.ts` from `cloudflare.config.ts`) and then `tsc --noEmit` in each package.
-- `pnpm test`: Vitest in each package, then `node --test` on `scripts/*.test.mjs` (the ESLint rules in `scripts/eslint-rules.mjs`). Worker tests run in workerd through `@cloudflare/vitest-plugin`. Dashboard tests run in happy-dom.
-- `pnpm check`: lint, typecheck and test. Run it before you report a task as done.
-- To prove a `packages/worker/` change end to end on a real, isolated instance, use the `verify-kioku` skill (`.agents/skills/verify-kioku/SKILL.md`).
-
-In `packages/worker/`:
-
-- `pnpm dev`: `cf dev`, which starts the Vite dev server with `@cloudflare/vite-plugin` on http://localhost:8788.
-- `pnpm build`: `cf build`, which writes the Build Output to `.cloudflare/output/v1/`. It is a production build, so it needs `KIOKU_PUBLIC_ORIGIN` (an `https` origin). Any valid origin works for a local check, for example `KIOKU_PUBLIC_ORIGIN=https://kioku.example.com pnpm build`.
-- `pnpm cf-typegen`: `cf workers types`. Run it after you change `cloudflare.config.ts` so that your editor sees the new `Env`. Git ignores the generated file.
-
-To find a `cf` command, use `cf cli search "<task>"` and `--help`.
+- `mise install`, then `pnpm install`.
+- `pnpm check`: lint, typecheck and test. CI runs it and the production build.
+- `pnpm dev` in `packages/worker/`: the Worker and the dashboard on http://localhost:8788.
+- `claude plugin validate integrations/claude`: checks the Claude plugin.
+- `cf cli search "<task>"` and `--help`: find a `cf` command.
 
 ## Layout
 
-- `packages/worker/`: the Worker, the vault Durable Object and the Queue consumer.
-- `packages/dashboard/`: the Vue 3 dashboard (Vite, Nuxt UI 4 on Tailwind CSS 4, TanStack Query). The Worker build serves it as static assets; see "Work on the dashboard" in `CONTRIBUTING.md`.
-- `packages/cli/`: citty and tsdown (`kioku init`, `kioku collection`, `kioku plugin chatgpt`, import, export).
-- `integrations/`: the Claude Code plugin (`claude/`, listed in `.claude-plugin/marketplace.json`) and the Pi package (`pi/`). Both use the skill in `claude/skills/kioku-memory/`. `kioku plugin chatgpt` copies it into the ChatGPT plugin. `claude plugin validate integrations/claude` checks the Claude plugin.
-- `packages/eval/`: the retrieval eval and its embedding cache script (`pnpm eval`).
+- `integrations/claude/skills/kioku-memory/` is the one skill of the Claude plugin, the Pi package and the ChatGPT plugin (`kioku plugin chatgpt` copies it).
+- `integrations/pi` is a pnpm workspace package so that `pnpm typecheck` checks the Pi extension against the pinned Pi types.
+- "Work on the dashboard" in `CONTRIBUTING.md` tells how the Worker build serves the dashboard.
 
-Every pnpm workspace package is a folder in `packages/`, except `integrations/pi`, which is a workspace package so that `pnpm typecheck` checks the Pi extension against the pinned Pi types.
+## Judgment calls
 
-## Conventions
+No check enforces these.
 
+- Do not edit the design page. Put proposed design changes in your report.
+- Use the terms in `CONTEXT.md` in code, tests and reports.
 - Do not add a dependency outside the stack in the design without approval from the owner.
 - Check each API against its current documentation (Cloudflare `llms.txt` pages, package READMEs and type definitions) before you use it.
 - Do not create Cloudflare resources, set secrets or deploy. The owner does that.
@@ -50,6 +36,7 @@ A check enforces each rule in this table, so an agent that does not read the rul
 
 | Rule | Check |
 | --- | --- |
+| Docs name only repository paths, links, anchors, routes, MCP tools, environment names and `kioku` commands that exist. | `scripts/check-docs.mjs` (run by `pnpm lint`) reads every Markdown file. Its `ignore` list gives a reason for each entry. |
 | No write brings back the content of a hard-deleted note. | `VaultStore` refuses a content hash that has a tombstone in `create`, `insertImported` and `update` (`packages/worker/src/vault/store.ts`). Test: `packages/worker/test/vault-delete.test.ts`. |
 | MCP `structuredContent` has only the keys of the tool's output schema. | `registerTool` in `packages/worker/src/mcp/tool.ts` parses the result with the output schema, which drops other keys. ESLint (`no-restricted-syntax`) refuses `server.registerTool` in `packages/worker/src/`. Test: `packages/worker/test/api-v1.test.ts`. |
 | No regular expression is built from a string. | ESLint (`no-restricted-syntax`) refuses `new RegExp(x)` and `RegExp(x)` unless `x` is a string literal, in `packages/*/src/`. Regex literals get `regexp/no-super-linear-backtracking`. |
