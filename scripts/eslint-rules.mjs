@@ -70,8 +70,32 @@ const noElapsedTime = {
   },
 }
 
+const allowedComment = /https?:\/\/|eslint-disable|eslint-enable|@ts-(?:expect-error|ignore|nocheck)|^\/ <reference |TODO\(#\d+\)|#__PURE__|@vitest-environment/
+
+const noNarrativeComment = {
+  meta: {
+    type: 'suggestion',
+    docs: { description: 'Code has no comment unless it holds a link, a lint or type directive, or an issue reference.' },
+    schema: [],
+    messages: {
+      narrative: 'Delete this comment, or make the code say it with a clear name. Keep a comment only for a constraint the code cannot express, and give it a link to the source (an issue, a bug, the documentation), or write TODO(#<issue>).',
+    },
+  },
+  create(context) {
+    return {
+      Program() {
+        for (const comment of context.sourceCode.getAllComments()) {
+          if (comment.type !== 'Shebang' && !allowedComment.test(comment.value.trim()))
+            context.report({ loc: comment.loc, messageId: 'narrative' })
+        }
+      },
+    }
+  },
+}
+
 export default {
   rules: {
     'no-elapsed-time': noElapsedTime,
+    'no-narrative-comment': noNarrativeComment,
   },
 }

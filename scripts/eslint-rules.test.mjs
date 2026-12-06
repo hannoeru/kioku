@@ -56,3 +56,23 @@ ruleTester.run('no-elapsed-time', kioku.rules['no-elapsed-time'], {
     },
   ],
 })
+
+const narrative = [
+  { messageId: 'narrative' },
+]
+
+ruleTester.run('no-narrative-comment', kioku.rules['no-narrative-comment'], {
+  valid: [
+    `// See https://developers.cloudflare.com/queues/platform/limits/\nconst max = 100`,
+    `// eslint-disable-next-line no-console\nconsole.log(1)`,
+    `// @ts-expect-error the stub has no type\nconst x = y`,
+    `/// <reference types="vite/client" />\nexport {}`,
+    `// TODO(#42) drop this after the migration\nconst x = 1`,
+    `const x = /* #__PURE__ */ make()`,
+  ],
+  invalid: [
+    { code: `// Subfolders come before notes.\nexpect(1).toBe(1)`, errors: narrative },
+    { code: `/* Builds the tree. */\nfunction build() {}`, errors: narrative },
+    { code: `// TODO: fix later\nconst x = 1`, errors: narrative },
+  ],
+})

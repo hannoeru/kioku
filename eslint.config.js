@@ -70,6 +70,12 @@ export default antfu({
     'kioku/no-elapsed-time': 'error',
   },
 }, {
+  files: ['packages/*/{src,test}/**/*.{ts,mts,js,mjs}'],
+  plugins: { kioku },
+  rules: {
+    'kioku/no-narrative-comment': 'error',
+  },
+}, {
   files: ['scripts/*.test.mjs'],
   rules: {
     'test/no-import-node-test': 'off',
