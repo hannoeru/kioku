@@ -390,8 +390,7 @@ function devVar(dir, name) {
   return line.slice(name.length + 1)
 }
 
-// Signs the cookie the same way sessionCookie in packages/worker/src/auth/session.ts does (Hono signed cookie, HMAC-SHA256).
-function session(run) {
+function signDashboardSession(run) {
   const { dir } = runPaths(run)
   const value = JSON.stringify({
     sid: randomBytes(32).toString('base64url'),
@@ -534,7 +533,7 @@ switch (command) {
     break
   case 'export': await exportZip(run, rest[0])
     break
-  case 'session': session(run)
+  case 'session': signDashboardSession(run)
     break
   case 'api': await api(run, rest[0], rest[1], rest[2])
     break

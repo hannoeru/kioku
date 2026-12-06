@@ -11,7 +11,6 @@ interface RuntimePatch {
   replace: string
 }
 
-// The CSP (style-src 'self') blocks <style> elements that Nuxt UI creates at runtime: the color variables (src/main.css defines them instead) and the transition guard of the vueuse color mode.
 const cspPatches: RuntimePatch[] = [
   { file: 'runtime/plugins/colors.js', replace: 'export default { install() {} }' },
   { file: 'runtime/vue/plugins/color-mode.js', find: 'useDark()', replace: 'useDark({ disableTransition: false })' },
@@ -50,7 +49,6 @@ export function dashboard(): PluginOption[] {
           this.error(`@nuxt/ui changed ${patch.file}: "${patch.find}" is gone. Update cspPatches in packages/dashboard/plugins.ts.`)
         return code.replaceAll(patch.find, patch.replace)
       },
-      // The dev server and Vitest load modules on demand, so only a full build proves that every target file is still in use.
       buildEnd(error) {
         if (error || this.environment.mode !== 'build' || this.environment.config.consumer !== 'client')
           return

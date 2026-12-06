@@ -75,7 +75,8 @@ export default antfu({
     'kioku/no-elapsed-time': 'error',
   },
 }, {
-  files: ['packages/*/{src,test}/**/*.{ts,mts,js,mjs}'],
+  files: ['**/*.{ts,mts,cts,js,mjs,cjs}'],
+  ignores: ['**/*.md/**'],
   plugins: { kioku },
   rules: {
     'kioku/no-narrative-comment': 'error',

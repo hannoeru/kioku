@@ -1,6 +1,36 @@
+import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { RuleTester } from 'eslint'
+import { ESLint, RuleTester } from 'eslint'
 import kioku from './eslint-rules.mjs'
+
+it('requires the comment rule in linted source files', async () => {
+  const eslint = new ESLint()
+  for (const file of [
+    'integrations/pi/index.ts',
+    'scripts/check-repo.mjs',
+    'packages/worker/src/vault.ts',
+  ]) {
+    const config = await eslint.calculateConfigForFile(file)
+    assert.equal(config.rules['kioku/no-narrative-comment']?.[0], 2, file)
+  }
+  for (const file of ['packages/dashboard/src/App.vue', 'docs/secret-scanning.md/0.ts']) {
+    const config = await eslint.calculateConfigForFile(file)
+    assert.equal(config?.rules?.['kioku/no-narrative-comment'], undefined, file)
+  }
+})
+
+it('keeps generated files and the suppressions file outside ESLint', async () => {
+  const eslint = new ESLint()
+  for (const file of [
+    'packages/dashboard/auto-imports.d.ts',
+    'packages/dashboard/components.d.ts',
+    'packages/worker/.cloudflare/dashboard-types/example.d.ts',
+    'node_modules/example/index.js',
+    'eslint-suppressions.json',
+  ]) {
+    assert.equal(await eslint.isPathIgnored(file), true, file)
+  }
+})
 
 RuleTester.describe = describe
 RuleTester.it = it

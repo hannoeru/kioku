@@ -77,8 +77,7 @@ export default async function kioku(pi: ExtensionAPI) {
   if (origin)
     pi.registerMcpServer(SERVER, serverConfig(origin))
 
-  // Pi connects direct MCP servers after before_agent_start on the first prompt, so that prompt gets the instructions saved by an earlier run.
-  async function refreshInstructions(): Promise<void> {
+  async function saveLiveInstructions(): Promise<void> {
     const live = pi.getAllTools().find(tool => tool.namespace?.name === `mcp__${SERVER}`)?.namespace?.instructions
     if (live && live !== config.instructions) {
       config.instructions = live
@@ -86,14 +85,14 @@ export default async function kioku(pi: ExtensionAPI) {
     }
   }
 
-  pi.on('agent_end', refreshInstructions)
+  pi.on('agent_end', saveLiveInstructions)
 
   pi.on('session_start', (_event, ctx) => {
     contextLoaded = ctx.sessionManager.getBranch().some(entry => entry.type === 'custom_message' && entry.customType === CONTEXT_MESSAGE)
   })
 
   pi.on('before_agent_start', async (event, ctx) => {
-    await refreshInstructions()
+    await saveLiveInstructions()
     if (origin && config.instructions)
       event.systemPromptOptions.sections.kioku_memory = config.instructions
     if (contextLoaded || !origin || !process.env.KIOKU_TOKEN || event.messageType !== 'user')
