@@ -215,11 +215,8 @@ function scriptRendersHtml(file, source) {
         return true
       }
     }
-    if (ts.isObjectLiteralExpression(node) && node.properties.some(({ name }) => {
-      return name && (ts.isIdentifier(name) || ts.isStringLiteral(name)) && htmlProperties.has(name.text)
-    })) {
+    if (ts.isObjectLiteralExpression(node) && node.properties.some(({ name }) => htmlProperties.has(staticPropertyName(name))))
       return true
-    }
     return ts.forEachChild(node, visit)
   }
   return visit(script)
