@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { checkPackageJson, checkWorkerConfig } from './check-repo.mjs'
+import { checkPackageJson, checkSecrets, checkWorkerConfig } from './check-repo.mjs'
 
 describe('checkPackageJson', () => {
   it('passes exact versions and workspace:*', () => {
@@ -87,5 +87,26 @@ describe('checkWorkerConfig', () => {
     assert.match(checkWorkerConfig(files, read(test))[0], /CLOUDFLARE_\* variable/)
     const fake = { 'packages/worker/test/a.test.ts': 'expect(env).toEqual({ CLOUDFLARE_ACCOUNT_ID: id })' }
     assert.deepEqual(checkWorkerConfig(files, read(fake)), [])
+  })
+})
+
+describe('checkSecrets', () => {
+  const config = 'COOKIE_SECRET: bindings.secret(),\nBREAK_GLASS_TOKEN: mode !== \'production\' && bindings.secret(),\nAI: bindings.ai(),'
+  const example = 'COOKIE_SECRET=\n# BREAK_GLASS_TOKEN=\n'
+  const read = files => file => files[file]
+  const ignored = file => file !== 'packages/worker/.dev.vars.example'
+  const repo = { 'packages/worker/cloudflare.config.ts': config, 'packages/worker/.dev.vars.example': example }
+
+  it('passes when the example lists every declared secret', () => {
+    assert.deepEqual(checkSecrets(read(repo), ignored), [])
+  })
+
+  it('refuses a secret that the example does not list', () => {
+    const failures = checkSecrets(read({ ...repo, 'packages/worker/.dev.vars.example': 'COOKIE_SECRET=\n' }), ignored)
+    assert.deepEqual(failures, ['packages/worker/.dev.vars.example: add `BREAK_GLASS_TOKEN=` (or `# BREAK_GLASS_TOKEN=` when it is optional). cloudflare.config.ts declares it as a secret.'])
+  })
+
+  it('refuses a .gitignore that lets .dev.vars in', () => {
+    assert.match(checkSecrets(read(repo), () => false)[0], /\.dev\.vars must be ignored/)
   })
 })

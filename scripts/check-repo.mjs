@@ -58,6 +58,25 @@ export function checkWorkerConfig(files, read) {
   return failures
 }
 
+export function checkSecrets(read, isIgnored) {
+  const failures = []
+  for (const file of ['packages/worker/.dev.vars', 'packages/worker/.dev.vars.production']) {
+    if (!isIgnored(file))
+      failures.push(`.gitignore: ${file} must be ignored, because it holds local secrets.`)
+  }
+  if (isIgnored('packages/worker/.dev.vars.example'))
+    failures.push('.gitignore: packages/worker/.dev.vars.example must not be ignored. It lists the secret names.')
+  const example = read('packages/worker/.dev.vars.example')
+  const listed = new Set([
+    ...example.matchAll(/^(?:# )?([A-Z][A-Z0-9_]*)=/gm),
+  ].map(match => match[1]))
+  for (const [, name] of read('packages/worker/cloudflare.config.ts').matchAll(/\b([A-Z][A-Z0-9_]*): [^,\n]*bindings\.secret\(\)/g)) {
+    if (!listed.has(name))
+      failures.push(`packages/worker/.dev.vars.example: add \`${name}=\` (or \`# ${name}=\` when it is optional). cloudflare.config.ts declares it as a secret.`)
+  }
+  return failures
+}
+
 function main() {
   const root = path.resolve(import.meta.dirname, '..')
   const files = execFileSync('git', [
@@ -69,9 +88,24 @@ function main() {
     .split('\n')
     .filter(file => file && existsSync(path.join(root, file)))
   const read = file => readFileSync(path.join(root, file), 'utf8')
+  function isIgnored(file) {
+    try {
+      execFileSync('git', [
+        'check-ignore',
+        '--quiet',
+        '--no-index',
+        file,
+      ], { cwd: root, stdio: 'ignore' })
+      return true
+    }
+    catch {
+      return false
+    }
+  }
   const failures = [
     ...files.filter(file => file.endsWith('package.json')).flatMap(file => checkPackageJson(file, JSON.parse(read(file)))),
     ...checkWorkerConfig(files, read),
+    ...checkSecrets(read, isIgnored),
   ]
   if (failures.length) {
     console.error(failures.join('\n'))
