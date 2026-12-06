@@ -271,6 +271,11 @@ describe('checkDashboardHtml', () => {
     'const props = { innerHTML }',
     'el.insertAdjacentHTML(\'beforeend\', html)',
     'document.write(html)',
+    'el.setHTMLUnsafe(html)',
+    'el.setHTML(html)',
+    'range.createContextualFragment(html)',
+    'new DOMParser().parseFromString(html, "text/html")',
+    'parser.parseFromString(html, "text/html")',
   ]) {
     it(`refuses ${sink} in a source file and a Vue script block`, () => {
       assert.match(checkDashboardHtml([scriptFile], () => sink)[0], /do not render HTML from a string/)
@@ -291,6 +296,8 @@ describe('checkDashboardHtml', () => {
     'const p: { innerHTML: string } = props',
     'const p = props satisfies { innerHTML: string }',
     'const p = props as { innerHTML: string }',
+    'JSON.parse(data)',
+    'settings.setHtmlTheme(theme)',
     'const sample = "el.innerHTML = s; document.write(s); insertAdjacentHTML(s); h(div, { innerHTML: s })"',
   ]) {
     it(`allows ${source}`, () => {

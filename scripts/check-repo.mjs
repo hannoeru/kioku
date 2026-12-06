@@ -137,6 +137,13 @@ export function checkSecrets(files, read, isIgnored) {
 const htmlBinding = /^(?:v-html|(?::|v-bind:|\.)(?:inner|outer)-?html|(?::|v-bind:|\.)?srcdoc)(?:\.|$)/i
 const templateHtmlProperty = /^(?:(?:inner|outer)-html|srcdoc)$/i
 const htmlProperties = new Set(['innerHTML', 'outerHTML'])
+const htmlMethods = new Set([
+  'insertAdjacentHTML',
+  'setHTMLUnsafe',
+  'setHTML',
+  'createContextualFragment',
+  'parseFromString',
+])
 const assignmentOperators = new Set([
   ts.SyntaxKind.EqualsToken,
   ts.SyntaxKind.PlusEqualsToken,
@@ -195,7 +202,7 @@ function scriptRendersHtml(source) {
       const callee = node.expression
       if (ts.isIdentifier(callee) && callee.text === 'insertAdjacentHTML')
         return true
-      if (ts.isPropertyAccessExpression(callee) && (callee.name.text === 'insertAdjacentHTML'
+      if (ts.isPropertyAccessExpression(callee) && (htmlMethods.has(callee.name.text)
         || (callee.name.text === 'write' && ts.isIdentifier(callee.expression) && callee.expression.text === 'document'))) {
         return true
       }
