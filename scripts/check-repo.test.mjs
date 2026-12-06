@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -259,6 +259,8 @@ describe('checkDashboardHtml', () => {
     'el["innerHTML"] = html',
     'el[\'outerHTML\'] = html',
     'el[\'innerHTML\'] += html',
+    'el.innerHTML ??= html',
+    'el.outerHTML **= html',
     'Object.assign(target, { innerHTML: html })',
     'Object.assign(target, { "outerHTML": html })',
     'h("div", { innerHTML: html })',
@@ -300,6 +302,14 @@ describe('checkDashboardHtml', () => {
   it('ignores the tests, which read outerHTML', () => {
     assert.deepEqual(checkDashboardHtml(['packages/dashboard/test/a.test.ts'], () => 'el.outerHTML = x'), [])
   })
+})
+
+it('uses only functions declared in the public TypeScript API', () => {
+  const source = readFileSync(new URL('./check-repo.mjs', import.meta.url), 'utf8')
+  const declarations = readFileSync(new URL(import.meta.resolve('typescript/lib/typescript.d.ts')), 'utf8')
+  const publicFunctions = new Set(Array.from(declarations.matchAll(/^ {4}function (\w+)(?:\(|<)/gm), match => match[1]))
+  const calls = new Set(Array.from(source.matchAll(/\bts\.(\w+)\s*\(/g), match => match[1]))
+  assert.deepEqual([...calls].filter(name => !publicFunctions.has(name)), [])
 })
 
 describe('checkSecretRulesDocumented', () => {

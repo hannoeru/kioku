@@ -137,6 +137,24 @@ export function checkSecrets(files, read, isIgnored) {
 const htmlBinding = /^(?:v-html|(?::|v-bind:|\.)(?:inner|outer)-?html|(?::|v-bind:|\.)?srcdoc)(?:\.|$)/i
 const templateHtmlProperty = /^(?:(?:inner|outer)-html|srcdoc)$/i
 const htmlProperties = new Set(['innerHTML', 'outerHTML'])
+const assignmentOperators = new Set([
+  ts.SyntaxKind.EqualsToken,
+  ts.SyntaxKind.PlusEqualsToken,
+  ts.SyntaxKind.MinusEqualsToken,
+  ts.SyntaxKind.AsteriskEqualsToken,
+  ts.SyntaxKind.AsteriskAsteriskEqualsToken,
+  ts.SyntaxKind.SlashEqualsToken,
+  ts.SyntaxKind.PercentEqualsToken,
+  ts.SyntaxKind.LessThanLessThanEqualsToken,
+  ts.SyntaxKind.GreaterThanGreaterThanEqualsToken,
+  ts.SyntaxKind.GreaterThanGreaterThanGreaterThanEqualsToken,
+  ts.SyntaxKind.AmpersandEqualsToken,
+  ts.SyntaxKind.BarEqualsToken,
+  ts.SyntaxKind.CaretEqualsToken,
+  ts.SyntaxKind.BarBarEqualsToken,
+  ts.SyntaxKind.AmpersandAmpersandEqualsToken,
+  ts.SyntaxKind.QuestionQuestionEqualsToken,
+])
 
 function bindingObjectRendersHtml(prop) {
   const expression = prop.exp?.ast
@@ -164,7 +182,7 @@ function templateRendersHtml(node) {
 function scriptRendersHtml(source) {
   const script = ts.createSourceFile('dashboard.ts', source, ts.ScriptTarget.Latest, true)
   function visit(node) {
-    if (ts.isBinaryExpression(node) && ts.isAssignmentOperator(node.operatorToken.kind)) {
+    if (ts.isBinaryExpression(node) && assignmentOperators.has(node.operatorToken.kind)) {
       const { left } = node
       if (ts.isPropertyAccessExpression(left) && htmlProperties.has(left.name.text))
         return true
