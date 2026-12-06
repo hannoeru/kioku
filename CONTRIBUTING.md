@@ -58,7 +58,7 @@ One Worker does all the work. `@cloudflare/workers-oauth-provider` wraps it. `/m
 - Nuxt UI creates some `<style>` elements at runtime, and the Content-Security-Policy blocks them. `packages/dashboard/plugins.ts` turns these off at build time, and `src/main.css` defines the color variables instead. If a Nuxt UI update changes that code, the build stops with a message that names the patch to update.
 - `pnpm --filter @kioku/dashboard typecheck` first writes declarations of the worker to `packages/worker/.cloudflare/dashboard-types/` for the API types from `packages/worker/src/api/v1/contract.ts`. Then a build without output writes `packages/dashboard/auto-imports.d.ts` and `packages/dashboard/components.d.ts` for the Nuxt UI components and composables, and `vue-tsc` runs. Git ignores these files. Run the typecheck once so that your editor finds the types.
 - `pnpm --filter @kioku/dashboard test` runs the component tests in happy-dom against a fake API.
-- The dashboard treats note text as untrusted. It builds the page from the Markdown syntax tree and never from an HTML string. `packages/dashboard/public/_headers` sets the Content-Security-Policy.
+- `packages/dashboard/public/_headers` sets the Content-Security-Policy.
 
 ## Rules
 

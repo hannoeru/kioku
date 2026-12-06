@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { checkPackageJson, checkSecrets, checkWorkerConfig } from './check-repo.mjs'
+import { checkDashboardHtml, checkPackageJson, checkSecrets, checkWorkerConfig } from './check-repo.mjs'
 
 describe('checkPackageJson', () => {
   it('passes exact versions and workspace:*', () => {
@@ -108,5 +108,23 @@ describe('checkSecrets', () => {
 
   it('refuses a .gitignore that lets .dev.vars in', () => {
     assert.match(checkSecrets(read(repo), () => false)[0], /\.dev\.vars must be ignored/)
+  })
+})
+
+describe('checkDashboardHtml', () => {
+  const file = 'packages/dashboard/src/components/notes/NoteBody.vue'
+
+  it('passes a component that renders the syntax tree', () => {
+    assert.deepEqual(checkDashboardHtml([file], () => '<component :is="node.tag">{{ node.text }}</component>'), [])
+  })
+
+  for (const sink of ['<div v-html="html" />', 'el.innerHTML = html', 'el.insertAdjacentHTML(\'beforeend\', html)']) {
+    it(`refuses ${sink}`, () => {
+      assert.match(checkDashboardHtml([file], () => sink)[0], /do not render HTML from a string/)
+    })
+  }
+
+  it('ignores the tests, which read outerHTML', () => {
+    assert.deepEqual(checkDashboardHtml(['packages/dashboard/test/a.test.ts'], () => 'el.outerHTML = x'), [])
   })
 })

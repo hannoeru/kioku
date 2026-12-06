@@ -77,6 +77,14 @@ export function checkSecrets(read, isIgnored) {
   return failures
 }
 
+const htmlSinks = /\bv-html\b|\.(?:inner|outer)HTML\s*=|\binsertAdjacentHTML\(|\bdocument\.write\(/
+
+export function checkDashboardHtml(files, read) {
+  return files
+    .filter(file => file.startsWith('packages/dashboard/src/') && htmlSinks.test(read(file)))
+    .map(file => `${file}: do not render HTML from a string. Note text is untrusted: build the page from the Markdown syntax tree, as packages/dashboard/src/components/notes/MarkdownBody.ts does.`)
+}
+
 function main() {
   const root = path.resolve(import.meta.dirname, '..')
   const files = execFileSync('git', [
@@ -106,6 +114,7 @@ function main() {
     ...files.filter(file => file.endsWith('package.json')).flatMap(file => checkPackageJson(file, JSON.parse(read(file)))),
     ...checkWorkerConfig(files, read),
     ...checkSecrets(read, isIgnored),
+    ...checkDashboardHtml(files, read),
   ]
   if (failures.length) {
     console.error(failures.join('\n'))
