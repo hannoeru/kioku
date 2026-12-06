@@ -291,7 +291,7 @@ describe('checkDashboardHtml', () => {
     'el.innerHTML === html',
     'el[\'innerHTML\'] === html',
     'el[key] = html',
-    'el[`inner${part}`] = html',
+    'el[`inner` + part] = html',
     'const props = { [key]: html }',
     'type Probe = { "innerHTML": string }',
     'el.innerHTML == html',
