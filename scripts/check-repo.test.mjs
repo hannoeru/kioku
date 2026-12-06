@@ -264,6 +264,9 @@ describe('checkDashboardHtml', () => {
     'h("div", { innerHTML: html })',
     'const props = { "outerHTML": html }',
     'props = ({ innerHTML: html } as const)',
+    'function render() { return { innerHTML: s } }',
+    'h("div", { x: { innerHTML: s } })',
+    'const props = { innerHTML }',
     'el.insertAdjacentHTML(\'beforeend\', html)',
     'document.write(html)',
   ]) {
@@ -282,6 +285,7 @@ describe('checkDashboardHtml', () => {
     'a === el.innerHTML',
     'interface Probe { innerHTML: string }',
     'type Probe = { innerHTML: string }',
+    '(el: { innerHTML: string }) => el.innerHTML.length',
     'const p: { innerHTML: string } = props',
     'const p = props satisfies { innerHTML: string }',
     'const p = props as { innerHTML: string }',

@@ -161,16 +161,6 @@ function templateRendersHtml(node) {
     || node.children?.some(templateRendersHtml)
 }
 
-function isArgumentOrAssignedValue(node) {
-  let value = node
-  while (ts.isOuterExpression(value.parent) && value.parent.expression === value)
-    value = value.parent
-  const parent = value.parent
-  return (ts.isCallExpression(parent) && parent.arguments.includes(value))
-    || (ts.isVariableDeclaration(parent) && parent.initializer === value)
-    || (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken && parent.right === value)
-}
-
 function scriptRendersHtml(source) {
   const script = ts.createSourceFile('dashboard.ts', source, ts.ScriptTarget.Latest, true)
   function visit(node) {
@@ -192,10 +182,9 @@ function scriptRendersHtml(source) {
         return true
       }
     }
-    if (ts.isObjectLiteralExpression(node) && node.properties.some((prop) => {
-      return ts.isPropertyAssignment(prop) && (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name))
-        && htmlProperties.has(prop.name.text)
-    }) && isArgumentOrAssignedValue(node)) {
+    if (ts.isObjectLiteralExpression(node) && node.properties.some(({ name }) => {
+      return name && (ts.isIdentifier(name) || ts.isStringLiteral(name)) && htmlProperties.has(name.text)
+    })) {
       return true
     }
     return ts.forEachChild(node, visit)
