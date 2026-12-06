@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -193,28 +193,68 @@ describe('checkSecrets', () => {
 describe('checkDashboardHtml', () => {
   const file = 'packages/dashboard/src/components/notes/NoteBody.vue'
 
-  it('passes a component that renders the syntax tree', () => {
-    assert.deepEqual(checkDashboardHtml([file], () => '<component :is="node.tag">{{ node.text }}</component>'), [])
-  })
+  const scriptFile = 'packages/dashboard/src/components/notes/MarkdownBody.ts'
 
-  for (const sink of [
-    '<div class="sample" v-html="html" />',
-    'el.innerHTML = html',
-    'el.outerHTML = html',
-    'h("div", { innerHTML: html })',
-    'el.insertAdjacentHTML(\'beforeend\', html)',
-    'document.write(html)',
-  ]) {
-    it(`refuses ${sink}`, () => {
-      assert.match(checkDashboardHtml([file], () => sink)[0], /do not render HTML from a string/)
+  const harmlessTemplates = [
+    '<component :is="node.tag">{{ node.text }}</component>',
+    '<code>v-html=</code>',
+    '<p>:innerHTML= is text</p>',
+    `<p title=':innerHTML="x" and v-html="x"'>Text</p>`,
+    '<!-- <p :innerHTML="x" /> -->',
+  ]
+  for (const template of harmlessTemplates) {
+    it(`allows ${template}`, () => {
+      assert.deepEqual(checkDashboardHtml([file], () => `<template>${template}</template>`), [])
     })
   }
 
-  it('allows comparisons and literal template text', () => {
-    assert.deepEqual(checkDashboardHtml([file], () => 'el.innerHTML === html'), [])
-    assert.deepEqual(checkDashboardHtml([file], () => 'el.innerHTML == html'), [])
-    assert.deepEqual(checkDashboardHtml([file], () => '<template><code>v-html=</code></template>'), [])
-  })
+  for (const binding of [
+    'v-html',
+    ':innerHTML',
+    'v-bind:innerHTML',
+    ':inner-html',
+    'v-bind:inner-html',
+    ':outerHTML',
+    'V-BIND:OUTER-HTML',
+  ]) {
+    it(`refuses the ${binding} binding inside a nested template`, () => {
+      const source = `<template><template v-if="ok"><p class="sample" ${binding}="x" /></template></template>`
+      assert.match(checkDashboardHtml([file], () => source)[0], /do not render HTML from a string/)
+    })
+  }
+
+  for (const sink of [
+    'el.innerHTML = html',
+    'el.outerHTML = html',
+    'h("div", { innerHTML: html })',
+    'const props = { "outerHTML": html }',
+    'props = ({ innerHTML: html } as const)',
+    'el.insertAdjacentHTML(\'beforeend\', html)',
+    'document.write(html)',
+  ]) {
+    it(`refuses ${sink} in a source file and a Vue script block`, () => {
+      assert.match(checkDashboardHtml([scriptFile], () => sink)[0], /do not render HTML from a string/)
+      const sfc = `<template><p /></template><script setup lang="ts">${sink}</script>`
+      assert.match(checkDashboardHtml([file], () => sfc)[0], /do not render HTML from a string/)
+    })
+  }
+
+  for (const source of [
+    'el.innerHTML === html',
+    'el.innerHTML == html',
+    'a === el.innerHTML',
+    'interface Probe { innerHTML: string }',
+    'type Probe = { innerHTML: string }',
+    'const p: { innerHTML: string } = props',
+    'const p = props satisfies { innerHTML: string }',
+    'const p = props as { innerHTML: string }',
+    'const sample = "el.innerHTML = s; document.write(s); insertAdjacentHTML(s); h(div, { innerHTML: s })"',
+  ]) {
+    it(`allows ${source}`, () => {
+      assert.deepEqual(checkDashboardHtml([scriptFile], () => source), [])
+      assert.deepEqual(checkDashboardHtml([file], () => `<script lang="ts">${source}</script>`), [])
+    })
+  }
 
   it('ignores the tests, which read outerHTML', () => {
     assert.deepEqual(checkDashboardHtml(['packages/dashboard/test/a.test.ts'], () => 'el.outerHTML = x'), [])
@@ -269,6 +309,7 @@ function scratchRepo(t) {
   }
   mkdirSync(path.join(root, 'scripts'))
   copyFileSync(new URL('./check-repo.mjs', import.meta.url), path.join(root, 'scripts/check-repo.mjs'))
+  symlinkSync(path.resolve(import.meta.dirname, '../node_modules'), path.join(root, 'node_modules'), 'junction')
   write('packages/worker/cloudflare.config.ts', 'const env = { SAMPLE: bindings.secret() }')
   write('packages/worker/vitest.config.ts', vitestConfig)
   write(outboundFake, '')
@@ -278,7 +319,7 @@ function scratchRepo(t) {
   write('docs/secret-scanning.md', '## Rules\n')
   const git = (...args) => execFileSync('git', args, { cwd: root })
   git('init', '--quiet')
-  git('add', '.')
+  git('add', '.gitignore', 'docs', 'packages', 'scripts')
   return {
     write,
     remove: file => rmSync(path.join(root, file)),

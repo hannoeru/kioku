@@ -3,6 +3,8 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
+import { parse } from '@vue/compiler-sfc'
+import ts from 'typescript'
 
 const exactVersion = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-z-][0-9a-z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-z-][0-9a-z-]*))*)?(?:\+[0-9a-z-]+(?:\.[0-9a-z-]+)*)?$/i
 const dependencyFields = [
@@ -122,16 +124,62 @@ export function checkSecrets(files, read, isIgnored) {
   return failures
 }
 
-const htmlDirective = /<[a-z][\w.:-]*(?:\s+[^<>"'=\s]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*?\s+v-html\s*=/i
-const htmlSinks = /\.(?:inner|outer)HTML\s*=(?!=)|[{,]\s*(?:['"](?:inner|outer)HTML['"]|(?:inner|outer)HTML)\s*:|\binsertAdjacentHTML\s*\(|\bdocument\s*\.\s*write\s*\(/
+const htmlBinding = /^(?:v-html|(?::|v-bind:)(?:inner|outer)-?html)(?:\.|$)/i
+const htmlProperties = new Set(['innerHTML', 'outerHTML'])
+
+function templateRendersHtml(node) {
+  return node.props?.some(prop => htmlBinding.test(prop.rawName ?? prop.name))
+    || node.children?.some(templateRendersHtml)
+}
+
+function isArgumentOrAssignedValue(node) {
+  let value = node
+  while (ts.isOuterExpression(value.parent) && value.parent.expression === value)
+    value = value.parent
+  const parent = value.parent
+  return (ts.isCallExpression(parent) && parent.arguments.includes(value))
+    || (ts.isVariableDeclaration(parent) && parent.initializer === value)
+    || (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken && parent.right === value)
+}
+
+function scriptRendersHtml(source) {
+  const script = ts.createSourceFile('dashboard.ts', source, ts.ScriptTarget.Latest, true)
+  function visit(node) {
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken
+      && ts.isPropertyAccessExpression(node.left) && htmlProperties.has(node.left.name.text)) {
+      return true
+    }
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression
+      if (ts.isIdentifier(callee) && callee.text === 'insertAdjacentHTML')
+        return true
+      if (ts.isPropertyAccessExpression(callee) && (callee.name.text === 'insertAdjacentHTML'
+        || (callee.name.text === 'write' && ts.isIdentifier(callee.expression) && callee.expression.text === 'document'))) {
+        return true
+      }
+    }
+    if (ts.isObjectLiteralExpression(node) && node.properties.some((prop) => {
+      return ts.isPropertyAssignment(prop) && (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name))
+        && htmlProperties.has(prop.name.text)
+    }) && isArgumentOrAssignedValue(node)) {
+      return true
+    }
+    return ts.forEachChild(node, visit)
+  }
+  return visit(script)
+}
 
 export function checkDashboardHtml(files, read) {
   return files
     .filter((file) => {
-      if (!file.startsWith('packages/dashboard/src/'))
+      if (!file.startsWith('packages/dashboard/src/') || !/\.(?:vue|ts|js)$/.test(file))
         return false
       const source = read(file)
-      return (file.endsWith('.vue') && htmlDirective.test(source)) || htmlSinks.test(source)
+      if (!file.endsWith('.vue'))
+        return scriptRendersHtml(source)
+      const { descriptor } = parse(source, { filename: file })
+      return (descriptor.template?.ast && templateRendersHtml(descriptor.template.ast))
+        || [descriptor.script, descriptor.scriptSetup].some(block => block && scriptRendersHtml(block.content))
     })
     .map(file => `${file}: do not render HTML from a string. Note text is untrusted: build the page from the Markdown syntax tree, as packages/dashboard/src/components/notes/MarkdownBody.ts does.`)
 }
