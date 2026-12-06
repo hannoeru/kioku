@@ -186,6 +186,16 @@ function templateRendersHtml(node) {
     || node.children?.some(templateRendersHtml)
 }
 
+function staticPropertyName(node) {
+  if (!node)
+    return undefined
+  if (ts.isComputedPropertyName(node))
+    return staticPropertyName(node.expression)
+  if (ts.isIdentifier(node) || ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node))
+    return node.text
+  return undefined
+}
+
 function scriptRendersHtml(file, source) {
   const script = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
   function visit(node) {
@@ -193,10 +203,8 @@ function scriptRendersHtml(file, source) {
       const { left } = node
       if (ts.isPropertyAccessExpression(left) && htmlProperties.has(left.name.text))
         return true
-      if (ts.isElementAccessExpression(left) && ts.isStringLiteral(left.argumentExpression)
-        && htmlProperties.has(left.argumentExpression.text)) {
+      if (ts.isElementAccessExpression(left) && htmlProperties.has(staticPropertyName(left.argumentExpression)))
         return true
-      }
     }
     if (ts.isCallExpression(node)) {
       const callee = node.expression

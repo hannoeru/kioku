@@ -258,6 +258,8 @@ describe('checkDashboardHtml', () => {
     'el["innerHTML"] = html',
     'el[\'outerHTML\'] = html',
     'el[\'innerHTML\'] += html',
+    'el[`innerHTML`] = html',
+    'el[`outerHTML`] += html',
     'el.innerHTML ??= html',
     'el.outerHTML **= html',
     'Object.assign(target, { innerHTML: html })',
@@ -286,6 +288,8 @@ describe('checkDashboardHtml', () => {
   for (const source of [
     'el.innerHTML === html',
     'el[\'innerHTML\'] === html',
+    'el[key] = html',
+    'el[`inner${part}`] = html',
     'type Probe = { "innerHTML": string }',
     'el.innerHTML == html',
     'a === el.innerHTML',
