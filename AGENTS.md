@@ -6,13 +6,7 @@ Design (source of truth for the owner's agents): https://app.notion.com/p/41e130
 
 ## Commands
 
-The scripts in each `package.json` are the commands. These are the ones to know:
-
-- `mise install`, then `pnpm install`.
-- `pnpm check`: lint, typecheck and test. CI runs it and the production build.
-- `pnpm dev` in `packages/worker/`: the Worker and the dashboard on http://localhost:8788.
-- `claude plugin validate integrations/claude`: checks the Claude plugin.
-- `cf cli search "<task>"` and `--help`: find a `cf` command.
+The scripts in each `package.json` are the commands, and "Set up" and "Run locally" in `CONTRIBUTING.md` give the order. `pnpm check` runs lint, typecheck and test; CI runs it and the production build.
 
 ## Layout
 
@@ -22,12 +16,11 @@ The scripts in each `package.json` are the commands. These are the ones to know:
 
 ## Judgment calls
 
-No check enforces these.
+No check enforces these. The first and the last guard actions outside the repository that no eval task can exercise.
 
 - Do not edit the design page. Put proposed design changes in your report.
 - Use the terms in `CONTEXT.md` in code, tests and reports.
 - Do not add a dependency outside the stack in the design without approval from the owner.
-- Check each API against its current documentation (Cloudflare `llms.txt` pages, package READMEs and type definitions) before you use it.
 - Do not create Cloudflare resources, set secrets or deploy. The owner does that.
 
 ## Checked rules
