@@ -82,7 +82,12 @@ export function checkWorkerConfig(files, read) {
   }
   if (!files.includes(workerConfig))
     failures.push(`${workerConfig} is missing. It is the only Worker configuration.`)
-  const vitestConfig = stripComments(read('packages/worker/vitest.config.ts'))
+  const vitestConfigFile = 'packages/worker/vitest.config.ts'
+  if (!files.includes(vitestConfigFile)) {
+    failures.push(`${vitestConfigFile} is missing. It configures Worker tests to run without a Cloudflare account or network access.`)
+    return failures
+  }
+  const vitestConfig = stripComments(read(vitestConfigFile))
   if (!/\bremoteBindings\s*:\s*false\b/.test(vitestConfig))
     failures.push('packages/worker/vitest.config.ts: keep `remoteBindings: false` in cloudflareTest(), so that tests need no Cloudflare account. Give a binding with no local simulation (such as Workers AI) a fake in miniflare.serviceBindings.')
   if (!/\boutboundService\s*:\s*['"]outbound['"]/.test(vitestConfig))
@@ -104,9 +109,14 @@ export function checkSecrets(files, read, isIgnored) {
     if (!isIgnored(file))
       failures.push(`.gitignore: ${file} must be ignored, because it holds local secrets.`)
   }
-  if (isIgnored('packages/worker/.dev.vars.example', false))
+  const exampleFile = 'packages/worker/.dev.vars.example'
+  if (isIgnored(exampleFile, false))
     failures.push('.gitignore: packages/worker/.dev.vars.example must not be ignored. It lists the secret names.')
-  const example = read('packages/worker/.dev.vars.example')
+  if (!files.includes(exampleFile)) {
+    failures.push(`${exampleFile} is missing. It lists the secret names that cloudflare.config.ts declares; add it with one \`NAME=\` line per secret.`)
+    return failures
+  }
+  const example = read(exampleFile)
   const listed = new Set([
     ...example.matchAll(/^(?:# )?([A-Z][A-Z0-9_]*)=/gm),
   ].map(match => match[1]))

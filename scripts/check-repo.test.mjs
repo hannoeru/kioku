@@ -339,14 +339,19 @@ describe('check-repo CLI', () => {
     assert.match(result.stderr, /Révision\.vue: do not render HTML from a string/)
   })
 
-  it('reports a missing Worker configuration without reading it', (t) => {
-    const repo = scratchRepo(t)
-    repo.remove('packages/worker/cloudflare.config.ts')
-    const result = repo.check()
-    assert.equal(result.status, 1)
-    assert.match(result.stderr, /cloudflare\.config\.ts is missing/)
-    assert.doesNotMatch(result.stderr, /ENOENT/)
-  })
+  for (const [file, message] of [
+    ['packages/worker/cloudflare.config.ts', 'packages/worker/cloudflare.config.ts is missing. It is the only Worker configuration.'],
+    ['packages/worker/vitest.config.ts', 'packages/worker/vitest.config.ts is missing. It configures Worker tests to run without a Cloudflare account or network access.'],
+    ['packages/worker/.dev.vars.example', 'packages/worker/.dev.vars.example is missing. It lists the secret names that cloudflare.config.ts declares; add it with one `NAME=` line per secret.'],
+  ]) {
+    it(`reports a missing ${file} without reading it`, (t) => {
+      const repo = scratchRepo(t)
+      repo.remove(file)
+      const result = repo.check()
+      assert.equal(result.status, 1)
+      assert.equal(result.stderr.trim(), `${message}\n\ncheck-repo: 1 failures.`)
+    })
+  }
 
   it('accepts an ignore rule from a tracked .gitignore and rejects a local exclude', (t) => {
     const repo = scratchRepo(t)
