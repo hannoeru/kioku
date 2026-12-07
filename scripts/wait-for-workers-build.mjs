@@ -6,6 +6,17 @@ export const WORKERS_BUILDS_APP = 'cloudflare-workers-and-pages'
 
 export class TransientError extends Error {}
 
+export function isRateLimited(response) {
+  if (response.status !== 403)
+    return false
+  const header = name => response.headers.get(name)
+  return header('x-ratelimit-remaining') === '0' || header('retry-after') !== null
+}
+
+function isTransientStatus(response) {
+  return response.status === 429 || response.status >= 500 || isRateLimited(response)
+}
+
 export async function fetchWorkersBuildsCheck({ fetch, repository, sha, token }) {
   let response
   try {
@@ -21,7 +32,7 @@ export async function fetchWorkersBuildsCheck({ fetch, repository, sha, token })
   catch (error) {
     throw new TransientError(`request failed: ${error.message}`)
   }
-  if (response.status === 429 || response.status >= 500)
+  if (isTransientStatus(response))
     throw new TransientError(`GitHub answered ${response.status}`)
   if (!response.ok)
     throw new Error(`GitHub answered ${response.status}: ${await response.text()}`)

@@ -140,9 +140,10 @@ describe('fetchWorkersBuildsCheck', () => {
     token: 't',
     ...options,
   })
-  const response = (status, body) => ({
+  const response = (status, body, headers = {}) => ({
     status,
     ok: status >= 200 && status < 300,
+    headers: new Headers(headers),
     json: async () => body,
     text: async () => JSON.stringify(body),
   })
@@ -181,6 +182,29 @@ describe('fetchWorkersBuildsCheck', () => {
       }), TransientError)
     })
   }
+
+  for (const [name, headers] of [
+    [
+      'x-ratelimit-remaining: 0',
+      { 'x-ratelimit-remaining': '0' },
+    ],
+    [
+      'retry-after',
+      { 'retry-after': '60' },
+    ],
+  ]) {
+    it(`treats a 403 with ${name} as a transient rate limit`, async () => {
+      await assert.rejects(call({
+        fetch: async () => response(403, { message: 'API rate limit exceeded' }, headers),
+      }), TransientError)
+    })
+  }
+
+  it('does not treat a 403 without rate-limit headers as transient', async () => {
+    await assert.rejects(call({
+      fetch: async () => response(403, { message: 'Resource not accessible by integration' }, { 'x-ratelimit-remaining': '4999' }),
+    }), error => !(error instanceof TransientError) && /403/.test(error.message))
+  })
 
   it('treats a network failure as transient', async () => {
     await assert.rejects(call({
