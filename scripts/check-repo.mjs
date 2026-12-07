@@ -252,7 +252,9 @@ export function checkWorkflowPermissions(files, read) {
     const workflow = parseYaml(read(file))
     for (const [name, job] of Object.entries(workflow?.jobs ?? {})) {
       const checksOut = (job?.steps ?? []).some(step => typeof step?.uses === 'string' && step.uses.startsWith('actions/checkout@'))
-      const permissions = job?.permissions === undefined ? workflow.permissions : job.permissions
+      const permissions = job?.permissions === undefined
+        ? workflow.permissions
+        : job.permissions
       if (checksOut && !grantsContents(permissions))
         failures.push(`${file}: the job \`${name}\` uses actions/checkout but its permissions give no \`contents\`. Add \`contents: read\` to the permissions of the job (or of the workflow), so the checkout does not depend on the repository being public.`)
     }
