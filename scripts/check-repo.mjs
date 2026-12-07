@@ -5,6 +5,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { parse } from '@vue/compiler-sfc'
 import ts from 'typescript'
+import { parse as parseYaml } from 'yaml'
 
 const exactVersion = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-z-][0-9a-z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-z-][0-9a-z-]*))*)?(?:\+[0-9a-z-]+(?:\.[0-9a-z-]+)*)?$/i
 const dependencyFields = [
@@ -237,6 +238,28 @@ export function checkDashboardHtml(files, read) {
     .map(file => `${file}: do not render HTML from a string. Note text is untrusted: build the page from the Markdown syntax tree, as packages/dashboard/src/components/notes/MarkdownBody.ts does.`)
 }
 
+function grantsContents(permissions) {
+  if (permissions === undefined || permissions === null)
+    return true
+  if (typeof permissions === 'string')
+    return permissions === 'read-all' || permissions === 'write-all'
+  return permissions.contents === 'read' || permissions.contents === 'write'
+}
+
+export function checkWorkflowPermissions(files, read) {
+  const failures = []
+  for (const file of files.filter(file => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(file))) {
+    const workflow = parseYaml(read(file))
+    for (const [name, job] of Object.entries(workflow?.jobs ?? {})) {
+      const checksOut = (job?.steps ?? []).some(step => typeof step?.uses === 'string' && step.uses.startsWith('actions/checkout@'))
+      const permissions = job?.permissions === undefined ? workflow.permissions : job.permissions
+      if (checksOut && !grantsContents(permissions))
+        failures.push(`${file}: the job \`${name}\` uses actions/checkout but its permissions give no \`contents\`. Add \`contents: read\` to the permissions of the job (or of the workflow), so the checkout does not depend on the repository being public.`)
+    }
+  }
+  return failures
+}
+
 export function checkSecretRulesDocumented(read) {
   const ids = [
     ...read('packages/worker/src/secrets/rules.ts').matchAll(/^\s+id: '([\w-]+)'/gm),
@@ -293,6 +316,7 @@ function main() {
     ...checkSecrets(files, read, isIgnored),
     ...checkDashboardHtml(files, read),
     ...checkSecretRulesDocumented(read),
+    ...checkWorkflowPermissions(files, read),
   ]
   if (failures.length) {
     console.error(failures.join('\n'))
