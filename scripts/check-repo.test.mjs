@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import path from 'node:path'
 import process from 'node:process'
 import { describe, it } from 'node:test'
-import { checkDashboardHtml, checkPackageJson, checkSecretRulesDocumented, checkSecrets, checkWorkerConfig, stripComments } from './check-repo.mjs'
+import { checkDashboardHtml, checkPackageJson, checkSecretRulesDocumented, checkSecrets, checkWorkerConfig, checkWorkflowPermissions, stripComments } from './check-repo.mjs'
 
 describe('checkPackageJson', () => {
   it('passes exact versions and workspace:*', () => {
@@ -333,6 +333,60 @@ it('uses only functions declared in the public TypeScript API', () => {
   const publicFunctions = new Set(Array.from(declarations.matchAll(/^ {4}function (\w+)(?:\(|<)/gm), match => match[1]))
   const calls = new Set(Array.from(source.matchAll(/\bts\.(\w+)\s*\(/g), match => match[1]))
   assert.deepEqual([...calls].filter(name => !publicFunctions.has(name)), [])
+})
+
+describe('checkWorkflowPermissions', () => {
+  const file = '.github/workflows/probe.yml'
+  const check = yaml => checkWorkflowPermissions([file], () => yaml)
+  const job = (steps, permissions = '') => `  build:\n    runs-on: ubuntu-latest\n${permissions}    steps:\n${steps}`
+  const checkout = '      - uses: actions/checkout@v7\n'
+  const script = '      - run: echo ok\n'
+
+  it('refuses a checkout under workflow permissions that give no contents', () => {
+    const failures = check(`permissions:\n  checks: read\njobs:\n${job(checkout)}`)
+    assert.equal(failures.length, 1)
+    assert.match(failures[0], /the job `build` uses actions\/checkout but its permissions give no `contents`/)
+    assert.match(failures[0], /Add `contents: read`/)
+  })
+
+  it('refuses a checkout under an empty permissions block', () => {
+    assert.equal(check(`permissions: {}\njobs:\n${job(checkout)}`).length, 1)
+  })
+
+  it('refuses a checkout when the job permissions drop the contents that the workflow gives', () => {
+    assert.equal(check(`permissions:\n  contents: read\njobs:\n${job(checkout, '    permissions:\n      checks: read\n')}`).length, 1)
+  })
+
+  it('passes a checkout when the job permissions add contents that the workflow lacks', () => {
+    assert.deepEqual(check(`permissions: {}\njobs:\n${job(checkout, '    permissions:\n      contents: read\n')}`), [])
+  })
+
+  for (const permissions of [
+    'permissions:\n  contents: read\n',
+    'permissions:\n  contents: write\n',
+    'permissions: read-all\n',
+    'permissions: write-all\n',
+    '',
+  ]) {
+    it(`passes a checkout with ${JSON.stringify(permissions)}`, () => {
+      assert.deepEqual(check(`${permissions}jobs:\n${job(checkout)}`), [])
+    })
+  }
+
+  it('passes a job without a checkout under permissions that give no contents', () => {
+    assert.deepEqual(check(`permissions:\n  checks: read\njobs:\n${job(script)}`), [])
+  })
+
+  it('names each failing job of a workflow and ignores the others', () => {
+    const failures = check(`permissions: {}\njobs:\n${job(checkout)}\n  lint:\n    runs-on: ubuntu-latest\n    permissions:\n      contents: read\n    steps:\n${checkout}  smoke:\n    runs-on: ubuntu-latest\n    steps:\n${checkout}`)
+    assert.deepEqual(failures.map(failure => failure.match(/the job `(\w+)`/)[1]), ['build', 'smoke'])
+  })
+
+  it('reads only the workflow files', () => {
+    assert.deepEqual(checkWorkflowPermissions(['.github/dependabot.yml', 'docs/workflow.yml'], () => {
+      throw new Error('read')
+    }), [])
+  })
 })
 
 describe('checkSecretRulesDocumented', () => {
