@@ -43,7 +43,7 @@ app.route('/', collectionRoutes())
 app.route('/', reindexRoutes())
 app.route(API_BASE, apiV1Routes(publicOrigin))
 
-const oauthProvider = new OAuthProvider<Env>({
+const oauthProvider: OAuthProvider<Env> = new OAuthProvider<Env>({
   apiRoute: '/mcp',
   apiHandler: withPersonalAccessTokenAuth(mcpApiHandler(publicOrigin)),
   defaultHandler: {
@@ -71,14 +71,14 @@ const oauthProvider = new OAuthProvider<Env>({
 app.route('/', contextRoutes(publicOrigin, oauthProvider))
 
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request, env, ctx): Promise<Response> {
     return await burstLimit(request, env) ?? oauthProvider.fetch(request, env, ctx)
   },
-  async queue(batch, env) {
+  async queue(batch, env): Promise<void> {
     const { handleIndexBatch, indexerDeps } = await import('./indexer/consumer')
     await handleIndexBatch(batch, indexerDeps(env))
   },
-  async scheduled(controller, env) {
+  async scheduled(controller, env): Promise<void> {
     const { nightlyTick } = await import('./ops/nightly')
     await nightlyTick(env, new Date(controller.scheduledTime))
   },
