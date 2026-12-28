@@ -13,8 +13,8 @@
     "db:generate": "sh -c 'drizzle-kit generate \"$@\" && eslint --fix drizzle' --"
   },
   "dependencies": {
-    "@cloudflare/workers-oauth-provider": "1.4.2",
-    "@modelcontextprotocol/server": "2.5.0",
+    "@cloudflare/workers-oauth-provider": "1.5.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "drizzle-orm": "0.45.4",
     "hono": "4.13.23",
     "remark-gfm": "4.0.1",
@@ -29,7 +29,7 @@
     "@cloudflare/vitest-plugin": "1.11.3",
     "cf": "1.1.0",
     "drizzle-kit": "0.31.11",
-    "vite": "8.4.3",
+    "vite": "8.4.5",
     "vitest": "5.1.2"
   }
 }
