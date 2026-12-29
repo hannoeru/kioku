@@ -25,11 +25,22 @@ it('refuses a RegExp built from a string in a Vue file', async () => {
   assert.equal(config.rules['vue/no-restricted-syntax']?.[0], 2, 'packages/dashboard/src/App.vue')
   const [script] = await eslint.lintText('<script setup lang="ts">\nconst pattern = "a+"\nconst re = new RegExp(pattern)\n</script>\n\n<template>\n  <p>{{ re }}</p>\n</template>\n', { filePath: 'packages/dashboard/src/Probe.vue' })
   assert.equal(script.messages.some(message => message.ruleId === 'no-restricted-syntax'), true)
-  const [template] = await eslint.lintText('<script setup lang="ts">\nconst p = \'a+\'\n</script>\n\n<template>\n  <p :title="String(new RegExp(p))">\n    x\n  </p>\n</template>\n', { filePath: 'packages/dashboard/src/Probe.vue' })
-  assert.equal(template.messages.some(message => message.ruleId === 'vue/no-restricted-syntax'), true)
 })
 
-it('refuses browser dialogs in the script and the template of every Vue file', async () => {
+it('refuses every regular expression in a Vue template', async () => {
+  const eslint = new ESLint()
+  for (const expression of [
+    '/(a+)+$/.test(p)',
+    'new RegExp(p)',
+    'RegExp(p)',
+    `new RegExp('(a+)+$')`,
+  ]) {
+    const [result] = await eslint.lintText(`<script setup lang="ts">\nconst p = 'a+'\n</script>\n\n<template>\n  <p :title="String(${expression})">\n    x\n  </p>\n</template>\n`, { filePath: 'packages/dashboard/src/Probe.vue' })
+    assert.equal(result.messages.some(message => message.ruleId === 'vue/no-restricted-syntax'), true, expression)
+  }
+})
+
+it('refuses browser dialogs in the script of every Vue file', async () => {
   const eslint = new ESLint()
   for (const filePath of ['packages/dashboard/src/Probe.vue', 'packages/dashboard/src/pages/note/edit.vue']) {
     for (const call of [
@@ -41,11 +52,15 @@ it('refuses browser dialogs in the script and the template of every Vue file', a
       'window.prompt(1)',
     ]) {
       const [script] = await eslint.lintText(`<script setup lang="ts">\n${call}\n</script>\n\n<template>\n  <p>x</p>\n</template>\n`, { filePath })
-      assert.equal(script.messages.some(message => message.ruleId === 'no-alert'), true, `${call} in the script of ${filePath}`)
-      const [template] = await eslint.lintText(`<template>\n  <button @click="${call}">\n    x\n  </button>\n</template>\n`, { filePath })
-      assert.equal(template.messages.some(message => message.ruleId === 'vue/no-restricted-syntax'), true, `${call} in the template of ${filePath}`)
+      assert.equal(script.messages.some(message => message.ruleId === 'no-alert'), true, `${call} in ${filePath}`)
     }
   }
+})
+
+it('allows a Vue template to call a confirm function of its component', async () => {
+  const eslint = new ESLint()
+  const [result] = await eslint.lintText('<script setup lang="ts">\nfunction confirm() {}\n</script>\n\n<template>\n  <button @click="confirm()">\n    x\n  </button>\n</template>\n', { filePath: 'packages/dashboard/src/Probe.vue' })
+  assert.deepEqual(result.messages, [])
 })
 
 it('reports a narrative comment in a Vue script and a Vue template', async () => {

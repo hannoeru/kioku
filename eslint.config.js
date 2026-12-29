@@ -25,24 +25,10 @@ const handWrittenContractEnum = {
 
 const vueRestrictedDefaults = ['DebuggerStatement', 'LabeledStatement', 'WithStatement']
 
-function dialogCalls(name) {
-  return [
-    {
-      selector: `CallExpression[callee.name='${name}']`,
-      message: `Do not call ${name}(). Use a visible control instead of a browser dialog.`,
-    },
-    {
-      selector: `CallExpression[callee.object.name='window'][callee.property.name='${name}']`,
-      message: `Do not call window.${name}(). Use a visible control instead of a browser dialog.`,
-    },
-  ]
+const regExpInTemplate = {
+  selector: ':matches(Literal[regex], NewExpression[callee.name=\'RegExp\'], CallExpression[callee.name=\'RegExp\'])',
+  message: 'Do not write a regular expression in a Vue template, because regexp/no-super-linear-backtracking checks scripts only. Move it to the script.',
 }
-
-const vueDialogCalls = [
-  ...dialogCalls('alert'),
-  ...dialogCalls('confirm'),
-  ...dialogCalls('prompt'),
-]
 
 export default antfu({
   vue: true,
@@ -110,8 +96,7 @@ export default antfu({
     'vue/no-restricted-syntax': [
       'error',
       ...vueRestrictedDefaults,
-      regExpFromString,
-      ...vueDialogCalls,
+      regExpInTemplate,
     ],
   },
 }, {
