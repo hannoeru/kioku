@@ -32,6 +32,18 @@ it('keeps generated files and the suppressions file outside ESLint', async () =>
   }
 })
 
+it('requires the JSDoc rule in linted source files', async () => {
+  const eslint = new ESLint()
+  for (const file of [
+    'integrations/pi/index.ts',
+    'scripts/check-repo.mjs',
+    'packages/worker/src/api/v1/contract.ts',
+  ]) {
+    const config = await eslint.calculateConfigForFile(file)
+    assert.equal(config.rules['kioku/no-detached-jsdoc']?.[0], 2, file)
+  }
+})
+
 RuleTester.describe = describe
 RuleTester.it = it
 
@@ -84,6 +96,40 @@ ruleTester.run('no-elapsed-time', kioku.rules['no-elapsed-time'], {
       code: suite(`process.env.MODE === 'bench'`),
       errors: invalid,
     },
+  ],
+})
+
+const detached = [
+  { messageId: 'detached' },
+]
+
+ruleTester.run('no-detached-jsdoc', kioku.rules['no-detached-jsdoc'], {
+  valid: [
+    `/** Lists the notes. */\nexport const listNotesQuery = {}`,
+    `/**\n * Lists the notes.\n *\n * In pages.\n */\nexport const listNotesQuery = {}`,
+    `/** Lists the notes. */ export const listNotesQuery = {}`,
+    `/** Lists the notes. */\n// eslint-disable-next-line no-undef\nexport const listNotesQuery = z.object({})`,
+    `class Vault {\n  /** Archives a note. */\n  archive() {}\n}`,
+    `/* @license MIT */\n\nexport const listNotesQuery = {}`,
+    `// https://example.com\n\nexport const listNotesQuery = {}`,
+    `/**/\n\nexport const listNotesQuery = {}`,
+    `/***/\n\nexport const listNotesQuery = {}`,
+  ],
+  invalid: [
+    { code: `/** Signs the owner out. */\n\nexport const listNotesQuery = {}`, errors: detached },
+    { code: `/** Signs the owner out. */\r\n\r\nexport const listNotesQuery = {}`, errors: detached },
+    { code: `/** Signs the owner out. */\n  \t\nexport const listNotesQuery = {}`, errors: detached },
+    { code: `/** Signs the owner out. */\n// https://example.com\n\nexport const listNotesQuery = {}`, errors: detached },
+    {
+      code: `/** Signs the owner out. */\n\n/** Lists the notes. */\nexport const listNotesQuery = {}`,
+      errors: [
+        { messageId: 'detached', line: 1 },
+      ],
+    },
+    { code: `class Vault {\n  /** Archives a note. */\n\n  archive() {}\n}`, errors: detached },
+    { code: `class Vault {\n  archive() {}\n  /** Archives a note. */\n}`, errors: detached },
+    { code: `export const listNotesQuery = {}\n/** Signs the owner out. */\n`, errors: detached },
+    { code: `/** Signs the owner out. */`, errors: detached },
   ],
 })
 

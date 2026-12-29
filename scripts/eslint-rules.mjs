@@ -93,8 +93,47 @@ const noNarrativeComment = {
   },
 }
 
+function isJsDoc(comment) {
+  return comment.type === 'Block' && comment.value.startsWith('*') && comment.value !== '*'
+}
+
+function isDetached(comment, sourceCode) {
+  let previous = comment
+  let next
+  do {
+    next = sourceCode.getTokenAfter(previous, { includeComments: true })
+    if (!next || next.loc.start.line - previous.loc.end.line > 1)
+      return true
+    previous = next
+  } while (next.type === 'Block' || next.type === 'Line')
+  return next.value === '}'
+}
+
+const noDetachedJsdoc = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'A JSDoc block is directly above the declaration that it describes.' },
+    schema: [],
+    messages: {
+      detached: 'Put this JSDoc block directly above the declaration that it describes, with no blank line between them, or delete it. TypeScript attaches a JSDoc block to the next declaration, also across a blank line, so editors show it as the documentation of that symbol. Write a file header as /* */.',
+    },
+  },
+  create(context) {
+    const { sourceCode } = context
+    return {
+      Program() {
+        for (const comment of sourceCode.getAllComments()) {
+          if (isJsDoc(comment) && isDetached(comment, sourceCode))
+            context.report({ loc: comment.loc, messageId: 'detached' })
+        }
+      },
+    }
+  },
+}
+
 export default {
   rules: {
+    'no-detached-jsdoc': noDetachedJsdoc,
     'no-elapsed-time': noElapsedTime,
     'no-narrative-comment': noNarrativeComment,
   },
