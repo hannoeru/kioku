@@ -5,7 +5,7 @@ import { vaultStub } from '../vault/stub'
 
 const LIST_PAGE = 1000
 
-// A new note can take an orphan's path after the listing; its mirror then has another etag and stays.
+/** A new note can take an orphan's path after the listing; its mirror then has another etag and stays. https://github.com/hannoeru/kioku/blob/main/docs/operations.md */
 async function unchangedKeys(bucket: R2Bucket, listed: Map<string, MirrorObject>, keys: string[]): Promise<string[]> {
   const heads = await Promise.all(keys.map(key => bucket.head(key)))
   return keys.filter((key, at) => heads[at]?.etag === listed.get(key)!.etag)
@@ -13,7 +13,7 @@ async function unchangedKeys(bucket: R2Bucket, listed: Map<string, MirrorObject>
 
 export async function reconcileVault(env: Env): Promise<DriftReport> {
   const stub = vaultStub(env)
-  // List R2 before reading the vault: a mirror is written only after its note commits, so every listed key of a live note is also in the pages read later.
+  /** List R2 before reading the vault: a mirror is written only after its note commits, so every listed key of a live note is also in the pages read later. https://github.com/hannoeru/kioku/blob/main/docs/operations.md */
   const mirrors = await listMirrors(env.MIRROR)
   const expectedKeys = new Set<string>()
   const missingVectors: string[] = []

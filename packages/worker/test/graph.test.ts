@@ -14,7 +14,6 @@ async function linked(vault: Stub, title: string, body: string, extra: Parameter
   return id
 }
 
-// Kioku links to Queues twice and to itself; Queues links back; Lonely has no links; Old is archived and linked from Kioku.
 async function seed(vault: Stub) {
   const old = await linked(vault, 'Old design', 'Replaced.', { type: 'decision', path: 'design/old' })
   const queues = await linked(vault, 'Queues', 'Mirror writes.', { type: 'project', path: 'infra/queues' })

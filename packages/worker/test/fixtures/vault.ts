@@ -18,12 +18,11 @@ export const actor: Actor = {
   githubId: 42,
 }
 
-// test/setup.ts empties the vault before each test.
 export function openVault(): DurableObjectStub<VaultDurableObject> {
   return vaultStub(env)
 }
 
-// An abort would reset the vault, but workerd on Linux logs each abort as an uncaught outputGateBroken exception.
+/** An abort would reset the vault, but workerd on Linux logs each abort as an uncaught outputGateBroken exception. https://github.com/hannoeru/kioku/blob/main/AGENTS.md */
 export async function emptyVault(): Promise<void> {
   await runInDurableObject(vaultStub(env), async (_instance, state) => {
     await state.storage.deleteAll()
@@ -48,7 +47,6 @@ export async function created(vault: DurableObjectStub<VaultDurableObject>, inpu
   return result
 }
 
-// Applies the observations and links of the current body, as the Queue consumer does after a commit.
 export async function derive(vault: DurableObjectStub<VaultDurableObject>, id: string): Promise<void> {
   const current = (await vault.exportNote(id))!
   await vault.applyDerived({

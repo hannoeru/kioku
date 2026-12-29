@@ -34,7 +34,6 @@ function deleteNote(id: string): Promise<void> {
   })
 }
 
-// Gives the note one chunk whose cosine similarity to the query vector of `searchNear` is `score`.
 function putVector(id: string, score: number): Promise<void> {
   return runInDurableObject(vault, (_instance, state) => {
     state.storage.sql.exec(

@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import path from 'node:path'
 import process from 'node:process'
 import { describe, it } from 'node:test'
-import { checkDashboardHtml, checkPackageJson, checkSecretRulesDocumented, checkSecrets, checkWorkerConfig, checkWorkflowPermissions, stripComments } from './check-repo.mjs'
+import { checkDashboardHtml, checkPackageJson, checkSecretRulesDocumented, checkSecrets, checkSuppressions, checkWorkerConfig, checkWorkflowPermissions, stripComments } from './check-repo.mjs'
 
 describe('checkPackageJson', () => {
   it('passes exact versions and workspace:*', () => {
@@ -386,6 +386,16 @@ describe('checkWorkflowPermissions', () => {
     assert.deepEqual(checkWorkflowPermissions(['.github/dependabot.yml', 'docs/workflow.yml'], () => {
       throw new Error('read')
     }), [])
+  })
+})
+
+describe('checkSuppressions', () => {
+  it('passes when the suppressions file is absent', () => {
+    assert.deepEqual(checkSuppressions(['packages/worker/src/vault.ts']), [])
+  })
+
+  it('refuses a suppressions baseline', () => {
+    assert.deepEqual(checkSuppressions(['eslint-suppressions.json']), ['eslint-suppressions.json: do not suppress narrative comments. Delete the comment, encode the constraint in the code, or keep a comment with a source URL, then delete this file.'])
   })
 })
 

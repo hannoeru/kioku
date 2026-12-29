@@ -11,7 +11,7 @@ async function emptyMirror(): Promise<void> {
   }
 }
 
-// Storage is isolated per test file, not per test, so each test starts with an empty vault and mirror.
+/** Storage is isolated per test file, not per test, so each test starts with an empty vault and mirror. https://github.com/hannoeru/kioku/blob/main/packages/worker/vitest.config.ts */
 beforeEach(async () => {
   await runInDurableObject(env.DAILY_LIMITS.getByName('global'), async (_instance, state) => {
     await state.storage.deleteAll()

@@ -16,7 +16,6 @@ describe('estimateTokens', () => {
   })
 })
 
-// The body lines of a chunk, joined and trimmed.
 function bodyText(body: string, { lines: [from, to] }: { lines: [number, number] }): string {
   return body.split('\n').slice(from, to).join('\n').trim()
 }

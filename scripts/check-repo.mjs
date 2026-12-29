@@ -262,6 +262,12 @@ export function checkWorkflowPermissions(files, read) {
   return failures
 }
 
+export function checkSuppressions(files) {
+  return files.includes('eslint-suppressions.json')
+    ? ['eslint-suppressions.json: do not suppress narrative comments. Delete the comment, encode the constraint in the code, or keep a comment with a source URL, then delete this file.']
+    : []
+}
+
 export function checkSecretRulesDocumented(read) {
   const ids = [
     ...read('packages/worker/src/secrets/rules.ts').matchAll(/^\s+id: '([\w-]+)'/gm),
@@ -319,6 +325,7 @@ function main() {
     ...checkDashboardHtml(files, read),
     ...checkSecretRulesDocumented(read),
     ...checkWorkflowPermissions(files, read),
+    ...checkSuppressions(files),
   ]
   if (failures.length) {
     console.error(failures.join('\n'))
