@@ -18,6 +18,22 @@ it('requires the comment rule in linted source files', async () => {
   assert.equal(markdown?.rules?.['kioku/no-narrative-comment'], undefined, 'docs/secret-scanning.md/0.ts')
 })
 
+it('refuses a RegExp built from a string in a Vue file', async () => {
+  const eslint = new ESLint()
+  const config = await eslint.calculateConfigForFile('packages/dashboard/src/App.vue')
+  assert.equal(config.rules['no-restricted-syntax']?.[0], 2, 'packages/dashboard/src/App.vue')
+  const [result] = await eslint.lintText('<script setup lang="ts">\nconst pattern = "a+"\nconst re = new RegExp(pattern)\n</script>\n\n<template>\n  <p>{{ re }}</p>\n</template>\n', { filePath: 'packages/dashboard/src/Probe.vue' })
+  assert.equal(result.messages.some(message => message.ruleId === 'no-restricted-syntax'), true)
+})
+
+it('keeps no-alert on Vue files except the editor confirm', async () => {
+  const eslint = new ESLint()
+  const app = await eslint.calculateConfigForFile('packages/dashboard/src/App.vue')
+  const edit = await eslint.calculateConfigForFile('packages/dashboard/src/pages/note/edit.vue')
+  assert.equal(app.rules['no-alert']?.[0], 2, 'packages/dashboard/src/App.vue')
+  assert.equal(edit.rules['no-alert']?.[0] ?? 0, 0, 'packages/dashboard/src/pages/note/edit.vue')
+})
+
 it('reports a narrative comment in a Vue script and a Vue template', async () => {
   const eslint = new ESLint()
   const [script] = await eslint.lintText('<script setup lang="ts">\n// Builds the tree.\nconst ready = true\n</script>\n\n<template>\n  <p>{{ ready }}</p>\n</template>\n', { filePath: 'packages/dashboard/src/Probe.vue' })

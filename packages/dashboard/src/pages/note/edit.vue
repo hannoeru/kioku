@@ -61,7 +61,6 @@ const fields = computed<NoteFields>(() => ({
 }))
 const ops = computed(() => editOps(noteFields(base.value), fields.value))
 
-/** A newer version moves the edit base only when the draft has no changes or when it is this page's own save. Otherwise the save keeps the old if_version, and the server answers with a conflict. https://github.com/hannoeru/kioku/blob/main/packages/dashboard/test/journeys.test.ts */
 const savedVersion = shallowRef<number>()
 watch(() => props.note, (note) => {
   if (conflict.value || note.version === base.value.version)

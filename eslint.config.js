@@ -38,7 +38,7 @@ export default antfu({
     'antfu/no-top-level-await': 'off',
   },
 }, {
-  files: ['packages/*/src/**/*.ts'],
+  files: ['packages/*/src/**/*.{ts,vue}'],
   rules: {
     'no-restricted-syntax': ['error', ...antfuRestrictedSyntax, regExpFromString],
   },
@@ -86,6 +86,10 @@ export default antfu({
   files: ['**/*.vue'],
   rules: {
     'antfu/reasonable-newline': 'off',
+  },
+}, {
+  files: ['packages/dashboard/src/pages/note/edit.vue'],
+  rules: {
     'no-alert': 'off',
   },
 }, {
