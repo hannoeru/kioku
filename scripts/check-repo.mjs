@@ -264,7 +264,13 @@ export function checkWorkflowPermissions(files, read) {
 
 const flagCheckFiles = new Set(['scripts/check-repo.mjs', 'scripts/check-repo.test.mjs'])
 const sourceFile = /\.(?:vue|[cm]?[jt]s|[jt]sx)$/
-const directiveComments = /\/\*\s*eslint(?:-disable(?:-next-line|-line)?)?\s[^*]*(?:\*(?!\/)[^*]*)*\*\/|\/\/\s*eslint-disable[^\n]*|<!--\s*eslint-disable[^>]*-->/g
+const directiveComments = /\/\*\s*eslint(?:-disable(?:-next-line|-line)?)?(?=\s|\*\/)[^*]*(?:\*(?!\/)[^*]*)*\*\/|\/\/\s*eslint-disable[^\n]*|<!--\s*eslint-disable[\s\S]*?-->/g
+
+function disablesEveryRule(directive) {
+  const body = directive.replace(/^(?:\/\*|\/\/|<!--)\s*/, '').replace(/(?:\*\/|-->)$/, '')
+  const [names] = body.split(/\s-{2,}\s/)
+  return /^eslint-disable(?:-next-line|-line)?[\s,]*$/.test(names)
+}
 
 export function checkSuppressions(files, read) {
   const failures = []
@@ -278,7 +284,12 @@ export function checkSuppressions(files, read) {
     const source = read(file)
     if (!flagCheckFiles.has(file) && source.includes('--suppressions-location'))
       failures.push(`${file}: do not pass --suppressions-location. Narrative comments are not suppressed.`)
-    if (sourceFile.test(file) && (source.match(directiveComments) ?? []).some(comment => /kioku\/no-narrative-comment|eslint-comments\//.test(comment)))
+    const directives = sourceFile.test(file)
+      ? source.match(directiveComments) ?? []
+      : []
+    if (file.endsWith('.vue') && directives.some(disablesEveryRule))
+      failures.push(`${file}: name the rule in each eslint-disable comment, as in \`<!-- eslint-disable-next-line <rule> -->\`. A comment without a rule name turns off every rule.`)
+    if (directives.some(comment => /kioku\/no-narrative-comment|eslint-comments\//.test(comment)))
       failures.push(`${file}: do not turn off kioku/no-narrative-comment or an eslint-comments rule in a comment. Delete the narrative comment, or give it a source URL.`)
   }
   return failures

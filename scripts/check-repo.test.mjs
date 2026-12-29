@@ -426,6 +426,7 @@ describe('checkSuppressions', () => {
     `/* eslint ${rule}: "off" */`,
     `/* eslint-disable ${plugin}/no-unlimited-disable */\n/* eslint-disable */`,
     `<!-- eslint-disable ${rule} -->`,
+    `<!-- eslint-disable ${rule} -- a > b -->`,
   ]) {
     it(`refuses the directive ${JSON.stringify(directive)}`, () => {
       assert.deepEqual(checkSuppressions(['packages/worker/src/vault.ts'], () => `${directive}\n// Builds the tree.\n`), ['packages/worker/src/vault.ts: do not turn off kioku/no-narrative-comment or an eslint-comments rule in a comment. Delete the narrative comment, or give it a source URL.'])
@@ -436,6 +437,35 @@ describe('checkSuppressions', () => {
     for (const file of ['scripts/check-repo.mjs', 'scripts/check-repo.test.mjs'])
       assert.equal(checkSuppressions([file], () => `/* eslint-disable ${rule} */\n// Builds the tree.\n`).length, 1, file)
   })
+
+  const vueFile = 'packages/dashboard/src/App.vue'
+  const template = content => `<template>\n  ${content}\n  <p>x</p>\n</template>\n`
+
+  for (const directive of [
+    '<!-- eslint-disable -->',
+    '<!--eslint-disable-->',
+    '<!-- eslint-disable , -->',
+    '<!-- eslint-disable-next-line -->',
+    '<!-- eslint-disable-line -->',
+    '<!-- eslint-disable -- a > b -->',
+    '<!--\n  eslint-disable\n-->',
+    '<p>{{ /* eslint-disable */ x }}</p>',
+    '<p>{{ /* eslint-disable*/ x }}</p>',
+  ]) {
+    it(`refuses ${JSON.stringify(directive)} in a Vue template, because it names no rule`, () => {
+      assert.deepEqual(checkSuppressions([vueFile], () => template(directive)), [`${vueFile}: name the rule in each eslint-disable comment, as in \`<!-- eslint-disable-next-line <rule> -->\`. A comment without a rule name turns off every rule.`])
+    })
+  }
+
+  for (const directive of [
+    '<!-- eslint-disable vue/no-v-html -->',
+    '<!-- eslint-disable-next-line vue/no-v-html -- a > b -->',
+    '<p>{{ /* eslint-disable vue/no-v-html */ x }}</p>',
+  ]) {
+    it(`allows ${JSON.stringify(directive)} in a Vue template`, () => {
+      assert.deepEqual(checkSuppressions([vueFile], () => template(directive)), [])
+    })
+  }
 
   it('allows a directive for another rule', () => {
     assert.deepEqual(checkSuppressions(['packages/worker/src/vault.ts'], () => '// eslint-disable-next-line no-control-regex -- git refuses it\n'), [])
