@@ -3,7 +3,7 @@
 - **Vault**: the one memory store: one SQLite Durable Object. It holds every note, version, collection and chunk vector.
 - **Note**: one unit of memory with a title, a Markdown body, a type, tags, a path and an optional topic key. Note IDs are ULIDs.
 - **Note type**: `fact`, `decision`, `preference`, `instruction`, `event`, `person`, `project`, `note` or `task`.
-- **Version**: every committed change to a note makes a new version. `note_versions` keeps all of them.
+- **Version**: every committed change to a note makes a new version. `note_versions` keeps all of them. Restore copies the title, type, tags, path, topic key and body of the chosen old version into a new version.
 - **Topic key**: a stable key, such as `kioku/primary-store`, that names what a note is about.
 - **Supersession**: a new note replaces an old one. The old note gets status `superseded` and stays readable. It happens only when the write asks for it (`supersedes` or `supersede_topic`).
 - **Observation**: a body line `- [category] text #tag`.

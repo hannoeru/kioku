@@ -1,5 +1,5 @@
 export const TICK_MS = 15 * 60_000
-/** More than the longest wait for the next run: after a change from UTC+14 to UTC-12, the next run can be 3 days and 2 hours away. https://github.com/hannoeru/kioku/blob/main/docs/backups.md */
+/** More than the longest wait for the next run: after a change from UTC+14 to UTC-12, the next run can be 2 days and 2 hours away. https://github.com/hannoeru/kioku/blob/main/docs/backups.md */
 const SEARCH_TICKS = (4 * 86_400_000) / TICK_MS
 
 export interface NightlySchedule {

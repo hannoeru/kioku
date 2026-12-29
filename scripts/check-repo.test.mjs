@@ -390,12 +390,26 @@ describe('checkWorkflowPermissions', () => {
 })
 
 describe('checkSuppressions', () => {
+  const read = () => ''
+
   it('passes when the suppressions file is absent', () => {
-    assert.deepEqual(checkSuppressions(['packages/worker/src/vault.ts']), [])
+    assert.deepEqual(checkSuppressions(['packages/worker/src/vault.ts'], read), [])
   })
 
   it('refuses a suppressions baseline', () => {
-    assert.deepEqual(checkSuppressions(['eslint-suppressions.json']), ['eslint-suppressions.json: do not suppress narrative comments. Delete the comment, encode the constraint in the code, or keep a comment with a source URL, then delete this file.'])
+    assert.deepEqual(checkSuppressions(['eslint-suppressions.json'], read), ['eslint-suppressions.json: do not suppress narrative comments. Delete the comment, encode the constraint in the code, or keep a comment with a source URL, then delete this file.'])
+  })
+
+  it('refuses a suppressions baseline outside the repository root', () => {
+    assert.deepEqual(checkSuppressions(['packages/worker/eslint-suppressions.json'], read), ['packages/worker/eslint-suppressions.json: do not suppress narrative comments. Delete the comment, encode the constraint in the code, or keep a comment with a source URL, then delete this file.'])
+  })
+
+  it('refuses --suppressions-location in a package.json script', () => {
+    assert.deepEqual(checkSuppressions(['package.json'], () => '{"scripts":{"lint":"eslint . --suppressions-location other.json"}}'), ['package.json: do not pass --suppressions-location. Narrative comments are not suppressed.'])
+  })
+
+  it('refuses --suppressions-location in a workflow', () => {
+    assert.deepEqual(checkSuppressions(['.github/workflows/ci.yml'], () => 'run: pnpm exec eslint . --suppressions-location other.json'), ['.github/workflows/ci.yml: do not pass --suppressions-location. Narrative comments are not suppressed.'])
   })
 })
 

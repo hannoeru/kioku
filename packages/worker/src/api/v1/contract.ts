@@ -28,8 +28,6 @@ export interface SessionResponse {
   csrfToken: string
 }
 
-/** POST /api/v1/session/sign-out answers 204 and expires `__Host-kioku_session`. https://github.com/hannoeru/kioku/blob/main/docs/tokens.md */
-
 export const listNotesQuery = z.strictObject({
   path_prefix: pathPrefixSchema.optional(),
   type: noteTypeSchema.optional(),
@@ -128,7 +126,7 @@ export const editNoteBody = z.strictObject({
 })
 export type EditNoteResponse = EditResult
 
-/** POST /api/v1/notes/:id/restore makes a new version whose title, type, tags, path, topic_key and body equal the chosen old version. https://github.com/hannoeru/kioku/blob/main/docs/collections.md */
+/** POST /api/v1/notes/:id/restore makes a new version whose title, type, tags, path, topic_key and body equal the chosen old version. https://github.com/hannoeru/kioku/blob/main/CONTEXT.md */
 export const restoreNoteBody = z.strictObject({
   version: versionSchema,
   if_version: versionSchema,
@@ -141,7 +139,7 @@ export const forgetNoteBody = z.strictObject({
 })
 export type ForgetNoteResponse = ForgetResult
 
-/** POST /api/v1/notes/:id/unarchive makes an archived note active again as a new version at its own path. 409 if the note is not archived or was superseded, 404 if it was hard-deleted, and a conflict with the current note when `if_version` is not the current version. https://github.com/hannoeru/kioku/blob/main/docs/tools.md */
+/** POST /api/v1/notes/:id/unarchive makes an archived note active again as a new version at its own path. 409 if the note is not archived or was superseded, 404 if it was hard-deleted, and HTTP 200 with `status: "conflict"` and the current note when `if_version` is not the current version. https://github.com/hannoeru/kioku/blob/main/docs/tools.md */
 export const unarchiveNoteBody = z.strictObject({
   if_version: versionSchema,
 })
