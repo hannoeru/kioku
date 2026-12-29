@@ -566,10 +566,32 @@ describe('collection notes are read-only', () => {
       refs: [id],
     })
     expect(unchanged.notes[0]).toMatchObject({ version: 1, status: 'active' })
+
+    expect(await ok(send(connection, 'POST', '/api/collections/handbook/remove', {
+      paths: ['onboarding/first-week.md'],
+    }))).toEqual({ archived: 1 })
+    const unarchived = await tool(connection, 'memory_forget', {
+      ids: [id],
+      mode: 'unarchive',
+      reason: 'test',
+    })
+    expect(unarchived.isError).toBeFalsy()
+    expect(unarchived.structuredContent).toMatchObject({
+      status: 'done',
+      mode: 'unarchive',
+      results: [
+        { id, result: 'refused', message: refusal },
+      ],
+    })
+    expect(text(unarchived)).toContain(`${id}: refused. ${refusal}`)
+    const stillArchived = await stub.read(actor, {
+      refs: [id],
+    })
+    expect(stillArchived.notes[0]).toMatchObject({ version: 2, status: 'archived' })
   })
 
-  it('answers 409 with the collection message to a dashboard edit and forget', async () => {
-    const { id } = await collectionVault()
+  it('answers 409 with the collection message to a dashboard edit, forget and unarchive', async () => {
+    const { connection, id } = await collectionVault()
     const response = await api(await dashboard(), `/notes/${id}`, {
       method: 'PATCH',
       body: {
@@ -587,6 +609,30 @@ describe('collection notes are read-only', () => {
     })
     expect(forgotten.status).toBe(409)
     expect(await forgotten.json()).toEqual({ error: 'conflict', message: refusal })
+    expect(await ok(send(connection, 'POST', '/api/collections/handbook/remove', {
+      paths: ['onboarding/first-week.md'],
+    }))).toEqual({ archived: 1 })
+    const unarchived = await api(await dashboard(), `/notes/${id}/unarchive`, {
+      method: 'POST',
+      body: { if_version: 2 },
+    })
+    expect(unarchived.status).toBe(409)
+    expect(await unarchived.json()).toEqual({ error: 'conflict', message: refusal })
+    const stillArchived = await openVault().read(actor, {
+      refs: [id],
+    })
+    expect(stillArchived.notes[0]).toMatchObject({ version: 2, status: 'archived' })
+  })
+
+  it('unarchives a collection note after the collection is deleted', async () => {
+    const { connection, id } = await collectionVault()
+    expect(await ok(send(connection, 'DELETE', '/api/collections/handbook'))).toEqual({ archived: 1 })
+    const unarchived = await api(await dashboard(), `/notes/${id}/unarchive`, {
+      method: 'POST',
+      body: { if_version: 2 },
+    })
+    expect(unarchived.status).toBe(200)
+    expect(await unarchived.json()).toMatchObject({ status: 'unarchived', id, version: 3 })
   })
 
   it('marks a collection note read_only, with its file, in search hits, memory_read and the REST note, and other notes null', async () => {

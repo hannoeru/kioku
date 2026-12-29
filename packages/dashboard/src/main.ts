@@ -8,7 +8,7 @@ import App from './App.vue'
 import { createDashboardRouter } from './router'
 import './main.css'
 
-// Without jitless, zod probes `new Function`, and the CSP (script-src 'self') reports that probe as a violation.
+/** Without jitless, zod probes `new Function`, and the CSP (`script-src 'self'`) reports that probe as a violation. https://github.com/hannoeru/kioku/blob/main/packages/dashboard/public/_headers */
 z.config({ jitless: true })
 
 const api = createApi({

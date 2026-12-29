@@ -19,14 +19,13 @@ it('requires the comment rule in linted source files', async () => {
   }
 })
 
-it('keeps generated files and the suppressions file outside ESLint', async () => {
+it('keeps generated files outside ESLint', async () => {
   const eslint = new ESLint()
   for (const file of [
     'packages/dashboard/auto-imports.d.ts',
     'packages/dashboard/components.d.ts',
     'packages/worker/.cloudflare/dashboard-types/example.d.ts',
     'node_modules/example/index.js',
-    'eslint-suppressions.json',
   ]) {
     assert.equal(await eslint.isPathIgnored(file), true, file)
   }

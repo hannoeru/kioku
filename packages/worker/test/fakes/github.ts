@@ -22,13 +22,12 @@ function pem(label: string, der: ArrayBuffer | Uint8Array): string {
 
 export interface AppKey {
   appId: string
-  // What GitHub gives: PKCS#1 ("BEGIN RSA PRIVATE KEY").
   pkcs1: string
   pkcs8: string
   publicKey: CryptoKey
 }
 
-// RSA PKCS#8 from Web Crypto: a 26-byte header (SEQUENCE, version, rsaEncryption, OCTET STRING), then the PKCS#1 key.
+/** RSA PKCS#8 from Web Crypto: a 26-byte header (SEQUENCE, version, rsaEncryption, OCTET STRING), then the PKCS#1 key. https://www.rfc-editor.org/rfc/rfc5208 */
 export async function appKey(appId = '424242'): Promise<AppKey> {
   const pair = await crypto.subtle.generateKey(
     {
