@@ -404,12 +404,34 @@ describe('checkSuppressions', () => {
     assert.deepEqual(checkSuppressions(['packages/worker/eslint-suppressions.json'], read), ['packages/worker/eslint-suppressions.json: do not suppress narrative comments. Delete the comment, encode the constraint in the code, or keep a comment with a source URL, then delete this file.'])
   })
 
-  it('refuses --suppressions-location in a package.json script', () => {
-    assert.deepEqual(checkSuppressions(['package.json'], () => '{"scripts":{"lint":"eslint . --suppressions-location other.json"}}'), ['package.json: do not pass --suppressions-location. Narrative comments are not suppressed.'])
-  })
+  for (const file of [
+    'package.json',
+    '.github/workflows/ci.yml',
+    '.github/actions/lint/action.yml',
+    'mise.toml',
+    'scripts/lint.mjs',
+  ]) {
+    it(`refuses --suppressions-location in ${file}`, () => {
+      assert.deepEqual(checkSuppressions([file], () => 'eslint . --suppressions-location other.json'), [`${file}: do not pass --suppressions-location. Narrative comments are not suppressed.`])
+    })
+  }
 
-  it('refuses --suppressions-location in a workflow', () => {
-    assert.deepEqual(checkSuppressions(['.github/workflows/ci.yml'], () => 'run: pnpm exec eslint . --suppressions-location other.json'), ['.github/workflows/ci.yml: do not pass --suppressions-location. Narrative comments are not suppressed.'])
+  for (const directive of [
+    '/* eslint-disable kioku/no-narrative-comment */',
+    '/* eslint-disable\n  no-console,\n  kioku/no-narrative-comment\n*/',
+    '// eslint-disable-next-line kioku/no-narrative-comment',
+    'const x = 1 // eslint-disable-line kioku/no-narrative-comment',
+    '/* eslint kioku/no-narrative-comment: "off" */',
+    '/* eslint-disable eslint-comments/no-unlimited-disable */\n/* eslint-disable */',
+    '<!-- eslint-disable kioku/no-narrative-comment -->',
+  ]) {
+    it(`refuses the directive ${JSON.stringify(directive)}`, () => {
+      assert.deepEqual(checkSuppressions(['packages/worker/src/vault.ts'], () => `${directive}\n// Builds the tree.\n`), ['packages/worker/src/vault.ts: do not turn off kioku/no-narrative-comment or an eslint-comments rule in a comment. Delete the narrative comment, or give it a source URL.'])
+    })
+  }
+
+  it('allows a directive for another rule', () => {
+    assert.deepEqual(checkSuppressions(['packages/worker/src/vault.ts'], () => '// eslint-disable-next-line no-control-regex -- git refuses it\n'), [])
   })
 })
 
