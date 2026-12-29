@@ -183,6 +183,20 @@ describe('vault graph', () => {
     expect(graph.edges).toHaveLength(2)
   })
 
+  it(`returns ${GRAPH_NODES_MAX} unresolved targets and says that it truncated the graph`, async () => {
+    const vault = openVault()
+    const id = await linked(vault, 'Index', 'Links to missing notes.')
+    await runInDurableObject(vault, (_instance, state) => {
+      for (let index = 0; index <= GRAPH_NODES_MAX; index++)
+        state.storage.sql.exec(`INSERT INTO links (from_id, to_title, rel) VALUES (?, ?, 'relates_to')`, id, `Missing ${index}`)
+    })
+
+    const graph = await vault.graph({ include_unresolved: true })
+    expect(graph.nodes).toHaveLength(1)
+    expect(graph.unresolved).toHaveLength(GRAPH_NODES_MAX)
+    expect(graph.truncated).toBe(true)
+  })
+
   it('refuses an input outside the schema', async () => {
     expect(await rejection(openVault().graph({ status: 'gone' } as never))).toMatch(/invalid input/)
   })
