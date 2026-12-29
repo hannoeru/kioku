@@ -144,9 +144,10 @@ describe('nightly schedule', () => {
     ])
   })
 
-  it('finds the next run after a change from UTC+14 to UTC-12, which can wait 2 days and 2 hours', () => {
+  it('finds the next run after a change from UTC+14 to UTC-12, including a backup time of 23:45', () => {
     const after = Date.parse('2026-06-01T10:00:00Z')
     expect(nextRun(after, { backup_time: '00:00', time_zone: 'Etc/GMT+12' }, '2026-06-02').toISOString()).toBe('2026-06-03T12:00:00.000Z')
+    expect(nextRun(after, { backup_time: '23:45', time_zone: 'Etc/GMT+12' }, '2026-06-02').toISOString()).toBe('2026-06-04T11:45:00.000Z')
   })
 
   it('gives the next run across a skipped backup time, and the tick after now when a run is due', () => {

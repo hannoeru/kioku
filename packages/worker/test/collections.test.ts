@@ -568,8 +568,8 @@ describe('collection notes are read-only', () => {
     expect(unchanged.notes[0]).toMatchObject({ version: 1, status: 'active' })
   })
 
-  it('answers 409 with the collection message to a dashboard edit and forget', async () => {
-    const { id } = await collectionVault()
+  it('answers 409 with the collection message to a dashboard edit, forget and unarchive', async () => {
+    const { connection, id } = await collectionVault()
     const response = await api(await dashboard(), `/notes/${id}`, {
       method: 'PATCH',
       body: {
@@ -587,6 +587,15 @@ describe('collection notes are read-only', () => {
     })
     expect(forgotten.status).toBe(409)
     expect(await forgotten.json()).toEqual({ error: 'conflict', message: refusal })
+    expect(await ok(send(connection, 'POST', '/api/collections/handbook/remove', {
+      paths: ['onboarding/first-week.md'],
+    }))).toEqual({ archived: 1 })
+    const unarchived = await api(await dashboard(), `/notes/${id}/unarchive`, {
+      method: 'POST',
+      body: { if_version: 2 },
+    })
+    expect(unarchived.status).toBe(409)
+    expect(await unarchived.json()).toEqual({ error: 'conflict', message: refusal })
   })
 
   it('marks a collection note read_only, with its file, in search hits, memory_read and the REST note, and other notes null', async () => {

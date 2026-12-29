@@ -16,7 +16,7 @@ The cron trigger fires every 15 minutes. At each tick the vault decides if the n
 - When you change the time to a time that already passed today, and the run of today did not happen yet, it runs at the next tick, within 15 minutes. When the run of today already happened, the next run is tomorrow at the new time.
 - A run that fails keeps its date. It does not run again every 15 minutes. The next local date runs again. Workers Logs shows the failure ([operations.md](operations.md#schedule)). The Backups page shows a failed GitHub backup, and the Health page shows the time of the last snapshot.
 - On a day when daylight saving time skips the backup time (for example 02:30 in Europe/Berlin on the last Sunday of March), the run comes at the first tick after it (03:00). On a day when the backup time occurs twice (the last Sunday of October), only the first one runs.
-- When you change the time zone to the west, the local date there can be the date of the last run or earlier. Then the next run waits for a later local date, and one night can have no run. After a change from UTC+14 to UTC-12, the next run can be 2 days and 2 hours away.
+- When you change the time zone to the west, the local date there can be the date of the last run or earlier. Then the next run waits for a later local date, and one night can have no run. After a change from UTC+14 to UTC-12, the next run can be 2 days and 2 hours away. If the backup time also moves to 23:45, the next run can be 3 days, 1 hour and 45 minutes away.
 - A vault with no recorded run runs at the first tick after the backup time on that day.
 
 ## Snapshots
