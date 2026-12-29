@@ -598,6 +598,17 @@ describe('collection notes are read-only', () => {
     expect(await unarchived.json()).toEqual({ error: 'conflict', message: refusal })
   })
 
+  it('unarchives a collection note after the collection is deleted', async () => {
+    const { connection, id } = await collectionVault()
+    expect(await ok(send(connection, 'DELETE', '/api/collections/handbook'))).toEqual({ archived: 1 })
+    const unarchived = await api(await dashboard(), `/notes/${id}/unarchive`, {
+      method: 'POST',
+      body: { if_version: 2 },
+    })
+    expect(unarchived.status).toBe(200)
+    expect(await unarchived.json()).toMatchObject({ status: 'unarchived', id, version: 3 })
+  })
+
   it('marks a collection note read_only, with its file, in search hits, memory_read and the REST note, and other notes null', async () => {
     const { connection, id } = await collectionVault()
     const mine = await created(openVault(), note('Laptop policy', 'Set up the laptop with disk encryption.', { path: 'notes/laptop' }))

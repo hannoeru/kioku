@@ -139,7 +139,7 @@ export const forgetNoteBody = z.strictObject({
 })
 export type ForgetNoteResponse = ForgetResult
 
-/** POST /api/v1/notes/:id/unarchive makes an archived note active again as a new version at its own path. 409 if the note is not archived, was superseded, or comes from a collection, 404 if it was hard-deleted, and HTTP 200 with `status: "conflict"` and the current note when `if_version` is not the current version. https://github.com/hannoeru/kioku/blob/main/docs/tools.md */
+/** POST /api/v1/notes/:id/unarchive makes an archived note active again as a new version at its own path. 409 if the note is not archived, was superseded, or belongs to a collection that still exists, 404 if it was hard-deleted, and HTTP 200 with `status: "conflict"` and the current note when `if_version` is not the current version. https://github.com/hannoeru/kioku/blob/main/docs/tools.md */
 export const unarchiveNoteBody = z.strictObject({
   if_version: versionSchema,
 })
