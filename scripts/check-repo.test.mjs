@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import path from 'node:path'
 import process from 'node:process'
 import { describe, it } from 'node:test'
-import { checkDashboardHtml, checkPackageJson, checkSecretRulesDocumented, checkSecrets, checkWorkerConfig, checkWorkflowPermissions, stripComments } from './check-repo.mjs'
+import { checkDashboardHtml, checkPackageJson, checkSecretRulesDocumented, checkSecrets, checkSuppressions, checkWorkerConfig, checkWorkflowPermissions, stripComments } from './check-repo.mjs'
 
 describe('checkPackageJson', () => {
   it('passes exact versions and workspace:*', () => {
@@ -386,6 +386,59 @@ describe('checkWorkflowPermissions', () => {
     assert.deepEqual(checkWorkflowPermissions(['.github/dependabot.yml', 'docs/workflow.yml'], () => {
       throw new Error('read')
     }), [])
+  })
+})
+
+describe('checkSuppressions', () => {
+  const read = () => ''
+
+  it('passes when the suppressions file is absent', () => {
+    assert.deepEqual(checkSuppressions(['packages/worker/src/vault.ts'], read), [])
+  })
+
+  it('refuses a suppressions baseline', () => {
+    assert.deepEqual(checkSuppressions(['eslint-suppressions.json'], read), ['eslint-suppressions.json: do not suppress narrative comments. Delete the comment, encode the constraint in the code, or keep a comment with a source URL, then delete this file.'])
+  })
+
+  it('refuses a suppressions baseline outside the repository root', () => {
+    assert.deepEqual(checkSuppressions(['packages/worker/eslint-suppressions.json'], read), ['packages/worker/eslint-suppressions.json: do not suppress narrative comments. Delete the comment, encode the constraint in the code, or keep a comment with a source URL, then delete this file.'])
+  })
+
+  for (const file of [
+    'package.json',
+    '.github/workflows/ci.yml',
+    '.github/actions/lint/action.yml',
+    'mise.toml',
+    'scripts/lint.mjs',
+  ]) {
+    it(`refuses --suppressions-location in ${file}`, () => {
+      assert.deepEqual(checkSuppressions([file], () => 'eslint . --suppressions-location other.json'), [`${file}: do not pass --suppressions-location. Narrative comments are not suppressed.`])
+    })
+  }
+
+  const rule = 'kioku/no-narrative-comment'
+  const plugin = 'eslint-comments'
+  for (const directive of [
+    `/* eslint-disable ${rule} */`,
+    `/* eslint-disable\n  no-console,\n  ${rule}\n*/`,
+    `// eslint-disable-next-line ${rule}`,
+    `const x = 1 // eslint-disable-line ${rule}`,
+    `/* eslint ${rule}: "off" */`,
+    `/* eslint-disable ${plugin}/no-unlimited-disable */\n/* eslint-disable */`,
+    `<!-- eslint-disable ${rule} -->`,
+  ]) {
+    it(`refuses the directive ${JSON.stringify(directive)}`, () => {
+      assert.deepEqual(checkSuppressions(['packages/worker/src/vault.ts'], () => `${directive}\n// Builds the tree.\n`), ['packages/worker/src/vault.ts: do not turn off kioku/no-narrative-comment or an eslint-comments rule in a comment. Delete the narrative comment, or give it a source URL.'])
+    })
+  }
+
+  it('refuses the directive in the files of this check', () => {
+    for (const file of ['scripts/check-repo.mjs', 'scripts/check-repo.test.mjs'])
+      assert.equal(checkSuppressions([file], () => `/* eslint-disable ${rule} */\n// Builds the tree.\n`).length, 1, file)
+  })
+
+  it('allows a directive for another rule', () => {
+    assert.deepEqual(checkSuppressions(['packages/worker/src/vault.ts'], () => '// eslint-disable-next-line no-control-regex -- git refuses it\n'), [])
   })
 })
 

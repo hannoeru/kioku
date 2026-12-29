@@ -12,7 +12,7 @@ const periodSeconds = 60
 
 export async function burstLimit(request: Request, env: Env): Promise<Response | undefined> {
   const { pathname } = new URL(request.url)
-  // Cloudflare sets cf-connecting-ip on every request from the internet; only local and test requests lack it.
+  /** Cloudflare sets `cf-connecting-ip` on every request from the internet; only local and test requests lack it. https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-connecting-ip */
   const ip = request.headers.get('cf-connecting-ip')
   if (!burstRoutes.has(pathname) || !ip)
     return undefined

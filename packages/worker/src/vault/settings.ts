@@ -7,14 +7,13 @@ const DEFAULT_RETENTION_DAYS = 30
 export const snapshotRetentionSchema = z.literal(retentionChoices).nullable()
 export type SnapshotRetention = z.output<typeof snapshotRetentionSchema>
 
-// https://docs.github.com/en/repositories/creating-and-managing-repositories/repository-limits: an owner has at most 39
-// characters (letters, digits, hyphens), a repository name at most 100 (letters, digits, '.', '-', '_').
+/** An owner has at most 39 characters (letters, digits, hyphens), a repository name at most 100 (letters, digits, `.`, `-`, `_`). https://docs.github.com/en/repositories/creating-and-managing-repositories/repository-limits */
 const githubRepositorySchema = z.string().regex(
   /^[a-z\d][a-z\d-]{0,38}\/(?!\.{1,2}$)[\w.-]{1,100}$/i,
   'Write the repository as <owner>/<name>, for example octocat/kioku-backup.',
 )
 
-// The rules of git check-ref-format for one branch name.
+/** The rules of git check-ref-format for one branch name. https://git-scm.com/docs/git-check-ref-format */
 const githubBranchSchema = z.string().max(255).regex(
   // eslint-disable-next-line no-control-regex -- git refuses control characters in a ref name
   /^(?!\/|-|.*(?:\/\/|\.\.|@\{|\/\.|\.lock\/|\/$|\.lock$|\.$))[^\s~^:?*[\\\u0000-\u001F\u007F]+$/,
@@ -159,7 +158,7 @@ export class BackupState {
     return next
   }
 
-  // Synchronous, so two ticks that call it at the same time cannot both get a date.
+  /** Synchronous, so two ticks that call it at the same time cannot both get a date. https://github.com/hannoeru/kioku/blob/main/docs/backups.md */
   claimNightly(at: number): string | null {
     const date = dueDate(at, this.settings(), this.storage.kv.get<string>(NIGHTLY_DATE_KEY) ?? null)
     if (date !== null)

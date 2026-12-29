@@ -3,13 +3,13 @@
 - **Vault**: the one memory store: one SQLite Durable Object. It holds every note, version, collection and chunk vector.
 - **Note**: one unit of memory with a title, a Markdown body, a type, tags, a path and an optional topic key. Note IDs are ULIDs.
 - **Note type**: `fact`, `decision`, `preference`, `instruction`, `event`, `person`, `project`, `note` or `task`.
-- **Version**: every committed change to a note makes a new version. `note_versions` keeps all of them.
+- **Version**: every committed change to a note makes a new version. `note_versions` keeps all of them. Restore copies the title, type, tags, path, topic key and body of the chosen old version into a new version.
 - **Topic key**: a stable key, such as `kioku/primary-store`, that names what a note is about.
 - **Supersession**: a new note replaces an old one. The old note gets status `superseded` and stays readable. It happens only when the write asks for it (`supersedes` or `supersede_topic`).
 - **Observation**: a body line `- [category] text #tag`.
 - **Link** (relation): a body line `- relation [[Target]]`. A link with no matching note is an unresolved wikilink.
 - **Folders view**: the folder tree on the Notes page and the `GET /api/v1/folders` data that group matching notes by path, with collection roots marked. It shows at most 5,000 notes in the chosen sort order.
-- **Graph**: the dashboard page and the `GET /api/v1/graph` data that show notes as nodes and links as edges. It shows at most 5,000 notes, the most linked first.
+- **Graph**: the dashboard page and the `GET /api/v1/graph` data that show notes as nodes and links as edges. It shows at most 5,000 notes, the most linked first. Two notes have at most one edge in each direction, and a link from a note to itself is not an edge. With `include_unresolved`, `unresolved` lists each link target without a note and the shown notes that link to it, at most 5,000 entries. `truncated` is true when either limit left something out.
 - **Local graph**: the graph of one note and the notes within 1 to 3 links of it.
 - **Chunk**: a part of a note body that gets one embedding. The vault keeps the chunk vector in the `chunks` row.
 - **Line range**: a part of a note body that `memory_read` returns, from `from_line` (1-based) for at most `max_lines` lines. The result gives the returned range and the line count of the whole body.

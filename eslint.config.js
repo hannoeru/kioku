@@ -34,7 +34,6 @@ export default antfu({
   vue: true,
   ignores: [
     '**/worker-configuration.d.ts',
-    'eslint-suppressions.json',
     '!.agents',
     '!.agents/**',
   ],

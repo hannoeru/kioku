@@ -4,7 +4,6 @@ import { EMBEDDING_DIMENSIONS, embedTexts } from '../../src/semantic/embed'
 import { vectorBlob } from '../../src/semantic/vectors'
 import { vaultStub } from '../../src/vault/stub'
 
-// A vector of EMBEDDING_DIMENSIONS values that starts with the given ones and has zeros after them.
 export function vectorOf(...head: number[]): number[] {
   return [
     ...head,
@@ -12,7 +11,6 @@ export function vectorOf(...head: number[]): number[] {
   ]
 }
 
-// Stores one chunk row with a vector for each value list, at the current version of the note, as the indexer does.
 export async function storeVectors(noteId: string, vectors: number[][], texts: string[] = vectors.map((_vector, idx) => `chunk ${idx}`)): Promise<void> {
   await runInDurableObject(vaultStub(env), async (_instance, state) => {
     const { version } = state.storage.sql.exec<{ version: number }>('SELECT version FROM notes WHERE id = ?', noteId).one()
@@ -31,7 +29,6 @@ export async function storeVectors(noteId: string, vectors: number[][], texts: s
   })
 }
 
-// Embeds each text with the fake AI and stores it as one chunk of the note. The chunk rows keep `texts`, which default to the embedded texts.
 export async function indexVectors(note: { id: string }, embedded: string[], texts: string[] = embedded): Promise<void> {
   await storeVectors(note.id, await embedTexts(env.AI, embedded), texts)
 }
