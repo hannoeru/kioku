@@ -69,7 +69,7 @@ export { CONSENT_PATH, consentDecisionBody, RECOVER_PATH, recoverBody, SIGN_IN_E
 
 export type { SnapshotKind, SnapshotSummary } from '../../ops/snapshot'
 
-/** GET /api/v1/graph returns matching notes as nodes and the links between them as edges, without duplicates or self links. Above GRAPH_NODES_MAX notes the most linked stay and `truncated` is true. `unresolved` lists each link target without a note and the returned notes that link to it. https://github.com/hannoeru/kioku/blob/main/CONTEXT.md */
+/** GET /api/v1/graph returns matching notes as nodes and the links between them as edges, without duplicates or self links. `unresolved` lists each link target without a note and the returned notes that link to it. `nodes` keeps the most linked notes. Each of the two lists has at most GRAPH_NODES_MAX entries, and `truncated` is true when either limit left something out. https://github.com/hannoeru/kioku/blob/main/CONTEXT.md */
 export const graphQuery = z.strictObject({
   status: z.string().transform(value => value.split(',').filter(Boolean)).pipe(z.array(noteStatusSchema).min(1)).optional(),
   type: noteTypeSchema.optional(),
