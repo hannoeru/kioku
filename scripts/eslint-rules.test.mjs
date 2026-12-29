@@ -9,14 +9,21 @@ it('requires the comment rule in linted source files', async () => {
     'integrations/pi/index.ts',
     'scripts/check-repo.mjs',
     'packages/worker/src/vault.ts',
+    'packages/dashboard/src/App.vue',
   ]) {
     const config = await eslint.calculateConfigForFile(file)
     assert.equal(config.rules['kioku/no-narrative-comment']?.[0], 2, file)
   }
-  for (const file of ['packages/dashboard/src/App.vue', 'docs/secret-scanning.md/0.ts']) {
-    const config = await eslint.calculateConfigForFile(file)
-    assert.equal(config?.rules?.['kioku/no-narrative-comment'], undefined, file)
-  }
+  const markdown = await eslint.calculateConfigForFile('docs/secret-scanning.md/0.ts')
+  assert.equal(markdown?.rules?.['kioku/no-narrative-comment'], undefined, 'docs/secret-scanning.md/0.ts')
+})
+
+it('reports a narrative comment in a Vue script and a Vue template', async () => {
+  const eslint = new ESLint()
+  const [script] = await eslint.lintText('<script setup lang="ts">\n// Builds the tree.\nconst ready = true\n</script>\n\n<template>\n  <p>{{ ready }}</p>\n</template>\n', { filePath: 'packages/dashboard/src/Probe.vue' })
+  assert.equal(script.messages.some(message => message.ruleId === 'kioku/no-narrative-comment'), true)
+  const [template] = await eslint.lintText('<script setup lang="ts">\nconst ready = true\n</script>\n\n<template>\n  <!-- Builds the tree. -->\n  <p>{{ ready }}</p>\n</template>\n', { filePath: 'packages/dashboard/src/Probe.vue' })
+  assert.equal(template.messages.some(message => message.ruleId === 'kioku/no-narrative-comment'), true)
 })
 
 it('keeps generated files and the suppressions file outside ESLint', async () => {

@@ -83,8 +83,12 @@ const noNarrativeComment = {
   },
   create(context) {
     return {
-      Program() {
-        for (const comment of context.sourceCode.getAllComments()) {
+      Program(node) {
+        const comments = [
+          ...context.sourceCode.getAllComments(),
+          ...(node.templateBody?.comments ?? []),
+        ]
+        for (const comment of comments) {
           if (comment.type !== 'Shebang' && !allowedComment.test(comment.value.trim()))
             context.report({ loc: comment.loc, messageId: 'narrative' })
         }

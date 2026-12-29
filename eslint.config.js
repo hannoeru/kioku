@@ -24,6 +24,7 @@ const handWrittenContractEnum = {
 }
 
 export default antfu({
+  vue: true,
   ignores: [
     '**/worker-configuration.d.ts',
     'eslint-suppressions.json',
@@ -75,11 +76,17 @@ export default antfu({
     'kioku/no-elapsed-time': 'error',
   },
 }, {
-  files: ['**/*.{ts,mts,cts,js,mjs,cjs}'],
+  files: ['**/*.{ts,mts,cts,js,mjs,cjs,vue}'],
   ignores: ['**/*.md/**'],
   plugins: { kioku },
   rules: {
     'kioku/no-narrative-comment': 'error',
+  },
+}, {
+  files: ['**/*.vue'],
+  rules: {
+    'antfu/reasonable-newline': 'off',
+    'no-alert': 'off',
   },
 }, {
   files: ['scripts/*.test.mjs'],
