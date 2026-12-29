@@ -584,6 +584,10 @@ describe('collection notes are read-only', () => {
       ],
     })
     expect(text(unarchived)).toContain(`${id}: refused. ${refusal}`)
+    const stillArchived = await stub.read(actor, {
+      refs: [id],
+    })
+    expect(stillArchived.notes[0]).toMatchObject({ version: 2, status: 'archived' })
   })
 
   it('answers 409 with the collection message to a dashboard edit, forget and unarchive', async () => {
@@ -614,6 +618,10 @@ describe('collection notes are read-only', () => {
     })
     expect(unarchived.status).toBe(409)
     expect(await unarchived.json()).toEqual({ error: 'conflict', message: refusal })
+    const stillArchived = await openVault().read(actor, {
+      refs: [id],
+    })
+    expect(stillArchived.notes[0]).toMatchObject({ version: 2, status: 'archived' })
   })
 
   it('unarchives a collection note after the collection is deleted', async () => {
