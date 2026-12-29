@@ -43,10 +43,6 @@ const vueDialogCalls = [
   ...dialogCalls('confirm'),
   ...dialogCalls('prompt'),
 ]
-const vueDialogCallsExceptConfirm = [
-  ...dialogCalls('alert'),
-  ...dialogCalls('prompt'),
-]
 
 export default antfu({
   vue: true,
@@ -116,17 +112,6 @@ export default antfu({
       ...vueRestrictedDefaults,
       regExpFromString,
       ...vueDialogCalls,
-    ],
-  },
-}, {
-  files: ['packages/dashboard/src/pages/note/edit.vue'],
-  rules: {
-    'no-alert': 'off',
-    'vue/no-restricted-syntax': [
-      'error',
-      ...vueRestrictedDefaults,
-      regExpFromString,
-      ...vueDialogCallsExceptConfirm,
     ],
   },
 }, {

@@ -29,18 +29,23 @@ it('refuses a RegExp built from a string in a Vue file', async () => {
   assert.equal(template.messages.some(message => message.ruleId === 'vue/no-restricted-syntax'), true)
 })
 
-it('keeps no-alert on Vue files except the editor confirm', async () => {
+it('refuses browser dialogs in the script and the template of every Vue file', async () => {
   const eslint = new ESLint()
-  const app = await eslint.calculateConfigForFile('packages/dashboard/src/App.vue')
-  const edit = await eslint.calculateConfigForFile('packages/dashboard/src/pages/note/edit.vue')
-  assert.equal(app.rules['no-alert']?.[0], 2, 'packages/dashboard/src/App.vue')
-  assert.equal(edit.rules['no-alert']?.[0] ?? 0, 0, 'packages/dashboard/src/pages/note/edit.vue')
-  const [alert] = await eslint.lintText('<script setup lang="ts">\nconst ready = true\n</script>\n\n<template>\n  <button @click="alert(1)">\n    {{ ready }}\n  </button>\n</template>\n', { filePath: 'packages/dashboard/src/Probe.vue' })
-  assert.equal(alert.messages.some(message => message.ruleId === 'vue/no-restricted-syntax'), true)
-  const [confirm] = await eslint.lintText('<script setup lang="ts">\nconst ready = true\n</script>\n\n<template>\n  <button @click="window.confirm(\'Leave?\')">\n    {{ ready }}\n  </button>\n</template>\n', { filePath: 'packages/dashboard/src/pages/note/edit.vue' })
-  assert.equal(confirm.messages.some(message => message.ruleId === 'vue/no-restricted-syntax'), false)
-  const [editAlert] = await eslint.lintText('<script setup lang="ts">\nconst ready = true\n</script>\n\n<template>\n  <button @click="alert(1)">\n    {{ ready }}\n  </button>\n</template>\n', { filePath: 'packages/dashboard/src/pages/note/edit.vue' })
-  assert.equal(editAlert.messages.some(message => message.ruleId === 'vue/no-restricted-syntax'), true)
+  for (const filePath of ['packages/dashboard/src/Probe.vue', 'packages/dashboard/src/pages/note/edit.vue']) {
+    for (const call of [
+      'alert(1)',
+      'window.alert(1)',
+      'confirm(1)',
+      'window.confirm(1)',
+      'prompt(1)',
+      'window.prompt(1)',
+    ]) {
+      const [script] = await eslint.lintText(`<script setup lang="ts">\n${call}\n</script>\n\n<template>\n  <p>x</p>\n</template>\n`, { filePath })
+      assert.equal(script.messages.some(message => message.ruleId === 'no-alert'), true, `${call} in the script of ${filePath}`)
+      const [template] = await eslint.lintText(`<template>\n  <button @click="${call}">\n    x\n  </button>\n</template>\n`, { filePath })
+      assert.equal(template.messages.some(message => message.ruleId === 'vue/no-restricted-syntax'), true, `${call} in the template of ${filePath}`)
+    }
+  }
 })
 
 it('reports a narrative comment in a Vue script and a Vue template', async () => {
