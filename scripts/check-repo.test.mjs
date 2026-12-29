@@ -416,19 +416,26 @@ describe('checkSuppressions', () => {
     })
   }
 
+  const rule = 'kioku/no-narrative-comment'
+  const plugin = 'eslint-comments'
   for (const directive of [
-    '/* eslint-disable kioku/no-narrative-comment */',
-    '/* eslint-disable\n  no-console,\n  kioku/no-narrative-comment\n*/',
-    '// eslint-disable-next-line kioku/no-narrative-comment',
-    'const x = 1 // eslint-disable-line kioku/no-narrative-comment',
-    '/* eslint kioku/no-narrative-comment: "off" */',
-    '/* eslint-disable eslint-comments/no-unlimited-disable */\n/* eslint-disable */',
-    '<!-- eslint-disable kioku/no-narrative-comment -->',
+    `/* eslint-disable ${rule} */`,
+    `/* eslint-disable\n  no-console,\n  ${rule}\n*/`,
+    `// eslint-disable-next-line ${rule}`,
+    `const x = 1 // eslint-disable-line ${rule}`,
+    `/* eslint ${rule}: "off" */`,
+    `/* eslint-disable ${plugin}/no-unlimited-disable */\n/* eslint-disable */`,
+    `<!-- eslint-disable ${rule} -->`,
   ]) {
     it(`refuses the directive ${JSON.stringify(directive)}`, () => {
       assert.deepEqual(checkSuppressions(['packages/worker/src/vault.ts'], () => `${directive}\n// Builds the tree.\n`), ['packages/worker/src/vault.ts: do not turn off kioku/no-narrative-comment or an eslint-comments rule in a comment. Delete the narrative comment, or give it a source URL.'])
     })
   }
+
+  it('refuses the directive in the files of this check', () => {
+    for (const file of ['scripts/check-repo.mjs', 'scripts/check-repo.test.mjs'])
+      assert.equal(checkSuppressions([file], () => `/* eslint-disable ${rule} */\n// Builds the tree.\n`).length, 1, file)
+  })
 
   it('allows a directive for another rule', () => {
     assert.deepEqual(checkSuppressions(['packages/worker/src/vault.ts'], () => '// eslint-disable-next-line no-control-regex -- git refuses it\n'), [])
