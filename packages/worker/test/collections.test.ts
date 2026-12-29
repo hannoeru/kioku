@@ -566,6 +566,24 @@ describe('collection notes are read-only', () => {
       refs: [id],
     })
     expect(unchanged.notes[0]).toMatchObject({ version: 1, status: 'active' })
+
+    expect(await ok(send(connection, 'POST', '/api/collections/handbook/remove', {
+      paths: ['onboarding/first-week.md'],
+    }))).toEqual({ archived: 1 })
+    const unarchived = await tool(connection, 'memory_forget', {
+      ids: [id],
+      mode: 'unarchive',
+      reason: 'test',
+    })
+    expect(unarchived.isError).toBeFalsy()
+    expect(unarchived.structuredContent).toMatchObject({
+      status: 'done',
+      mode: 'unarchive',
+      results: [
+        { id, result: 'refused', message: refusal },
+      ],
+    })
+    expect(text(unarchived)).toContain(`${id}: refused. ${refusal}`)
   })
 
   it('answers 409 with the collection message to a dashboard edit, forget and unarchive', async () => {
