@@ -22,8 +22,11 @@ it('refuses a RegExp built from a string in a Vue file', async () => {
   const eslint = new ESLint()
   const config = await eslint.calculateConfigForFile('packages/dashboard/src/App.vue')
   assert.equal(config.rules['no-restricted-syntax']?.[0], 2, 'packages/dashboard/src/App.vue')
-  const [result] = await eslint.lintText('<script setup lang="ts">\nconst pattern = "a+"\nconst re = new RegExp(pattern)\n</script>\n\n<template>\n  <p>{{ re }}</p>\n</template>\n', { filePath: 'packages/dashboard/src/Probe.vue' })
-  assert.equal(result.messages.some(message => message.ruleId === 'no-restricted-syntax'), true)
+  assert.equal(config.rules['vue/no-restricted-syntax']?.[0], 2, 'packages/dashboard/src/App.vue')
+  const [script] = await eslint.lintText('<script setup lang="ts">\nconst pattern = "a+"\nconst re = new RegExp(pattern)\n</script>\n\n<template>\n  <p>{{ re }}</p>\n</template>\n', { filePath: 'packages/dashboard/src/Probe.vue' })
+  assert.equal(script.messages.some(message => message.ruleId === 'no-restricted-syntax'), true)
+  const [template] = await eslint.lintText('<script setup lang="ts">\nconst p = \'a+\'\n</script>\n\n<template>\n  <p :title="String(new RegExp(p))">\n    x\n  </p>\n</template>\n', { filePath: 'packages/dashboard/src/Probe.vue' })
+  assert.equal(template.messages.some(message => message.ruleId === 'vue/no-restricted-syntax'), true)
 })
 
 it('keeps no-alert on Vue files except the editor confirm', async () => {
@@ -32,6 +35,12 @@ it('keeps no-alert on Vue files except the editor confirm', async () => {
   const edit = await eslint.calculateConfigForFile('packages/dashboard/src/pages/note/edit.vue')
   assert.equal(app.rules['no-alert']?.[0], 2, 'packages/dashboard/src/App.vue')
   assert.equal(edit.rules['no-alert']?.[0] ?? 0, 0, 'packages/dashboard/src/pages/note/edit.vue')
+  const [alert] = await eslint.lintText('<script setup lang="ts">\nconst ready = true\n</script>\n\n<template>\n  <button @click="alert(1)">\n    {{ ready }}\n  </button>\n</template>\n', { filePath: 'packages/dashboard/src/Probe.vue' })
+  assert.equal(alert.messages.some(message => message.ruleId === 'vue/no-restricted-syntax'), true)
+  const [confirm] = await eslint.lintText('<script setup lang="ts">\nconst ready = true\n</script>\n\n<template>\n  <button @click="window.confirm(\'Leave?\')">\n    {{ ready }}\n  </button>\n</template>\n', { filePath: 'packages/dashboard/src/pages/note/edit.vue' })
+  assert.equal(confirm.messages.some(message => message.ruleId === 'vue/no-restricted-syntax'), false)
+  const [editAlert] = await eslint.lintText('<script setup lang="ts">\nconst ready = true\n</script>\n\n<template>\n  <button @click="alert(1)">\n    {{ ready }}\n  </button>\n</template>\n', { filePath: 'packages/dashboard/src/pages/note/edit.vue' })
+  assert.equal(editAlert.messages.some(message => message.ruleId === 'vue/no-restricted-syntax'), true)
 })
 
 it('reports a narrative comment in a Vue script and a Vue template', async () => {

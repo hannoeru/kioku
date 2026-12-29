@@ -23,6 +23,31 @@ const handWrittenContractEnum = {
   message: 'Do not spell enum values by hand in the API contract. Import the tuple from vault/inputs.ts or vault/model.ts (or the module that owns the value, such as auth/scopes.ts) and pass it to z.enum, so the contract and the vault accept the same values.',
 }
 
+const vueRestrictedDefaults = ['DebuggerStatement', 'LabeledStatement', 'WithStatement']
+
+function dialogCalls(name) {
+  return [
+    {
+      selector: `CallExpression[callee.name='${name}']`,
+      message: `Do not call ${name}(). Use a visible control instead of a browser dialog.`,
+    },
+    {
+      selector: `CallExpression[callee.object.name='window'][callee.property.name='${name}']`,
+      message: `Do not call window.${name}(). Use a visible control instead of a browser dialog.`,
+    },
+  ]
+}
+
+const vueDialogCalls = [
+  ...dialogCalls('alert'),
+  ...dialogCalls('confirm'),
+  ...dialogCalls('prompt'),
+]
+const vueDialogCallsExceptConfirm = [
+  ...dialogCalls('alert'),
+  ...dialogCalls('prompt'),
+]
+
 export default antfu({
   vue: true,
   ignores: [
@@ -86,11 +111,23 @@ export default antfu({
   files: ['**/*.vue'],
   rules: {
     'antfu/reasonable-newline': 'off',
+    'vue/no-restricted-syntax': [
+      'error',
+      ...vueRestrictedDefaults,
+      regExpFromString,
+      ...vueDialogCalls,
+    ],
   },
 }, {
   files: ['packages/dashboard/src/pages/note/edit.vue'],
   rules: {
     'no-alert': 'off',
+    'vue/no-restricted-syntax': [
+      'error',
+      ...vueRestrictedDefaults,
+      regExpFromString,
+      ...vueDialogCallsExceptConfirm,
+    ],
   },
 }, {
   files: ['scripts/*.test.mjs'],
