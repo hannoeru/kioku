@@ -10,7 +10,7 @@ import { callerFrom } from './access'
 import { serverInstructions } from './instructions'
 import { createKiokuServer } from './server'
 
-/** The requests whose result carries the server instructions: `initialize` (2025 protocol) and `server/discover` (2026 protocol). https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle */
+/** The requests whose result carries the server instructions: `initialize` (2025 protocol) and `server/discover` (2026 protocol). https://github.com/hannoeru/kioku/blob/main/CONTEXT.md */
 const instructionMethods = new Set(['initialize', 'server/discover'])
 
 async function wantsInstructions(request: Request): Promise<boolean> {

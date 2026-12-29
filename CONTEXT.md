@@ -9,7 +9,7 @@
 - **Observation**: a body line `- [category] text #tag`.
 - **Link** (relation): a body line `- relation [[Target]]`. A link with no matching note is an unresolved wikilink.
 - **Folders view**: the folder tree on the Notes page and the `GET /api/v1/folders` data that group matching notes by path, with collection roots marked. It shows at most 5,000 notes in the chosen sort order.
-- **Graph**: the dashboard page and the `GET /api/v1/graph` data that show notes as nodes and links as edges. It shows at most 5,000 notes, the most linked first.
+- **Graph**: the dashboard page and the `GET /api/v1/graph` data that show notes as nodes and links as edges. It shows at most 5,000 notes, the most linked first, and `truncated` tells that it left some out. Two notes have at most one edge in each direction, and a link from a note to itself is not an edge. With `include_unresolved`, `unresolved` lists each link target without a note and the shown notes that link to it.
 - **Local graph**: the graph of one note and the notes within 1 to 3 links of it.
 - **Chunk**: a part of a note body that gets one embedding. The vault keeps the chunk vector in the `chunks` row.
 - **Line range**: a part of a note body that `memory_read` returns, from `from_line` (1-based) for at most `max_lines` lines. The result gives the returned range and the line count of the whole body.

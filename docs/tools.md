@@ -149,6 +149,7 @@ Returns the identity of the connection and the state of the vault. Annotations: 
 - `waiting_for_vectors` counts the notes that get vectors (not `task` and not archived) whose chunk vectors are missing or older than the note. Semantic search cannot find them until the Queue embeds them. It is the same test as the nightly reconcile.
 - `collections` lists the collections with their description and file count. Their notes have the path `<name>/…` and are read-only.
 - The tool makes one vault call.
+- `GET /api/v1/status` gives the dashboard the same `notes`, `waiting_for_vectors` and `collections`. Each collection there also has `updated_at`, the time of its last create, sync or description change.
 
 ## Resources
 

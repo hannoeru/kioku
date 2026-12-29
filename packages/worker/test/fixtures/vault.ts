@@ -22,7 +22,7 @@ export function openVault(): DurableObjectStub<VaultDurableObject> {
   return vaultStub(env)
 }
 
-/** An abort would reset the vault, but workerd on Linux logs each abort as an uncaught outputGateBroken exception. https://github.com/hannoeru/kioku/blob/main/AGENTS.md */
+/** An abort would reset the vault, but workerd on Linux logs each abort as an uncaught outputGateBroken exception. https://github.com/hannoeru/kioku/blob/main/eslint.config.js */
 export async function emptyVault(): Promise<void> {
   await runInDurableObject(vaultStub(env), async (_instance, state) => {
     await state.storage.deleteAll()

@@ -69,7 +69,7 @@ export { CONSENT_PATH, consentDecisionBody, RECOVER_PATH, recoverBody, SIGN_IN_E
 
 export type { SnapshotKind, SnapshotSummary } from '../../ops/snapshot'
 
-/** GET /api/v1/graph returns matching notes as nodes and the links between them as edges, without duplicates or self links. `status` is one status or a comma-separated list. Above GRAPH_NODES_MAX notes the most linked stay and `truncated` is true. `unresolved` lists each link target without a note and the returned notes that link to it. https://github.com/hannoeru/kioku/blob/main/CONTEXT.md */
+/** GET /api/v1/graph returns matching notes as nodes and the links between them as edges, without duplicates or self links. Above GRAPH_NODES_MAX notes the most linked stay and `truncated` is true. `unresolved` lists each link target without a note and the returned notes that link to it. https://github.com/hannoeru/kioku/blob/main/CONTEXT.md */
 export const graphQuery = z.strictObject({
   status: z.string().transform(value => value.split(',').filter(Boolean)).pipe(z.array(noteStatusSchema).min(1)).optional(),
   type: noteTypeSchema.optional(),
@@ -187,7 +187,6 @@ export interface CreateTokenResponse {
   record: TokenSummary
 }
 
-/** DELETE /api/v1/clients/:clientId revokes every grant of the client and records it as revoked. https://github.com/hannoeru/kioku/blob/main/docs/tokens.md */
 export interface ClientSummary {
   clientId: string
   clientName: string | null
@@ -227,7 +226,6 @@ export interface HealthResponse {
   last_snapshot_at: string | null
 }
 
-/** GET /api/v1/export is application/zip, the same file as the PAT endpoint /api/export. POST /api/v1/import uses the session; POST /api/import uses a personal access token with memory:write. A batch is at most IMPORT_BATCH_FILES files and IMPORT_REQUEST_MAX_BYTES of JSON. A file larger than IMPORT_FILE_MAX_BYTES is skipped as invalid. The server detects Kioku note files, basic-memory notes or plain Obsidian notes. https://github.com/hannoeru/kioku/blob/main/docs/cli.md */
 export const IMPORT_BATCH_FILES = 50
 export const IMPORT_FILE_MAX_BYTES = 128 * 1024
 export const IMPORT_REQUEST_MAX_BYTES = 8 * 1024 * 1024
@@ -255,8 +253,8 @@ export interface CreateSnapshotResponse {
   snapshot: SnapshotSummary
 }
 
-/** GET /api/v1/backups is the backup settings and the GitHub backup state. `set_up` is false when the Worker has no GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY. PATCH /api/v1/backups returns BackupsResponse; `github: null` stops the GitHub backup. POST /api/v1/backups/github runs one backup now and answers 409 when it is not set up, has no repository or is already running. https://github.com/hannoeru/kioku/blob/main/docs/backups.md */
 export type { BackupSettings, GithubBackupRun, GithubBackupStatus, GithubTarget, SnapshotRetention } from '../../vault/settings'
+/** GET /api/v1/backups is the backup settings and the GitHub backup state. `set_up` is false when the Worker has no GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY. PATCH /api/v1/backups returns BackupsResponse; `github: null` stops the GitHub backup. POST /api/v1/backups/github runs one backup now and answers 409 when it is not set up, has no repository or is already running. https://github.com/hannoeru/kioku/blob/main/docs/backups.md */
 export interface BackupsResponse {
   settings: BackupSettings
   /** The first quarter hour at which the nightly job runs with these settings. https://github.com/hannoeru/kioku/blob/main/docs/backups.md */
