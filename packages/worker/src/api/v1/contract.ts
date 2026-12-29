@@ -249,7 +249,7 @@ export interface ImportResult {
 
 export { FOLDERS_NOTES_MAX } from '../../vault/folders'
 export { GRAPH_NODES_MAX } from '../../vault/graph'
-/** GET /api/v1/snapshots lists every snapshot in R2, newest first. A nightly snapshot is `<YYYY-MM-DD>.zip`; a snapshot from POST /snapshots is `<YYYY-MM-DD>T<HHMMSS>Z.zip`. GET /api/v1/snapshots/:name returns application/zip as an attachment. POST /api/v1/snapshots answers 201. https://github.com/hannoeru/kioku/blob/main/docs/backups.md */
+/** GET /api/v1/snapshots lists every snapshot in R2, newest first. A nightly snapshot is `<YYYY-MM-DD>.zip`; a snapshot from POST /api/v1/snapshots is `<YYYY-MM-DD>T<HHMMSS>Z.zip`. GET /api/v1/snapshots/:name returns application/zip as an attachment. POST /api/v1/snapshots answers 201. https://github.com/hannoeru/kioku/blob/main/docs/backups.md */
 export interface SnapshotsResponse {
   snapshots: SnapshotSummary[]
 }
