@@ -94,6 +94,10 @@ const narrative = [
 ruleTester.run('no-narrative-comment', kioku.rules['no-narrative-comment'], {
   valid: [
     `// See https://developers.cloudflare.com/queues/platform/limits/\nconst max = 100`,
+    `// https://github.com/cloudflare/workerd/blob/main/src/workerd/api/queue.h\nconst max = 100`,
+    `// https://github.com/hannoeru/kioku/issues/42\nconst max = 100`,
+    `// https://github.com/hannoeru/kioku-example/blob/main/README.md\nconst max = 100`,
+    `// https://github.com/hannoeru/kioku/blob/main/CONTEXT.md https://www.rfc-editor.org/rfc/rfc9110\nconst max = 100`,
     `// eslint-disable-next-line no-console\nconsole.log(1)`,
     `console.log(1) // eslint-disable-line no-console`,
     `/* eslint-disable no-console */\nconsole.log(1)\n/* eslint-enable no-console */`,
@@ -116,5 +120,10 @@ ruleTester.run('no-narrative-comment', kioku.rules['no-narrative-comment'], {
     { code: `/* Builds the tree. */\nfunction build() {}`, errors: narrative },
     { code: `// TODO: fix later\nconst x = 1`, errors: narrative },
     { code: `// This comment mentions eslint-disable.\nconst x = 1`, errors: narrative },
+    {
+      code: `/** Otherwise the save keeps the old if_version. https://github.com/hannoeru/kioku/blob/main/packages/dashboard/test/journeys.test.ts */\nconst x = 1`,
+      errors: narrative,
+    },
+    { code: `// See https://github.com/hannoeru/kioku/tree/main/docs\nconst x = 1`, errors: narrative },
   ],
 })
