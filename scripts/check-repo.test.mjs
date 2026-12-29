@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import path from 'node:path'
 import process from 'node:process'
 import { describe, it } from 'node:test'
-import { checkDashboardHtml, checkPackageJson, checkSecretRulesDocumented, checkSecrets, checkWorkerConfig, checkWorkflowPermissions, stripComments } from './check-repo.mjs'
+import { checkDashboardHtml, checkPackageJson, checkSecretRulesDocumented, checkSecrets, checkSuppressionFlags, checkWorkerConfig, checkWorkflowPermissions, stripComments } from './check-repo.mjs'
 
 describe('checkPackageJson', () => {
   it('passes exact versions and workspace:*', () => {
@@ -333,6 +333,51 @@ it('uses only functions declared in the public TypeScript API', () => {
   const publicFunctions = new Set(Array.from(declarations.matchAll(/^ {4}function (\w+)(?:\(|<)/gm), match => match[1]))
   const calls = new Set(Array.from(source.matchAll(/\bts\.(\w+)\s*\(/g), match => match[1]))
   assert.deepEqual([...calls].filter(name => !publicFunctions.has(name)), [])
+})
+
+describe('checkSuppressionFlags', () => {
+  const workflow = '.github/workflows/probe.yml'
+  const checkScript = script => checkSuppressionFlags(['packages/cli/package.json'], () => JSON.stringify({
+    scripts: { lint: script },
+  }))
+  const checkWorkflow = yaml => checkSuppressionFlags([workflow], () => yaml)
+
+  for (const [flag, command] of [
+    ['--suppressions-location', 'eslint . --suppressions-location lint-baseline.json'],
+    ['--suppressions-location', 'eslint . --suppressions-location=lint-baseline.json'],
+    ['--suppress-all', 'eslint . --suppress-all'],
+    ['--suppress-rule', 'eslint . --suppress-rule kioku/no-narrative-comment'],
+    ['--suppress-rule', 'eslint . --suppress-rule=kioku/no-narrative-comment'],
+  ]) {
+    it(`refuses \`${command}\` in a package.json script`, () => {
+      assert.deepEqual(checkScript(command), [`packages/cli/package.json: remove \`${flag}\` from the script \`lint\`. Fix each ESLint error at its line instead of moving it to a baseline file.`])
+    })
+
+    it(`refuses \`${command}\` in a workflow`, () => {
+      assert.deepEqual(checkWorkflow(`jobs:\n  check:\n    steps:\n      - run: ${command}\n`), [`${workflow}: remove \`${flag}\`. Fix each ESLint error at its line instead of moving it to a baseline file.`])
+    })
+  }
+
+  it('refuses a flag at the start of a line in a multi-line run step', () => {
+    assert.equal(checkWorkflow('jobs:\n  check:\n    steps:\n      - run: |\n          pnpm exec eslint . \\\n          --suppress-all\n').length, 1)
+  })
+
+  it('names each flag of a command once', () => {
+    const failures = checkScript('eslint . --suppress-all --suppressions-location a.json && eslint docs --suppress-all')
+    assert.deepEqual(failures.map(failure => failure.match(/remove `([^`]+)`/)[1]), ['--suppress-all', '--suppressions-location'])
+  })
+
+  it('passes other ESLint flags, a flag in a workflow comment and a package.json without scripts', () => {
+    assert.deepEqual(checkScript('eslint . --fix --prune-suppressions'), [])
+    assert.deepEqual(checkWorkflow('# eslint --suppress-all\njobs:\n  check:\n    steps:\n      - run: pnpm lint\n'), [])
+    assert.deepEqual(checkSuppressionFlags(['package.json'], () => '{}'), [])
+  })
+
+  it('reads only package.json files and workflow files', () => {
+    assert.deepEqual(checkSuppressionFlags(['docs/workflow.yml', '.github/dependabot.yml', 'scripts/not-package.json'], () => {
+      throw new Error('read')
+    }), [])
+  })
 })
 
 describe('checkWorkflowPermissions', () => {

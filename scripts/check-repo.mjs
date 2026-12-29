@@ -238,6 +238,30 @@ export function checkDashboardHtml(files, read) {
     .map(file => `${file}: do not render HTML from a string. Note text is untrusted: build the page from the Markdown syntax tree, as packages/dashboard/src/components/notes/MarkdownBody.ts does.`)
 }
 
+const suppressionFlag = /--suppress(?:ions-location|-all|-rule)(?![\w-])/g
+
+function suppressionFlags(text) {
+  return new Set(text.match(suppressionFlag))
+}
+
+export function checkSuppressionFlags(files, read) {
+  const failures = []
+  const fix = 'Fix each ESLint error at its line instead of moving it to a baseline file.'
+  for (const file of files) {
+    if (path.posix.basename(file) === 'package.json') {
+      for (const [name, script] of Object.entries(JSON.parse(read(file)).scripts ?? {})) {
+        for (const flag of suppressionFlags(script))
+          failures.push(`${file}: remove \`${flag}\` from the script \`${name}\`. ${fix}`)
+      }
+    }
+    else if (/^\.github\/workflows\/[^/]+\.ya?ml$/.test(file)) {
+      for (const flag of suppressionFlags(JSON.stringify(parseYaml(read(file)))))
+        failures.push(`${file}: remove \`${flag}\`. ${fix}`)
+    }
+  }
+  return failures
+}
+
 function grantsContents(permissions) {
   if (permissions === undefined || permissions === null)
     return true
@@ -314,6 +338,7 @@ function main() {
   }
   const failures = [
     ...files.filter(file => file.endsWith('package.json')).flatMap(file => checkPackageJson(file, JSON.parse(read(file)))),
+    ...checkSuppressionFlags(files, read),
     ...checkWorkerConfig(files, read),
     ...checkSecrets(files, read, isIgnored),
     ...checkDashboardHtml(files, read),
