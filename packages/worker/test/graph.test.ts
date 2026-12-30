@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { GRAPH_NODES_MAX } from '../src/vault/graph'
 import { origin } from './fixtures/mcp'
 import { api, dashboard, sessionBrowser } from './fixtures/session'
-import { actor, created, derive, note, openVault, rejection } from './fixtures/vault'
+import { actor, created, derive, holdJobs, note, openVault, rejection } from './fixtures/vault'
 
 type Stub = DurableObjectStub<VaultDurableObject>
 
@@ -15,6 +15,7 @@ async function linked(vault: Stub, title: string, body: string, extra: Parameter
 }
 
 async function seed(vault: Stub) {
+  await holdJobs(vault)
   const old = await linked(vault, 'Old design', 'Replaced.', { type: 'decision', path: 'design/old' })
   const queues = await linked(vault, 'Queues', 'Mirror writes.', { type: 'project', path: 'infra/queues' })
   const kioku = await linked(vault, 'Kioku', [
