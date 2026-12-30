@@ -17,7 +17,7 @@ export const originArg = {
 
 const jsonArg = { type: 'boolean', description: 'Print the structured result as JSON.' } as const
 
-// citty keeps only the last value of a repeated flag, so repeated flags are read from the raw arguments in order.
+/** citty keeps only the last value of a repeated flag, so this reads repeated flags from the raw arguments in order. https://github.com/unjs/citty */
 export function flagValues(rawArgs: string[], names: readonly string[]): { name: string, value: string }[] {
   const values: { name: string, value: string }[] = []
   for (let index = 0; index < rawArgs.length; index++) {

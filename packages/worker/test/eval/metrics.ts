@@ -26,7 +26,7 @@ export interface ModeReport {
   negative: NegativeScore
 }
 
-// Every third query of each kind, for checks that the ranking was not tuned on.
+/** Every third query of each kind, for checks that the ranking was not tuned on. https://github.com/hannoeru/kioku/blob/main/docs/eval.md */
 export function holdOut(all: EvalQuery[]): { tune: EvalQuery[], heldOut: EvalQuery[] } {
   const seen = new Map<QueryKind, number>()
   const tune: EvalQuery[] = []
@@ -117,7 +117,6 @@ export function baselineOf(reports: Record<string, ModeReport>): Baseline {
   ]))
 }
 
-// Each recall@5 and MRR of `current` that is below the same value of `baseline`, as `mode kind metric current < baseline`.
 export function belowBaseline(current: Baseline, baseline: Baseline): string[] {
   const drops: string[] = []
   for (const [mode, expected] of Object.entries(baseline)) {

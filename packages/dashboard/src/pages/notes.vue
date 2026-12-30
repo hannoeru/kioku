@@ -144,7 +144,6 @@ function setView(next: NotesView) {
     router.replace({ name: 'notes', query })
 }
 
-// On the edit page, arrow keys belong to the form controls.
 function step(offset: 1 | -1) {
   if (route.name === 'note-edit')
     return

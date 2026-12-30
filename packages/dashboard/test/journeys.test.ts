@@ -248,6 +248,51 @@ describe('dashboard journeys', () => {
     })
   })
 
+  it('moves the edit base to the version of its own save, so a second save does not conflict', async () => {
+    const saved = note({ version: 3, body: 'First edit.\n' })
+    const server = new FakeServer()
+      .on(`GET ${notePath}`, {
+        note: note(),
+      })
+      .on(`GET ${notePath}`, { note: saved })
+      .on(`PATCH ${notePath}`, {
+        status: 'updated',
+        id: noteId,
+        version: 3,
+        path: saved.path,
+      })
+      .on(`PATCH ${notePath}`, {
+        status: 'updated',
+        id: noteId,
+        version: 4,
+        path: saved.path,
+      })
+    const app = await open(`/notes/${noteId}/edit`, server)
+
+    await app.wrapper.find('textarea').setValue('First edit.\n')
+    await app.wrapper.find('form[aria-label="Edit note"]').trigger('submit')
+    await vi.waitFor(() => expect(server.callsTo(`GET ${notePath}`)).toHaveLength(2))
+    await settle()
+
+    await app.wrapper.find('textarea').setValue('Second edit.\n')
+    await app.wrapper.find('form[aria-label="Edit note"]').trigger('submit')
+    await vi.waitFor(() => expect(server.callsTo(`PATCH ${notePath}`)).toHaveLength(2))
+    expect(server.callsTo(`PATCH ${notePath}`).map(call => call.body)).toEqual([
+      {
+        if_version: 2,
+        ops: [
+          { op: 'find_replace', find: 'Durable Objects hold the vault.\n', replace: 'First edit.\n' },
+        ],
+      },
+      {
+        if_version: 3,
+        ops: [
+          { op: 'find_replace', find: 'First edit.\n', replace: 'Second edit.\n' },
+        ],
+      },
+    ])
+  })
+
   it('lists the changed fields on a conflict and saves only the owner\'s changes over the newer version', async () => {
     const current = note({
       version: 3,

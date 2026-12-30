@@ -7,7 +7,7 @@ import { snapshotTables } from './model'
 
 export const SNAPSHOT_FORMAT = 1
 export const SNAPSHOT_PREFIX = 'snapshots/'
-// R2 needs every part but the last to be at least 5 MiB and all of the same size.
+/** R2 needs every part but the last to be at least 5 MiB and all of the same size. https://developers.cloudflare.com/r2/api/workers/workers-multipart-usage/ */
 export const PART_BYTES = 8 * 1024 * 1024
 
 export interface SnapshotManifest {

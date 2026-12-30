@@ -19,7 +19,7 @@ export interface Derived {
   links: Link[]
 }
 
-// The vault's applyDerived schema enforces these limits; extraction stops at them so that every body gives valid input.
+/** The vault's applyDerived schema enforces these limits; extraction stops at them so that every body gives valid input. https://github.com/hannoeru/kioku/blob/main/packages/worker/src/vault/inputs.ts */
 export const DERIVED_LIMITS = {
   items: 10_000,
   label: 1000,

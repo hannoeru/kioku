@@ -167,6 +167,20 @@ describe('unarchive over REST', () => {
     expect(missing.status).toBe(404)
     expect((await api(session, path, { method: 'POST', body: {} })).status).toBe(400)
   })
+
+  it('answers 200 with status conflict and the current note for a stale if_version', async () => {
+    const session = await dashboard()
+    const { id } = await archived(openVault(), `REST stale ${crypto.randomUUID().slice(0, 8)}`)
+    const stale = await api(session, `/notes/${id}/unarchive`, {
+      method: 'POST',
+      body: { if_version: 1 },
+    })
+    expect(stale.status).toBe(200)
+    expect(await stale.json()).toMatchObject({
+      status: 'conflict',
+      current: { id, version: 2, status: 'archived' },
+    })
+  })
 })
 
 describe('memory_forget mode unarchive', () => {

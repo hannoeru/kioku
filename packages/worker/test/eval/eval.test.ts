@@ -15,7 +15,7 @@ import { baselineOf, belowBaseline, holdOut, modeReport, modeTable, negativeTabl
 import { queries } from './queries'
 import { lex, vec } from './types'
 
-// keyword and vector are one lex or one vec item of the query text, hybrid is the plain query, typed is the fixed searches of the query.
+/** keyword and vector are one lex or one vec item of the query text, hybrid is the plain query, typed is the fixed searches of the query. https://github.com/hannoeru/kioku/blob/main/docs/eval.md */
 const searchInputs: Record<string, (query: EvalQuery) => Record<string, unknown>> = {
   keyword: query => ({
     searches: [

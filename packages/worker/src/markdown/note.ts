@@ -20,7 +20,7 @@ type JsonLeaf = string | number | boolean | null
 type Json1 = JsonLeaf | JsonLeaf[] | { [key: string]: JsonLeaf }
 type Json2 = JsonLeaf | Json1[] | { [key: string]: Json1 }
 type Json3 = JsonLeaf | Json2[] | { [key: string]: Json2 }
-// A recursive JSON type through the Durable Object RPC stub types fails with TS2589, so the static type stops four levels deep. Deeper runtime values stay intact.
+/** A recursive JSON type through the Durable Object RPC stub types fails with TS2589, so the static type stops four levels deep. Deeper runtime values stay intact. https://github.com/microsoft/TypeScript/issues/34933 */
 export type JsonValue = JsonLeaf | Json3[] | { [key: string]: Json3 }
 
 export const jsonSchema = z.json() as z.ZodType<JsonValue>

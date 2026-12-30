@@ -119,7 +119,7 @@ export interface ExportPage {
 const EXPORT_PAGE_BYTES = 4 * 1024 * 1024
 const EXPORT_BATCH = 50
 const REINDEX_BATCH = 100
-// Cloudflare Queues takes at most 100 messages in one sendBatch.
+/** Cloudflare Queues takes at most 100 messages in one sendBatch. https://developers.cloudflare.com/queues/platform/limits/ */
 const SEND_BATCH_MAX = 100
 const RECONCILE_BATCH = 200
 const LAST_SNAPSHOT_KEY = 'ops:last_snapshot_at'
@@ -298,7 +298,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     ])
   }
 
-  // A forget or un-archive reason goes into the audit summary and the tombstone, so a secret in it fails the call.
+  /** A forget or un-archive reason goes into the audit summary and the tombstone, so a secret in it fails the call. https://github.com/hannoeru/kioku/blob/main/docs/secret-scanning.md */
   private rejectReason(actor: Actor, op: RejectedOp, noteId: string | null, reason: string | undefined): void {
     const rejected = reason === undefined
       ? undefined
@@ -711,8 +711,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     }
   }
 
-  // An archived note becomes active again as a new version. Its path is still its own, because a path is unique over every
-  // status. A superseded note stays out: the note that replaced it is the current one.
+  /** An archived note becomes active again as a new version. Its path is still its own, because a path is unique over every status. A superseded note stays out: the note that replaced it is the current one. https://github.com/hannoeru/kioku/blob/main/docs/tools.md */
   async unarchive(actor: Actor, input: UnarchiveInput): Promise<UnarchiveResult> {
     const who = parse(actorSchema, actor)
     const { id, if_version, reason } = parse(unarchiveInputSchema, input)
