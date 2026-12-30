@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { parse } from '@vue/compiler-sfc'
@@ -262,6 +262,28 @@ export function checkWorkflowPermissions(files, read) {
   return failures
 }
 
+const flagCheckFiles = new Set(['scripts/check-repo.mjs', 'scripts/check-repo.test.mjs'])
+const sourceFile = /\.(?:vue|[cm]?[jt]s|[jt]sx)$/
+const directiveComments = /\/\*\s*eslint(?:-disable(?:-next-line|-line)?)?\s[^*]*(?:\*(?!\/)[^*]*)*\*\/|\/\/\s*eslint-disable[^\n]*|<!--\s*eslint-disable[^>]*-->/g
+
+export function checkSuppressions(files, read) {
+  const failures = []
+  for (const file of files) {
+    if (path.posix.basename(file) === 'eslint-suppressions.json') {
+      failures.push(`${file}: do not suppress narrative comments. Delete the comment, encode the constraint in the code, or keep a comment with a source URL, then delete this file.`)
+      continue
+    }
+    if (file.endsWith('.md'))
+      continue
+    const source = read(file)
+    if (!flagCheckFiles.has(file) && source.includes('--suppressions-location'))
+      failures.push(`${file}: do not pass --suppressions-location. Narrative comments are not suppressed.`)
+    if (sourceFile.test(file) && (source.match(directiveComments) ?? []).some(comment => /kioku\/no-narrative-comment|eslint-comments\//.test(comment)))
+      failures.push(`${file}: do not turn off kioku/no-narrative-comment or an eslint-comments rule in a comment. Delete the narrative comment, or give it a source URL.`)
+  }
+  return failures
+}
+
 export function checkSecretRulesDocumented(read) {
   const ids = [
     ...read('packages/worker/src/secrets/rules.ts').matchAll(/^\s+id: '([\w-]+)'/gm),
@@ -295,7 +317,7 @@ function main() {
   const files = [
     ...tracked,
     ...untracked,
-  ].filter(file => file && existsSync(path.join(root, file)))
+  ].filter(file => file && statSync(path.join(root, file), { throwIfNoEntry: false })?.isFile())
   const read = file => readFileSync(path.join(root, file), 'utf8')
   function isIgnored(file, trackedOnly = true) {
     try {
@@ -319,6 +341,7 @@ function main() {
     ...checkDashboardHtml(files, read),
     ...checkSecretRulesDocumented(read),
     ...checkWorkflowPermissions(files, read),
+    ...checkSuppressions(files, read),
   ]
   if (failures.length) {
     console.error(failures.join('\n'))

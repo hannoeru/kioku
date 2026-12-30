@@ -40,7 +40,6 @@ async function vaultWithChunks(chunks: number): Promise<{ stub: DurableObjectStu
   return { stub, ids }
 }
 
-// The rows that one search reads, counted with the cursors of the real searchNotes.
 function rowsRead(sql: SqlStorage, query?: Float32Array): number {
   const cursors: SqlStorageCursor<Record<string, SqlStorageValue>>[] = []
   const counting = {
@@ -64,7 +63,7 @@ function median(values: number[]): number {
   return sorted[Math.floor(sorted.length / 2)]!
 }
 
-// Writes 1,200 notes and 6,000 chunk vectors, so it runs only on request: pnpm bench:scan.
+/** Writes 1,200 notes and 6,000 chunk vectors, so it runs only on request: pnpm bench:scan. https://github.com/hannoeru/kioku/blob/main/package.json */
 describe.runIf(import.meta.env.MODE === 'bench')('vector scan cost', () => {
   for (const chunks of [1000, 5000]) {
     it(`reads each chunk row of the eligible notes once for ${chunks} chunks, and reports the time`, { timeout: 120_000 }, async () => {
@@ -73,7 +72,6 @@ describe.runIf(import.meta.env.MODE === 'bench')('vector scan cost', () => {
 
       const read = await runInDurableObject(stub, (_instance, state) => rowsRead(state.storage.sql, unitVector(query)))
       const keywordRead = await runInDurableObject(stub, (_instance, state) => rowsRead(state.storage.sql))
-      // One row for each chunk, plus at most two for each note: its row and a key probe.
       expect(read - keywordRead).toBeGreaterThanOrEqual(chunks)
       expect(read - keywordRead).toBeLessThanOrEqual(chunks + 2 * ids.length)
 

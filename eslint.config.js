@@ -23,10 +23,17 @@ const handWrittenContractEnum = {
   message: 'Do not spell enum values by hand in the API contract. Import the tuple from vault/inputs.ts or vault/model.ts (or the module that owns the value, such as auth/scopes.ts) and pass it to z.enum, so the contract and the vault accept the same values.',
 }
 
+const vueRestrictedDefaults = ['DebuggerStatement', 'LabeledStatement', 'WithStatement']
+
+const regExpInTemplate = {
+  selector: ':matches(Literal[regex], NewExpression[callee.name=\'RegExp\'], CallExpression[callee.name=\'RegExp\'])',
+  message: 'Do not write a regular expression in a Vue template, because regexp/no-super-linear-backtracking checks scripts only. Move it to the script.',
+}
+
 export default antfu({
+  vue: true,
   ignores: [
     '**/worker-configuration.d.ts',
-    'eslint-suppressions.json',
     '!.agents',
     '!.agents/**',
   ],
@@ -37,7 +44,7 @@ export default antfu({
     'antfu/no-top-level-await': 'off',
   },
 }, {
-  files: ['packages/*/src/**/*.ts'],
+  files: ['packages/*/src/**/*.{ts,vue}'],
   rules: {
     'no-restricted-syntax': ['error', ...antfuRestrictedSyntax, regExpFromString],
   },
@@ -75,12 +82,22 @@ export default antfu({
     'kioku/no-elapsed-time': 'error',
   },
 }, {
-  files: ['**/*.{ts,mts,cts,js,mjs,cjs}'],
+  files: ['**/*.{ts,mts,cts,js,mjs,cjs,vue}'],
   ignores: ['**/*.md/**'],
   plugins: { kioku },
   rules: {
     'kioku/no-detached-jsdoc': 'error',
     'kioku/no-narrative-comment': 'error',
+  },
+}, {
+  files: ['**/*.vue'],
+  rules: {
+    'antfu/reasonable-newline': 'off',
+    'vue/no-restricted-syntax': [
+      'error',
+      ...vueRestrictedDefaults,
+      regExpInTemplate,
+    ],
   },
 }, {
   files: ['scripts/*.test.mjs'],

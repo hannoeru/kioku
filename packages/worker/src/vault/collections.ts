@@ -143,7 +143,7 @@ export interface CollectionDeps extends VaultWriter {
 
 type FileOutcome = Omit<CollectionFileResult, 'path'>
 
-// Other requests can run during each await, so each transaction checks again that the collection exists.
+/** Other requests can run during each await, so each transaction checks again that the collection exists. https://developers.cloudflare.com/durable-objects/best-practices/rules-of-durable-objects/ */
 export class CollectionSync {
   constructor(private readonly deps: CollectionDeps) {}
 

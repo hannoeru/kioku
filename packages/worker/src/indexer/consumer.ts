@@ -130,7 +130,7 @@ export async function handleIndexBatch(batch: MessageBatch<unknown>, deps: Index
   }))
 }
 
-// The vault validates RPC input and throws `invalid input: …`; the same job fails the same way on every retry.
+/** The vault validates RPC input and throws `invalid input: …`; the same job fails the same way on every retry. https://github.com/hannoeru/kioku/blob/main/packages/worker/src/vault.ts */
 function isRefusedInput(error: unknown): boolean {
   return error instanceof Error && error.message.startsWith('invalid input:')
 }

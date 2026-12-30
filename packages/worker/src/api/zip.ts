@@ -8,7 +8,7 @@ const LOCAL_HEADER = 0x04034B50
 const CENTRAL_HEADER = 0x02014B50
 const END_OF_CENTRAL_DIRECTORY = 0x06054B50
 const VERSION = 20
-// Host 3 (Unix): Info-ZIP unzip translates names of MS-DOS host entries from a DOS code page and ignores the UTF-8 flag.
+/** Host 3 (Unix): Info-ZIP unzip translates names of MS-DOS host entries from a DOS code page and ignores the UTF-8 flag. https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT */
 const VERSION_MADE_BY = (3 << 8) | VERSION
 const REGULAR_FILE_644 = 0o100644 << 16 >>> 0
 const UTF8_NAMES = 0x0800

@@ -33,7 +33,7 @@ export const titleSchema = z.string().trim().min(1).max(300)
 const tagSchema = z.string().trim().min(1).max(64).regex(/^[^\s"\\\x00-\x1F\x7F-\x9F]+$/, 'a tag has no whitespace, quotes or backslashes')
 export const tagsSchema = z.array(tagSchema).max(32)
 export const topicKeySchema = z.string().trim().min(1).max(200)
-// Spaces (U+0020 and the ideographic U+3000) are allowed inside a segment so that Obsidian file names keep their names. The refused characters are the ones Windows refuses in file names.
+/** Spaces (U+0020 and the ideographic U+3000) are allowed inside a segment so that Obsidian file names keep their names. The refused characters are the ones Windows refuses in file names. https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file */
 const refusedInSegment = /[\p{Cc}\\:*?"<>|]|[^\S \u3000]/u
 
 export const notePathSchema = z.string().max(300).refine(
