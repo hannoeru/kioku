@@ -404,17 +404,66 @@ describe('checkSuppressions', () => {
     assert.deepEqual(checkSuppressions(['packages/worker/eslint-suppressions.json'], read), ['packages/worker/eslint-suppressions.json: do not suppress narrative comments. Delete the comment, encode the constraint in the code, or keep a comment with a source URL, then delete this file.'])
   })
 
-  for (const file of [
-    'package.json',
-    '.github/workflows/ci.yml',
-    '.github/actions/lint/action.yml',
-    'mise.toml',
-    'scripts/lint.mjs',
-  ]) {
-    it(`refuses --suppressions-location in ${file}`, () => {
-      assert.deepEqual(checkSuppressions([file], () => 'eslint . --suppressions-location other.json'), [`${file}: do not pass --suppressions-location. Narrative comments are not suppressed.`])
+  const refusal = (file, flag) => `${file}: do not pass ${flag}. Fix each ESLint error at its line instead of suppressing it.`
+  const suppressionFlags = ['--suppressions-location', '--suppress-all', '--suppress-rule']
+
+  for (const flag of suppressionFlags) {
+    for (const [file, source] of [
+      [
+        'package.json',
+        JSON.stringify({
+          scripts: { lint: `eslint . ${flag}` },
+        }),
+      ],
+      ['.github/workflows/ci.yml', `jobs:\n  check:\n    steps:\n      - run: eslint . ${flag}\n`],
+      ['.github/workflows/ci.yaml', `jobs:\n  check:\n    steps:\n      - run: eslint . ${flag}\n`],
+      ['.github/actions/lint/action.yml', `runs:\n  using: composite\n  steps:\n    - run: eslint . ${flag}\n      shell: bash\n`],
+      ['mise.toml', `[tasks.lint]\nrun = "eslint . ${flag}"\n`],
+      ['scripts/lint.mjs', `execFileSync('eslint', ['.', '${flag}'])\n`],
+      ['scripts/lint.sh', `eslint . ${flag}\n`],
+    ]) {
+      it(`refuses ${flag} in ${file}`, () => {
+        assert.deepEqual(checkSuppressions([file], () => source), [
+          refusal(file, flag),
+        ])
+      })
+    }
+
+    for (const [form, source] of [
+      ['with =value', `eslint . ${flag}=value\n`],
+      ['after a line continuation', `eslint . \\\n${flag}\n`],
+      ['before a line continuation', `eslint . ${flag}\\\n  value\n`],
+      ['in a YAML comment', `# eslint ${flag}\njobs: {}\n`],
+    ]) {
+      it(`refuses ${flag} ${form}`, () => {
+        assert.deepEqual(checkSuppressions(['.github/workflows/ci.yml'], () => source), [
+          refusal('.github/workflows/ci.yml', flag),
+        ])
+      })
+    }
+
+    it(`passes a longer flag name that starts with ${flag}`, () => {
+      assert.deepEqual(checkSuppressions(['scripts/lint.sh'], () => `lint ${flag}-x ${flag}s ${flag}_x\n`), [])
+    })
+
+    it(`passes ${flag} in Markdown`, () => {
+      assert.deepEqual(checkSuppressions(['docs/lint.md'], () => `eslint . ${flag}\n`), [])
     })
   }
+
+  it('names each flag of a file once', () => {
+    assert.deepEqual(
+      checkSuppressions(['scripts/lint.sh'], () => 'eslint . --suppress-all --suppressions-location a.json\neslint docs --suppress-all\n'),
+      [
+        refusal('scripts/lint.sh', '--suppress-all'),
+        refusal('scripts/lint.sh', '--suppressions-location'),
+      ],
+    )
+  })
+
+  it('passes ESLint flags that create no baseline', () => {
+    assert.deepEqual(checkSuppressions(['package.json'], () => 'eslint . --fix --prune-suppressions --pass-on-unpruned-suppressions'), [])
+  })
 
   const rule = 'kioku/no-narrative-comment'
   const plugin = 'eslint-comments'
@@ -594,6 +643,19 @@ describe('check-repo CLI', () => {
       const result = repo.check()
       assert.equal(result.status, 1)
       assert.equal(result.stderr.trim(), `${message}\n\ncheck-repo: 1 failures.`)
+    })
+  }
+
+  for (const [file, source] of [
+    ['.github/workflows/lint.yaml', 'jobs:\n  check:\n    steps:\n      - run: eslint . --suppress-all\n'],
+    ['scripts/lint.mjs', 'execFileSync(\'eslint\', [\'.\', \'--suppress-all\'])\n'],
+  ]) {
+    it(`refuses an ESLint suppression flag in ${file}`, (t) => {
+      const repo = scratchRepo(t)
+      repo.write(file, source)
+      const result = repo.check()
+      assert.equal(result.status, 1)
+      assert.equal(result.stderr.trim(), `${file}: do not pass --suppress-all. Fix each ESLint error at its line instead of suppressing it.\n\ncheck-repo: 1 failures.`)
     })
   }
 
