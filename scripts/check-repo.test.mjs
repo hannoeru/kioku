@@ -32,6 +32,18 @@ describe('checkPackageJson', () => {
     })
   }
 
+  it('checks the target of an npm alias', () => {
+    assert.deepEqual(checkPackageJson('package.json', {
+      devDependencies: { 'typescript': 'npm:@typescript/typescript6@6.0.2', 'typescript-7': 'npm:typescript@7.1.2' },
+    }), [])
+    assert.match(checkPackageJson('package.json', {
+      devDependencies: { 'typescript-7': 'npm:typescript@^7.1.2' },
+    })[0], /Pin it to an exact version/)
+    assert.match(checkPackageJson('package.json', {
+      devDependencies: { schema: 'npm:valibot@1.0.0' },
+    })[0], /do not add valibot\. Use zod/)
+  })
+
   for (const version of ['workspace:0.0.0', 'workspace:^1']) {
     it(`requires workspace:* in place of ${version}`, () => {
       assert.match(checkPackageJson('packages/worker/package.json', {

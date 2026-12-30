@@ -8,6 +8,7 @@ import ts from 'typescript'
 import { parse as parseYaml } from 'yaml'
 
 const exactVersion = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-z-][0-9a-z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-z-][0-9a-z-]*))*)?(?:\+[0-9a-z-]+(?:\.[0-9a-z-]+)*)?$/i
+const npmAlias = /^npm:(@?[^@]+)@(.+)$/
 const dependencyFields = [
   'dependencies',
   'devDependencies',
@@ -35,7 +36,8 @@ export function checkPackageJson(file, json) {
   const failures = []
   const dir = path.posix.dirname(file)
   for (const field of dependencyFields) {
-    for (const [name, version] of Object.entries(json[field] ?? {})) {
+    for (const [key, specifier] of Object.entries(json[field] ?? {})) {
+      const [, name, version] = npmAlias.exec(specifier) ?? [undefined, key, specifier]
       if (field !== 'peerDependencies' && version !== 'workspace:*' && !exactVersion.test(version)) {
         const instruction = typeof version === 'string' && version.startsWith('workspace:')
           ? 'Use `workspace:*`, the only allowed workspace version.'
