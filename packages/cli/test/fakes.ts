@@ -24,7 +24,18 @@ export function ok(value: unknown): RunResult {
 }
 
 export function apiError(code: number, message = 'API error'): RunResult {
-  return { code: 1, stdout: '', stderr: `┌ APIError\n│ [${code}] ${message}\n└` }
+  const record = {
+    error: {
+      kind: 'api',
+      message,
+      status: 404,
+      errors: [
+        { code, message },
+      ],
+      messages: [],
+    },
+  }
+  return { code: 1, stdout: '', stderr: `\n${JSON.stringify(record)}\n` }
 }
 
 function toResult(reply: Reply): RunResult {

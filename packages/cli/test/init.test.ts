@@ -248,6 +248,6 @@ describe('init', () => {
     const f = fake()
     existingAccount(f)
     f.cf('workers secrets list', apiError(10000, 'Authentication error'))
-    await expect(init(f.session, baseOptions)).rejects.toThrow(/\[10000\]/)
+    await expect(init(f.session, baseOptions)).rejects.toThrow(/"code":10000/)
   })
 })

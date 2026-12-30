@@ -11,7 +11,7 @@ import { Browser } from './fixtures/http'
 import { testEnv } from './fixtures/mcp'
 import { nightlyTick } from './fixtures/nightly'
 import { api, dashboard } from './fixtures/session'
-import { actor, created, note, openVault } from './fixtures/vault'
+import { actor, created, holdJobs, note, openVault } from './fixtures/vault'
 
 let key: AppKey
 let github: FakeGitHub
@@ -165,6 +165,7 @@ describe('backup to GitHub', () => {
       'lantern',
     ]
     const vault = openVault()
+    await holdJobs(vault)
     const ids: string[] = []
     for (let index = 0; index < 40; index++) {
       const body = Array.from({ length: 9000 }, () => words[Math.floor(Math.random() * words.length)]).join(' ')
