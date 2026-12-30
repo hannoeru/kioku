@@ -2,7 +2,7 @@ import type { ExportManifest } from '../src/api/export'
 import { describe, expect, it } from 'vitest'
 import { parseNoteFile, renderNote } from '../src/markdown/note'
 import { call, oauthConnection, origin, patConnection } from './fixtures/mcp'
-import { actor, created, note, openVault } from './fixtures/vault'
+import { actor, created, holdJobs, note, openVault } from './fixtures/vault'
 import { readZip } from './fixtures/zip'
 
 const decoder = new TextDecoder()
@@ -107,6 +107,7 @@ describe('export endpoint', () => {
 
   it('pages through the vault, so a vault larger than one page exports each note once', async () => {
     const stub = openVault()
+    await holdJobs(stub)
     const body = 'The owner keeps long research notes here. '.repeat(1500)
     const ids: string[] = []
     for (let index = 0; index < 70; index++)
