@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import process from 'node:process'
 import { describe, it } from 'node:test'
@@ -341,7 +342,8 @@ describe('checkDashboardHtml', () => {
 
 it('uses only functions declared in the public TypeScript API', () => {
   const source = readFileSync(new URL('./check-repo.mjs', import.meta.url), 'utf8')
-  const declarations = readFileSync(new URL(import.meta.resolve('typescript/lib/typescript.d.ts')), 'utf8')
+  const { resolve } = createRequire(import.meta.resolve('typescript'))
+  const declarations = readFileSync(resolve('@typescript/old/lib/typescript.d.ts'), 'utf8')
   const publicFunctions = new Set(Array.from(declarations.matchAll(/^ {4}function (\w+)(?:\(|<)/gm), match => match[1]))
   const calls = new Set(Array.from(source.matchAll(/\bts\.(\w+)\s*\(/g), match => match[1]))
   assert.deepEqual([...calls].filter(name => !publicFunctions.has(name)), [])
