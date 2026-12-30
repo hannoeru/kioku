@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import process from 'node:process'
 import { describe, it } from 'node:test'
@@ -31,6 +32,18 @@ describe('checkPackageJson', () => {
       })[0], /Pin it to an exact version/)
     })
   }
+
+  it('checks the target of an npm alias', () => {
+    assert.deepEqual(checkPackageJson('package.json', {
+      devDependencies: { 'typescript': 'npm:@typescript/typescript6@6.0.2', 'typescript-7': 'npm:typescript@7.1.2' },
+    }), [])
+    assert.match(checkPackageJson('package.json', {
+      devDependencies: { 'typescript-7': 'npm:typescript@^7.1.2' },
+    })[0], /Pin it to an exact version/)
+    assert.match(checkPackageJson('package.json', {
+      devDependencies: { schema: 'npm:valibot@1.0.0' },
+    })[0], /do not add valibot\. Use zod/)
+  })
 
   for (const version of ['workspace:0.0.0', 'workspace:^1']) {
     it(`requires workspace:* in place of ${version}`, () => {
@@ -329,7 +342,8 @@ describe('checkDashboardHtml', () => {
 
 it('uses only functions declared in the public TypeScript API', () => {
   const source = readFileSync(new URL('./check-repo.mjs', import.meta.url), 'utf8')
-  const declarations = readFileSync(new URL(import.meta.resolve('typescript/lib/typescript.d.ts')), 'utf8')
+  const { resolve } = createRequire(import.meta.resolve('typescript'))
+  const declarations = readFileSync(resolve('@typescript/old/lib/typescript.d.ts'), 'utf8')
   const publicFunctions = new Set(Array.from(declarations.matchAll(/^ {4}function (\w+)(?:\(|<)/gm), match => match[1]))
   const calls = new Set(Array.from(source.matchAll(/\bts\.(\w+)\s*\(/g), match => match[1]))
   assert.deepEqual([...calls].filter(name => !publicFunctions.has(name)), [])
