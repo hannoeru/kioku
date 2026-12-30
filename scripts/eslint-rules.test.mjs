@@ -83,6 +83,19 @@ it('keeps generated files outside ESLint', async () => {
   }
 })
 
+it('requires the JSDoc rule in linted source files', async () => {
+  const eslint = new ESLint()
+  for (const file of [
+    'integrations/pi/index.ts',
+    'scripts/check-repo.mjs',
+    'packages/worker/src/api/v1/contract.ts',
+    'packages/dashboard/src/App.vue',
+  ]) {
+    const config = await eslint.calculateConfigForFile(file)
+    assert.equal(config.rules['kioku/no-detached-jsdoc']?.[0], 2, file)
+  }
+})
+
 RuleTester.describe = describe
 RuleTester.it = it
 
@@ -136,6 +149,122 @@ ruleTester.run('no-elapsed-time', kioku.rules['no-elapsed-time'], {
       errors: invalid,
     },
   ],
+})
+
+const detached = [
+  { messageId: 'detached' },
+]
+
+ruleTester.run('no-detached-jsdoc', kioku.rules['no-detached-jsdoc'], {
+  valid: [
+    `/** Lists the notes. */\nexport const listNotesQuery = {}`,
+    `/**\n * Lists the notes.\n *\n * In pages.\n */\nexport const listNotesQuery = {}`,
+    `/** Lists the notes. */ export const listNotesQuery = {}`,
+    `/** Lists the notes. */\n// eslint-disable-next-line no-undef\nexport const listNotesQuery = z.object({})`,
+    `class Vault {\n  /** Archives a note. */\n  archive() {}\n}`,
+    `/* @license MIT */\n\nexport const listNotesQuery = {}`,
+    `// https://example.com\n\nexport const listNotesQuery = {}`,
+    `/**/\n\nexport const listNotesQuery = {}`,
+    `/***/\n\nexport const listNotesQuery = {}`,
+  ],
+  invalid: [
+    { code: `/** Signs the owner out. */\n\nexport const listNotesQuery = {}`, errors: detached },
+    { code: `/** Signs the owner out. */\r\n\r\nexport const listNotesQuery = {}`, errors: detached },
+    { code: `/** Signs the owner out. */\n  \t\nexport const listNotesQuery = {}`, errors: detached },
+    { code: `/** Signs the owner out. */\n// https://example.com\n\nexport const listNotesQuery = {}`, errors: detached },
+    {
+      code: `/** Signs the owner out. */\n\n/** Lists the notes. */\nexport const listNotesQuery = {}`,
+      errors: [
+        { messageId: 'detached', line: 1 },
+      ],
+    },
+    { code: `class Vault {\n  /** Archives a note. */\n\n  archive() {}\n}`, errors: detached },
+    { code: `class Vault {\n  archive() {}\n  /** Archives a note. */\n}`, errors: detached },
+    { code: `export const listNotesQuery = {}\n/** Signs the owner out. */\n`, errors: detached },
+    { code: `/** Signs the owner out. */`, errors: detached },
+  ],
+})
+
+async function testerFor(file) {
+  const { languageOptions } = await new ESLint().calculateConfigForFile(file)
+  const { parser, parserOptions } = languageOptions
+  return new RuleTester({
+    languageOptions: { parser, parserOptions },
+  })
+}
+
+const doc = '/** Lists the notes. */'
+
+const typescriptTester = await testerFor('packages/worker/src/vault.ts')
+
+typescriptTester.run('no-detached-jsdoc in TypeScript', kioku.rules['no-detached-jsdoc'], {
+  valid: [
+    `${doc}\ntype Query = string`,
+    `${doc}\ninterface Query {}`,
+    `${doc}\nenum Sort { Updated }`,
+    `${doc}\ndeclare module 'x' {}`,
+    `${doc}\ndeclare function list(): void`,
+    `${doc}\nfunction list(a: 1): void\nfunction list(a: any) {}`,
+    `${doc}\n@sealed\nclass Vault {}`,
+    `${doc}\n@sealed\nexport class Vault {}`,
+    `${doc}\nimport { z } from 'zod'`,
+    `const a = 1\n${doc}\nexport { a }`,
+    `import {\n  ${doc}\n  z,\n} from 'zod'`,
+    `const a = 1\nexport {\n  ${doc}\n  a,\n}`,
+    `${doc}\nlist()`,
+    `function list() {\n  ${doc}\n  return 1\n}`,
+    `switch (a) {\n  case 1:\n    ${doc}\n    list()\n}`,
+    `interface Query {\n  ${doc}\n  sort: string\n  ${doc}\n  list(): void\n  ${doc}\n  (): void\n  ${doc}\n  new (): Query\n  ${doc}\n  [key: string]: unknown\n}`,
+    `enum Sort {\n  ${doc}\n  Updated,\n}`,
+    `abstract class Vault {\n  ${doc}\n  @logged\n  private async list() {}\n  ${doc}\n  sort = 1\n  ${doc}\n  abstract archive(): void\n  ${doc}\n  static {}\n}`,
+    `class Vault {\n  constructor(\n    ${doc}\n    private sort: string,\n    ${doc}\n    @inject limit: number,\n  ) {}\n}`,
+    `function list(\n  ${doc}\n  sort: string,\n  ${doc}\n  limit = 1,\n  ${doc}\n  ...rest: string[]\n) {}`,
+    `type List = (\n  ${doc}\n  sort: string,\n) => void`,
+    `type Page<\n  ${doc}\n  T,\n> = T[]`,
+    `type Range = [\n  ${doc}\n  start: number,\n]`,
+    `const query = {\n  ${doc}\n  sort: 1,\n  ${doc}\n  list() {},\n  ${doc}\n  ...rest,\n}`,
+    `const {\n  ${doc}\n  sort,\n} = query`,
+  ],
+  invalid: [
+    `${doc}\n/** Real. */\nconst a = 1`,
+    `${doc}\n// https://example.com\n/** Real. */\nconst a = 1`,
+    `const a = [\n  1,\n  ${doc}\n]`,
+    `list(\n  a,\n  ${doc}\n)`,
+    `function list(\n  a: 1,\n  ${doc}\n) {}`,
+    `type Page<\n  T,\n  ${doc}\n> = T[]`,
+    `interface Query {\n  sort: string\n  ${doc}\n}`,
+    `enum Sort {\n  Updated,\n  ${doc}\n}`,
+    `const a = { b: 1, ${doc} }`,
+    `const a = { b: 1 ${doc}, c: 2 }`,
+    `const a = \`\${b ${doc}}\``,
+    `if (a) {\n  list()\n}\n${doc}\nelse {\n  list()\n}`,
+    `try {\n  list()\n}\n${doc}\ncatch {}`,
+    `do {\n  list()\n}\n${doc}\nwhile (a)`,
+    `switch (a) {\n  case 1:\n    list()\n    ${doc}\n  case 2:\n}`,
+    `switch (a) {\n  case 1:\n    list()\n    ${doc}\n}`,
+    `@sealed\n${doc}\nclass Vault {}`,
+    `function list() ${doc} {}`,
+    `${doc}\n{\n  list()\n}`,
+    `const a = ${doc} (b)`,
+    `const a = new Map<${doc} string, string>()`,
+    `type Sort =\n  ${doc}\n  | 'updated'`,
+  ].map(code => ({ code, errors: detached })),
+})
+
+const template = '\n\n<template>\n  <p>x</p>\n</template>\n'
+
+const vueTester = await testerFor('packages/dashboard/src/App.vue')
+
+vueTester.run('no-detached-jsdoc in Vue', kioku.rules['no-detached-jsdoc'], {
+  valid: [
+    `<script setup lang="ts">\n${doc}\nconst a = 1\n</script>${template}`,
+  ].map(code => ({ code, filename: 'Probe.vue' })),
+  invalid: [
+    `<script setup lang="ts">\n${doc}\n\nconst a = 1\n</script>${template}`,
+    `<script setup lang="ts">\nconst a = 1\n${doc}\n</script>${template}`,
+    `<script setup lang="ts">\n${doc}\n</script>${template}`,
+    `<script lang="ts">\nexport const a = 1\n${doc}\n</script>\n\n<script setup lang="ts">\nconst b = 1\n</script>${template}`,
+  ].map(code => ({ code, filename: 'Probe.vue', errors: detached })),
 })
 
 const narrative = [
