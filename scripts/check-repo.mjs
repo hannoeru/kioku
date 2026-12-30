@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { parse } from '@vue/compiler-sfc'
@@ -238,30 +238,6 @@ export function checkDashboardHtml(files, read) {
     .map(file => `${file}: do not render HTML from a string. Note text is untrusted: build the page from the Markdown syntax tree, as packages/dashboard/src/components/notes/MarkdownBody.ts does.`)
 }
 
-const suppressionFlag = /--suppress(?:ions-location|-all|-rule)(?![\w-])/g
-
-function suppressionFlags(text) {
-  return new Set(text.match(suppressionFlag))
-}
-
-export function checkSuppressionFlags(files, read) {
-  const failures = []
-  const fix = 'Fix each ESLint error at its line instead of moving it to a baseline file.'
-  for (const file of files) {
-    if (path.posix.basename(file) === 'package.json') {
-      for (const [name, script] of Object.entries(JSON.parse(read(file)).scripts ?? {})) {
-        for (const flag of suppressionFlags(script))
-          failures.push(`${file}: remove \`${flag}\` from the script \`${name}\`. ${fix}`)
-      }
-    }
-    else if (/^\.github\/workflows\/[^/]+\.ya?ml$/.test(file)) {
-      for (const flag of suppressionFlags(JSON.stringify(parseYaml(read(file)))))
-        failures.push(`${file}: remove \`${flag}\`. ${fix}`)
-    }
-  }
-  return failures
-}
-
 function grantsContents(permissions) {
   if (permissions === undefined || permissions === null)
     return true
@@ -282,6 +258,47 @@ export function checkWorkflowPermissions(files, read) {
       if (checksOut && !grantsContents(permissions))
         failures.push(`${file}: the job \`${name}\` uses actions/checkout but its permissions give no \`contents\`. Add \`contents: read\` to the permissions of the job (or of the workflow), so the checkout does not depend on the repository being public.`)
     }
+  }
+  return failures
+}
+
+const flagCheckFiles = new Set(['scripts/check-repo.mjs', 'scripts/check-repo.test.mjs'])
+const sourceFile = /\.(?:vue|[cm]?[jt]s|[jt]sx)$/
+const directiveComments = [
+  /(?=\/\*\s*(eslint(?:-disable(?:-next-line|-line)?)?(?=\s|\*\/)[\s\S]*?)\*\/)/g,
+  /(?=\/\/\s*(eslint-disable.*))/g,
+  /(?=<!--\s*(eslint-disable[\s\S]*?)(?:--!?>|$))/g,
+  /(?=<(?:!|\/\s)\s*(eslint-disable[^>]*))/g,
+]
+
+function directivesIn(source) {
+  return directiveComments.flatMap(comment => Array.from(source.matchAll(comment), ([, directive]) => directive))
+}
+
+function disablesEveryRule(directive) {
+  const [names] = directive.split(/\s-{2,}\s/)
+  return /^eslint-disable(?:-next-line|-line)?[\s,]*$/.test(names)
+}
+
+export function checkSuppressions(files, read) {
+  const failures = []
+  for (const file of files) {
+    if (path.posix.basename(file) === 'eslint-suppressions.json') {
+      failures.push(`${file}: do not suppress narrative comments. Delete the comment, encode the constraint in the code, or keep a comment with a source URL, then delete this file.`)
+      continue
+    }
+    if (file.endsWith('.md'))
+      continue
+    const source = read(file)
+    if (!flagCheckFiles.has(file) && source.includes('--suppressions-location'))
+      failures.push(`${file}: do not pass --suppressions-location. Narrative comments are not suppressed.`)
+    const directives = sourceFile.test(file)
+      ? directivesIn(source)
+      : []
+    if (file.endsWith('.vue') && directives.some(disablesEveryRule))
+      failures.push(`${file}: name the rule in each eslint-disable comment, as in \`<!-- eslint-disable-next-line <rule> -->\`. A comment without a rule name turns off every rule.`)
+    if (directives.some(directive => /kioku\/no-narrative-comment|eslint-comments\//.test(directive)))
+      failures.push(`${file}: do not turn off kioku/no-narrative-comment or an eslint-comments rule in a comment. Delete the narrative comment, or give it a source URL.`)
   }
   return failures
 }
@@ -319,7 +336,7 @@ function main() {
   const files = [
     ...tracked,
     ...untracked,
-  ].filter(file => file && existsSync(path.join(root, file)))
+  ].filter(file => file && statSync(path.join(root, file), { throwIfNoEntry: false })?.isFile())
   const read = file => readFileSync(path.join(root, file), 'utf8')
   function isIgnored(file, trackedOnly = true) {
     try {
@@ -338,12 +355,12 @@ function main() {
   }
   const failures = [
     ...files.filter(file => file.endsWith('package.json')).flatMap(file => checkPackageJson(file, JSON.parse(read(file)))),
-    ...checkSuppressionFlags(files, read),
     ...checkWorkerConfig(files, read),
     ...checkSecrets(files, read, isIgnored),
     ...checkDashboardHtml(files, read),
     ...checkSecretRulesDocumented(read),
     ...checkWorkflowPermissions(files, read),
+    ...checkSuppressions(files, read),
   ]
   if (failures.length) {
     console.error(failures.join('\n'))

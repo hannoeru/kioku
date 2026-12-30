@@ -24,9 +24,7 @@ export function resolvePersonalAccessToken(resource: string) {
   }
 }
 
-// resolveExternalToken cannot report scope, client or subject, so the provider leaves
-// ctx.auth.scope empty for external tokens. Fill ctx.auth from the token's props so
-// OAuth tokens and personal access tokens reach the MCP handler in one shape.
+/** resolveExternalToken cannot report scope, client or subject, so the provider leaves ctx.auth.scope empty for external tokens. Fill ctx.auth from the token's props so OAuth tokens and personal access tokens reach the MCP handler in one shape. https://github.com/cloudflare/workers-oauth-provider */
 export function withPersonalAccessTokenAuth(handler: ApiHandler): ApiHandler {
   return {
     fetch(request, env, ctx) {

@@ -67,7 +67,7 @@ function derLength(length: number): number[] {
   return [0x80 | bytes.length, ...bytes]
 }
 
-// SEQUENCE { INTEGER 0, SEQUENCE { OID rsaEncryption, NULL }, OCTET STRING <PKCS#1 key> } (RFC 5208).
+/** SEQUENCE { INTEGER 0, SEQUENCE { OID rsaEncryption, NULL }, OCTET STRING <PKCS#1 key> } (RFC 5208). https://www.rfc-editor.org/rfc/rfc5208 */
 function pkcs1ToPkcs8(pkcs1: Uint8Array): Uint8Array<ArrayBuffer> {
   const version = [0x02, 0x01, 0x00]
   const algorithm = [
@@ -105,8 +105,7 @@ function pkcs1ToPkcs8(pkcs1: Uint8Array): Uint8Array<ArrayBuffer> {
   return der
 }
 
-// GitHub gives the App private key as PKCS#1 ("BEGIN RSA PRIVATE KEY"). Web Crypto imports PKCS#8 only, so a PKCS#1 key is
-// wrapped here, and the owner can store the downloaded .pem file as it is.
+/** GitHub gives the App private key as PKCS#1 (`BEGIN RSA PRIVATE KEY`). Web Crypto imports PKCS#8 only, so a PKCS#1 key is wrapped here, and the owner can store the downloaded .pem file as it is. https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps */
 function pkcs8Der(pem: string): Uint8Array<ArrayBuffer> {
   const match = /-----BEGIN (RSA )?PRIVATE KEY-----([\s\S]+?)-----END (?:RSA )?PRIVATE KEY-----/.exec(pem)
   if (!match)
@@ -163,9 +162,7 @@ function refRoute(repo: Repository, branch: string): string {
   return `${repoRoute(repo)}/git/refs/heads/${branch.split('/').map(encodeURIComponent).join('/')}`
 }
 
-// An installation token lasts one hour, longer than a backup run.
-// https://docs.github.com/en/rest/apps/apps#get-a-repository-installation-for-the-authenticated-app
-// https://docs.github.com/en/rest/apps/apps#create-an-installation-access-token-for-an-app
+/** An installation token lasts one hour, longer than a backup run. https://docs.github.com/en/rest/apps/apps#create-an-installation-access-token-for-an-app */
 export async function installationToken(app: GitHubApp, repo: Repository): Promise<string> {
   const jwt = await createAppJwt(app)
   const route = `${repoRoute(repo)}/installation`
@@ -200,9 +197,7 @@ export type BranchHead
     | { status: 'empty' }
     | { status: 'missing' }
 
-// The Git Data API answers 409 for an empty repository, and 404 for a branch that does not exist.
-// https://docs.github.com/en/rest/guides/using-the-rest-api-to-interact-with-your-git-database
-// https://docs.github.com/en/rest/git/refs#get-a-reference
+/** The Git Data API answers 409 for an empty repository, and 404 for a branch that does not exist. https://docs.github.com/en/rest/git/refs#get-a-reference */
 export async function branchHead(token: string, repo: Repository, branch: string): Promise<BranchHead> {
   const route = refRoute(repo, branch).replace('/git/refs/', '/git/ref/')
   const response = await request(route, token)
@@ -237,7 +232,6 @@ export async function readTree(token: string, repo: Repository, sha: string, rec
   return tree.tree
 }
 
-// A file to set from text, or to delete (`sha: null`).
 export type TreeChange
   = | { path: string, content: string }
     | { path: string, sha: null }
@@ -258,8 +252,7 @@ export interface Commit {
   html_url: string
 }
 
-// With no author, GitHub writes the App's bot as author and committer.
-// https://docs.github.com/en/rest/git/commits#create-a-commit
+/** With no author, GitHub writes the App's bot as author and committer. https://docs.github.com/en/rest/git/commits#create-a-commit */
 export async function createCommit(token: string, repo: Repository, input: { message: string, tree: string, parent: string }): Promise<Commit> {
   const commit = await json<Commit>(`${repoRoute(repo)}/git/commits`, token, {
     method: 'POST',
@@ -272,8 +265,7 @@ export async function createCommit(token: string, repo: Repository, input: { mes
   return { sha: commit.sha, html_url: commit.html_url }
 }
 
-// The first commit of an empty repository, which the Git Data API cannot make. It also makes the branch.
-// https://docs.github.com/en/rest/repos/contents#create-or-update-file-contents
+/** The first commit of an empty repository, which the Git Data API cannot make. It also makes the branch. https://docs.github.com/en/rest/repos/contents#create-or-update-file-contents */
 export async function createFirstFile(token: string, repo: Repository, input: { branch: string, path: string, content: string, message: string }): Promise<Commit> {
   const created = await json<{ commit: Commit }>(`${repoRoute(repo)}/contents/${input.path}`, token, {
     method: 'PUT',
@@ -286,8 +278,7 @@ export async function createFirstFile(token: string, repo: Repository, input: { 
   return { sha: created.commit.sha, html_url: created.commit.html_url }
 }
 
-// Never forced: GitHub refuses a commit that is not a descendant of the branch head with 422.
-// https://docs.github.com/en/rest/git/refs#update-a-reference
+/** Never forced: GitHub refuses a commit that is not a descendant of the branch head with 422. https://docs.github.com/en/rest/git/refs#update-a-reference */
 export async function updateRef(token: string, repo: Repository, branch: string, sha: string): Promise<'updated' | 'not_fast_forward'> {
   const route = refRoute(repo, branch)
   const response = await request(route, token, {
@@ -302,7 +293,7 @@ export async function updateRef(token: string, repo: Repository, branch: string,
   throw new GitHubError(response.status, route, body)
 }
 
-// Same value as `git hash-object`: SHA-1 of "blob <byte length>\0<content>".
+/** Same value as `git hash-object`: SHA-1 of `blob <byte length>\0<content>`. https://git-scm.com/docs/git-hash-object */
 export async function gitBlobSha(content: Uint8Array): Promise<string> {
   const header = encoder.encode(`blob ${content.byteLength}\0`)
   const object = new Uint8Array(header.byteLength + content.byteLength)

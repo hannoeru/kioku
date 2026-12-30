@@ -27,7 +27,7 @@ export type CommitResult<R>
 export interface CommitPlan<R> {
   op: string
   summaryPrefix: string
-  // Runs in the transaction on the current note, because other requests can run during the hash. A result stops the commit.
+  /** Runs in the transaction on the current note, because other requests can run during the hash. A result stops the commit. https://developers.cloudflare.com/durable-objects/best-practices/rules-of-durable-objects/ */
   recheck: (current: Note | undefined, contentHash: string | undefined) => R | undefined
   afterUpdate?: (updated: Note) => void
 }

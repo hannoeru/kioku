@@ -61,8 +61,6 @@ const fields = computed<NoteFields>(() => ({
 }))
 const ops = computed(() => editOps(noteFields(base.value), fields.value))
 
-// A newer version moves the edit base only when the draft has no changes or when it is this page's own save.
-// Otherwise the save keeps the old if_version, and the server answers with a conflict.
 const savedVersion = shallowRef<number>()
 watch(() => props.note, (note) => {
   if (conflict.value || note.version === base.value.version)
@@ -131,6 +129,7 @@ const unsaved = computed(() => ops.value.length > 0 && !save.isPending.value)
 const leaveMessage = 'Leave the editor? Your changes are not saved.'
 
 function confirmLeave() {
+  // eslint-disable-next-line no-alert
   return !unsaved.value || window.confirm(leaveMessage)
 }
 function onBeforeUnload(event: BeforeUnloadEvent) {

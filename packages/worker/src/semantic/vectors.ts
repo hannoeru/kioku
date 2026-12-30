@@ -18,7 +18,7 @@ export function unitVector(values: readonly number[]): Float32Array {
   return vector
 }
 
-// The BLOB of a chunk row: the unit vector as float32 in the byte order of the host, little-endian on Cloudflare.
+/** The BLOB of a chunk row: the unit vector as float32 in the byte order of the host, little-endian on Cloudflare. https://github.com/hannoeru/kioku/blob/main/docs/vectors.md */
 export function vectorBlob(values: readonly number[]): ArrayBuffer {
   return unitVector(values).buffer as ArrayBuffer
 }

@@ -128,8 +128,7 @@ export function createApi(options: ApiOptions) {
       : new ApiFailure(response.status, 'internal', `The server answered ${response.status}.`)
   }
 
-  // A sign-in in another tab replaces the cookie, and the CSRF token is bound to the cookie. A mutation
-  // with the old token gets 403, so the client loads the new token and tries once more.
+  /** A sign-in in another tab replaces the cookie, and the CSRF token is bound to the cookie. A mutation with the old token gets 403, so the client loads the new token and tries once more. https://github.com/hannoeru/kioku/blob/main/docs/tokens.md */
   async function call<T>(method: Method, path: string, request: Call = {}): Promise<T> {
     let response = await send(method, path, request)
     if (method !== 'GET' && response.status === 403) {

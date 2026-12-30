@@ -107,7 +107,6 @@ async function localFiles(collection: Collection): Promise<{ files: LocalFile[],
       files.push({ path: file.path, sha256: raw, refused: 'the file is not UTF-8 text' })
       continue
     }
-    // The server hashes the text it stores. The decoder drops a byte order mark, so the hash of the raw bytes would never match.
     files.push({
       path: file.path,
       sha256: createHash('sha256').update(content, 'utf8').digest('hex'),

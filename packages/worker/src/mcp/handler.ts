@@ -10,7 +10,7 @@ import { callerFrom } from './access'
 import { serverInstructions } from './instructions'
 import { createKiokuServer } from './server'
 
-// The requests whose result carries the server instructions: initialize (2025 protocol) and server/discover (2026 protocol).
+/** The requests whose result carries the server instructions: `initialize` (2025 protocol) and `server/discover` (2026 protocol). https://github.com/hannoeru/kioku/blob/main/docs/tools.md#server-instructions */
 const instructionMethods = new Set(['initialize', 'server/discover'])
 
 async function wantsInstructions(request: Request): Promise<boolean> {
@@ -84,7 +84,7 @@ export function mcpApiHandler(publicOrigin: string) {
   }
 }
 
-// The same challenge that workers-oauth-provider sends for an unknown token, so clients start a new sign-in.
+/** The same challenge that workers-oauth-provider sends for an unknown token, so clients start a new sign-in. https://github.com/cloudflare/workers-oauth-provider */
 function invalidToken(auth: OAuthResourceAuth): Response {
   const resource = new URL(auth.audience)
   const metadata = `${resource.origin}/.well-known/oauth-protected-resource${resource.pathname}`
