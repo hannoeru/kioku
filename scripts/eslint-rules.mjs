@@ -70,7 +70,8 @@ const noElapsedTime = {
   },
 }
 
-const allowedComment = /https?:\/\/(?!github\.com\/hannoeru\/kioku\/(?:blob|tree)\/)|TODO\(#\d+\)|#__PURE__|^\/\s*<reference(?=\s|>)|^(?:eslint-disable(?:-next-line|-line)?|eslint-enable|@ts-(?:check|expect-error|ignore|nocheck)|@vitest-environment)(?=\s|$)|^(?:SPDX-License-Identifier|@license|Copyright)(?=[:\s]|$)/
+const ownFileLink = /https?:\/\/(?:(?:www\.)?github\.com\/hannoeru\/kioku\/(?:blob|tree|raw|blame|edit)|raw\.githubusercontent\.com\/hannoeru\/kioku)\//gi
+const allowedComment = /https?:\/\/|TODO\(#\d+\)|#__PURE__|^\/\s*<reference(?=\s|>)|^(?:eslint-disable(?:-next-line|-line)?|eslint-enable|@ts-(?:check|expect-error|ignore|nocheck)|@vitest-environment)(?=\s|$)|^(?:SPDX-License-Identifier|@license|Copyright)(?=[:\s]|$)/
 
 const noNarrativeComment = {
   meta: {
@@ -89,7 +90,7 @@ const noNarrativeComment = {
           ...(node.templateBody?.comments ?? []),
         ]
         for (const comment of comments) {
-          if (comment.type !== 'Shebang' && !allowedComment.test(comment.value.trim()))
+          if (comment.type !== 'Shebang' && !allowedComment.test(comment.value.replace(ownFileLink, '').trim()))
             context.report({ loc: comment.loc, messageId: 'narrative' })
         }
       },

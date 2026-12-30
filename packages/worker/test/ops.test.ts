@@ -240,6 +240,30 @@ describe('reconcile', () => {
     expect((await reconcileVault(env)).orphan_mirrors, 'one reconcile and its repair jobs finish the move').toEqual([])
   })
 
+  it('keeps the mirror of a note that is written just before the listing', async () => {
+    const stub = openVault()
+    const held = await holdJobs(stub)
+    const bucket = new Proxy(env.MIRROR, {
+      get(target, property) {
+        if (property === 'list') {
+          return async (options: R2ListOptions) => {
+            await created(stub, note('New address', 'The owner lives here now.'))
+            await runQueue(held.splice(0))
+            return target.list(options)
+          }
+        }
+        const value = Reflect.get(target, property)
+        return typeof value === 'function'
+          ? value.bind(target)
+          : value
+      },
+    })
+
+    const report = await reconcileVault({ ...env, MIRROR: bucket })
+
+    expect(report).toMatchObject({ notes: 1, stale_mirrors: [], orphan_mirrors: [] })
+  })
+
   it('keeps an orphan mirror key that a new object took after the listing', async () => {
     const stub = openVault()
     const held = await holdJobs(stub)

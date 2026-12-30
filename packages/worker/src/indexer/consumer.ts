@@ -3,6 +3,7 @@ import type { VaultDurableObject } from '../vault'
 import type { VectorDeps } from './vectors'
 import { z } from 'zod'
 import { extractDerived } from '../markdown/derived'
+import { INVALID_INPUT } from '../vault/inputs'
 import { vaultStub } from '../vault/stub'
 import { deleteOwnMirrorAt, writeMirror } from './mirror'
 import { syncVectors } from './vectors'
@@ -105,7 +106,7 @@ export async function handleIndexBatch(batch: MessageBatch<unknown>, deps: Index
     }
     catch (error) {
       const jobs = work.messages.map(({ job }) => job)
-      if (isRefusedInput(error)) {
+      if (isPermanentRefusal(error)) {
         console.error('index job dropped: the vault refused its input', {
           ids: work.messages.map(({ message }) => message.id),
           jobs,
@@ -130,9 +131,8 @@ export async function handleIndexBatch(batch: MessageBatch<unknown>, deps: Index
   }))
 }
 
-/** The vault validates RPC input and throws `invalid input: …`; the same job fails the same way on every retry. https://github.com/hannoeru/kioku/blob/main/packages/worker/src/vault.ts */
-function isRefusedInput(error: unknown): boolean {
-  return error instanceof Error && error.message.startsWith('invalid input:')
+function isPermanentRefusal(error: unknown): boolean {
+  return error instanceof Error && error.message.startsWith(INVALID_INPUT)
 }
 
 async function runWork({ noteId, deletePaths, previousPaths }: NoteWork, deps: IndexerDeps): Promise<void> {

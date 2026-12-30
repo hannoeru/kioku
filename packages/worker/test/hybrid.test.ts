@@ -12,7 +12,7 @@ import { patConnection, text, tool } from './fixtures/mcp'
 import { indexVectors, storeVectors, vectorOf, withAi } from './fixtures/semantic'
 import { actor, created, holdJobs, note, openVault, rejection } from './fixtures/vault'
 
-/** withAi changes env.AI for the whole isolate. A Queue consumer that indexed a write in the background at that time would call the changed binding, and one that never answers hangs it. So the vault holds its index jobs, and a test drains them itself. https://github.com/hannoeru/kioku/blob/main/packages/worker/test/fixtures/semantic.ts */
+/** withAi changes env.AI for the whole isolate. A Queue consumer that indexed a write in the background at that time would call the changed binding, and one that never answers hangs it. So the vault holds its index jobs, and a test drains them itself. https://developers.cloudflare.com/workers/testing/vitest-integration/test-apis/ */
 const held = new WeakMap<Connection, IndexJob[]>()
 
 async function writer(): Promise<Connection> {
