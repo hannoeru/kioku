@@ -263,6 +263,7 @@ export function checkWorkflowPermissions(files, read) {
 }
 
 const flagCheckFiles = new Set(['scripts/check-repo.mjs', 'scripts/check-repo.test.mjs'])
+const suppressionFlag = /--suppress(?:ions-location|-all|-rule)(?![\w-])/g
 const sourceFile = /\.(?:vue|[cm]?[jt]s|[jt]sx)$/
 const directiveComments = [
   /(?=\/\*\s*(eslint(?:-disable(?:-next-line|-line)?)?(?=\s|\*\/)[\s\S]*?)\*\/)/g,
@@ -290,8 +291,10 @@ export function checkSuppressions(files, read) {
     if (file.endsWith('.md'))
       continue
     const source = read(file)
-    if (!flagCheckFiles.has(file) && source.includes('--suppressions-location'))
-      failures.push(`${file}: do not pass --suppressions-location. Narrative comments are not suppressed.`)
+    if (!flagCheckFiles.has(file)) {
+      for (const flag of new Set(source.match(suppressionFlag)))
+        failures.push(`${file}: do not pass ${flag}. Fix each ESLint error at its line instead of suppressing it.`)
+    }
     const directives = sourceFile.test(file)
       ? directivesIn(source)
       : []
