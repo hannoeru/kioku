@@ -8,6 +8,8 @@ import { unitVector } from '../semantic/vectors'
 import { editOpSchema } from './edit-ops'
 import { notePathSchema, noteStatusSchema, noteTypeSchema, sourceSchema, tagsSchema, titleSchema, topicKeySchema } from './model'
 
+export const INVALID_INPUT = 'invalid input:'
+
 export const noteIdSchema = z.ulid()
 
 export function oneOrMany<T extends z.ZodType>(item: T) {

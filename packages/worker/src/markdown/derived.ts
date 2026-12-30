@@ -19,7 +19,6 @@ export interface Derived {
   links: Link[]
 }
 
-// The vault's applyDerived schema enforces these limits; extraction stops at them so that every body gives valid input.
 export const DERIVED_LIMITS = {
   items: 10_000,
   label: 1000,

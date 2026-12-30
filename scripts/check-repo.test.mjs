@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import path from 'node:path'
 import process from 'node:process'
 import { describe, it } from 'node:test'
-import { checkDashboardHtml, checkPackageJson, checkSecretRulesDocumented, checkSecrets, checkWorkerConfig, checkWorkflowPermissions, stripComments } from './check-repo.mjs'
+import { checkDashboardHtml, checkPackageJson, checkSecretRulesDocumented, checkSecrets, checkSuppressions, checkWorkerConfig, checkWorkflowPermissions, stripComments } from './check-repo.mjs'
 
 describe('checkPackageJson', () => {
   it('passes exact versions and workspace:*', () => {
@@ -389,6 +389,172 @@ describe('checkWorkflowPermissions', () => {
   })
 })
 
+describe('checkSuppressions', () => {
+  const read = () => ''
+
+  it('passes when the suppressions file is absent', () => {
+    assert.deepEqual(checkSuppressions(['packages/worker/src/vault.ts'], read), [])
+  })
+
+  it('refuses a suppressions baseline', () => {
+    assert.deepEqual(checkSuppressions(['eslint-suppressions.json'], read), ['eslint-suppressions.json: do not suppress narrative comments. Delete the comment, encode the constraint in the code, or keep a comment with a source URL, then delete this file.'])
+  })
+
+  it('refuses a suppressions baseline outside the repository root', () => {
+    assert.deepEqual(checkSuppressions(['packages/worker/eslint-suppressions.json'], read), ['packages/worker/eslint-suppressions.json: do not suppress narrative comments. Delete the comment, encode the constraint in the code, or keep a comment with a source URL, then delete this file.'])
+  })
+
+  const refusal = (file, flag) => `${file}: do not pass ${flag}. Fix each ESLint error at its line instead of suppressing it.`
+  const suppressionFlags = ['--suppressions-location', '--suppress-all', '--suppress-rule']
+
+  for (const flag of suppressionFlags) {
+    for (const [file, source] of [
+      [
+        'package.json',
+        JSON.stringify({
+          scripts: { lint: `eslint . ${flag}` },
+        }),
+      ],
+      ['.github/workflows/ci.yml', `jobs:\n  check:\n    steps:\n      - run: eslint . ${flag}\n`],
+      ['.github/workflows/ci.yaml', `jobs:\n  check:\n    steps:\n      - run: eslint . ${flag}\n`],
+      ['.github/actions/lint/action.yml', `runs:\n  using: composite\n  steps:\n    - run: eslint . ${flag}\n      shell: bash\n`],
+      ['mise.toml', `[tasks.lint]\nrun = "eslint . ${flag}"\n`],
+      ['scripts/lint.mjs', `execFileSync('eslint', ['.', '${flag}'])\n`],
+      ['scripts/lint.sh', `eslint . ${flag}\n`],
+    ]) {
+      it(`refuses ${flag} in ${file}`, () => {
+        assert.deepEqual(checkSuppressions([file], () => source), [
+          refusal(file, flag),
+        ])
+      })
+    }
+
+    for (const [form, source] of [
+      ['with =value', `eslint . ${flag}=value\n`],
+      ['after a line continuation', `eslint . \\\n${flag}\n`],
+      ['before a line continuation', `eslint . ${flag}\\\n  value\n`],
+      ['in a YAML comment', `# eslint ${flag}\njobs: {}\n`],
+    ]) {
+      it(`refuses ${flag} ${form}`, () => {
+        assert.deepEqual(checkSuppressions(['.github/workflows/ci.yml'], () => source), [
+          refusal('.github/workflows/ci.yml', flag),
+        ])
+      })
+    }
+
+    it(`passes a longer flag name that starts with ${flag}`, () => {
+      assert.deepEqual(checkSuppressions(['scripts/lint.sh'], () => `lint ${flag}-x ${flag}s ${flag}_x\n`), [])
+    })
+
+    it(`passes ${flag} in Markdown`, () => {
+      assert.deepEqual(checkSuppressions(['docs/lint.md'], () => `eslint . ${flag}\n`), [])
+    })
+  }
+
+  it('names each flag of a file once', () => {
+    assert.deepEqual(
+      checkSuppressions(['scripts/lint.sh'], () => 'eslint . --suppress-all --suppressions-location a.json\neslint docs --suppress-all\n'),
+      [
+        refusal('scripts/lint.sh', '--suppress-all'),
+        refusal('scripts/lint.sh', '--suppressions-location'),
+      ],
+    )
+  })
+
+  it('passes ESLint flags that create no baseline', () => {
+    assert.deepEqual(checkSuppressions(['package.json'], () => 'eslint . --fix --prune-suppressions --pass-on-unpruned-suppressions'), [])
+  })
+
+  const rule = 'kioku/no-narrative-comment'
+  const plugin = 'eslint-comments'
+  for (const directive of [
+    `/* eslint-disable ${rule} */`,
+    `/* eslint-disable\n  no-console,\n  ${rule}\n*/`,
+    `// eslint-disable-next-line ${rule}`,
+    `const x = 1 // eslint-disable-line ${rule}`,
+    `/* eslint ${rule}: "off" */`,
+    `/* eslint-disable ${plugin}/no-unlimited-disable */\n/* eslint-disable */`,
+    `<!-- eslint-disable ${rule} -->`,
+    `<!-- eslint-disable ${rule} -- a > b -->`,
+    `<!-- eslint-disable ${rule} --!>`,
+    `<! eslint-disable ${rule}>`,
+  ]) {
+    it(`refuses the directive ${JSON.stringify(directive)}`, () => {
+      assert.deepEqual(checkSuppressions(['packages/worker/src/vault.ts'], () => `${directive}\n// Builds the tree.\n`), ['packages/worker/src/vault.ts: do not turn off kioku/no-narrative-comment or an eslint-comments rule in a comment. Delete the narrative comment, or give it a source URL.'])
+    })
+  }
+
+  it('refuses the directive in the files of this check', () => {
+    for (const file of ['scripts/check-repo.mjs', 'scripts/check-repo.test.mjs'])
+      assert.equal(checkSuppressions([file], () => `/* eslint-disable ${rule} */\n// Builds the tree.\n`).length, 1, file)
+  })
+
+  const vueFile = 'packages/dashboard/src/App.vue'
+  const template = content => `<template>\n  ${content}\n  <p>x</p>\n</template>\n`
+
+  for (const directive of [
+    '<!-- eslint-disable -->',
+    '<!--eslint-disable-->',
+    '<!-- eslint-disable , -->',
+    '<!-- eslint-disable-next-line -->',
+    '<!-- eslint-disable-line -->',
+    '<!-- eslint-disable -- a > b -->',
+    '<!--\n  eslint-disable\n-->',
+    '<!-- eslint-disable --!>',
+    '<!-- eslint-disable-next-line --!>',
+    '<!-- eslint-disable -- a > b --!>',
+    '<!-- eslint-disable --!> <!-- vue/no-v-html -->',
+    '<! eslint-disable>',
+    '<!eslint-disable-next-line>',
+    '</ eslint-disable >',
+    '/* eslint <!-- eslint-disable --> */',
+    '<p>{{ /* eslint-disable */ x }}</p>',
+    '<p>{{ /* eslint-disable*/ x }}</p>',
+  ]) {
+    it(`refuses ${JSON.stringify(directive)} in a Vue template, because it names no rule`, () => {
+      assert.deepEqual(checkSuppressions([vueFile], () => template(directive)), [`${vueFile}: name the rule in each eslint-disable comment, as in \`<!-- eslint-disable-next-line <rule> -->\`. A comment without a rule name turns off every rule.`])
+    })
+  }
+
+  for (const directive of [
+    '<!-- eslint-disable vue/no-v-html -->',
+    '<!-- eslint-disable-next-line vue/no-v-html -- a > b -->',
+    '<!-- eslint-disable vue/no-v-html --!>',
+    '<! eslint-disable vue/no-v-html>',
+    '<p>{{ /* eslint-disable vue/no-v-html */ x }}</p>',
+  ]) {
+    it(`allows ${JSON.stringify(directive)} in a Vue template`, () => {
+      assert.deepEqual(checkSuppressions([vueFile], () => template(directive)), [])
+    })
+  }
+
+  const script = content => `<script setup lang="ts">\n${content}\nconst x = 1\n</script>\n`
+
+  for (const directive of [
+    '// eslint-disable-next-line',
+    '// eslint-disable-next-line -- a reason',
+    '/* eslint-disable */',
+    '/* eslint-disable-next-line */',
+  ]) {
+    it(`refuses ${JSON.stringify(directive)} in the script of a Vue file, because it names no rule`, () => {
+      assert.deepEqual(checkSuppressions([vueFile], () => script(directive)), [`${vueFile}: name the rule in each eslint-disable comment, as in \`<!-- eslint-disable-next-line <rule> -->\`. A comment without a rule name turns off every rule.`])
+    })
+  }
+
+  for (const directive of [
+    '// eslint-disable-next-line no-alert',
+    '/* eslint-disable no-alert */',
+  ]) {
+    it(`allows ${JSON.stringify(directive)} in the script of a Vue file`, () => {
+      assert.deepEqual(checkSuppressions([vueFile], () => script(directive)), [])
+    })
+  }
+
+  it('allows a directive for another rule', () => {
+    assert.deepEqual(checkSuppressions(['packages/worker/src/vault.ts'], () => '// eslint-disable-next-line no-control-regex -- git refuses it\n'), [])
+  })
+})
+
 describe('checkSecretRulesDocumented', () => {
   const rules = `export const SECRET_RULES = [\n  {\n    id: 'github-pat',\n  },\n  {\n    id: 'npm-token',\n  },\n]`
   const doc = '## Rules\n\n| Rule id | Finds |\n| --- | --- |\n| `github-pat` | `ghp_` tokens |\n| `npm-token` | `npm_` tokens |\n'
@@ -477,6 +643,19 @@ describe('check-repo CLI', () => {
       const result = repo.check()
       assert.equal(result.status, 1)
       assert.equal(result.stderr.trim(), `${message}\n\ncheck-repo: 1 failures.`)
+    })
+  }
+
+  for (const [file, source] of [
+    ['.github/workflows/lint.yaml', 'jobs:\n  check:\n    steps:\n      - run: eslint . --suppress-all\n'],
+    ['scripts/lint.mjs', 'execFileSync(\'eslint\', [\'.\', \'--suppress-all\'])\n'],
+  ]) {
+    it(`refuses an ESLint suppression flag in ${file}`, (t) => {
+      const repo = scratchRepo(t)
+      repo.write(file, source)
+      const result = repo.check()
+      assert.equal(result.status, 1)
+      assert.equal(result.stderr.trim(), `${file}: do not pass --suppress-all. Fix each ESLint error at its line instead of suppressing it.\n\ncheck-repo: 1 failures.`)
     })
   }
 

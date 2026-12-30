@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { parse } from '@vue/compiler-sfc'
@@ -262,6 +262,50 @@ export function checkWorkflowPermissions(files, read) {
   return failures
 }
 
+const flagCheckFiles = new Set(['scripts/check-repo.mjs', 'scripts/check-repo.test.mjs'])
+const suppressionFlag = /--suppress(?:ions-location|-all|-rule)(?![\w-])/g
+const sourceFile = /\.(?:vue|[cm]?[jt]s|[jt]sx)$/
+const directiveComments = [
+  /(?=\/\*\s*(eslint(?:-disable(?:-next-line|-line)?)?(?=\s|\*\/)[\s\S]*?)\*\/)/g,
+  /(?=\/\/\s*(eslint-disable.*))/g,
+  /(?=<!--\s*(eslint-disable[\s\S]*?)(?:--!?>|$))/g,
+  /(?=<(?:!|\/\s)\s*(eslint-disable[^>]*))/g,
+]
+
+function directivesIn(source) {
+  return directiveComments.flatMap(comment => Array.from(source.matchAll(comment), ([, directive]) => directive))
+}
+
+function disablesEveryRule(directive) {
+  const [names] = directive.split(/\s-{2,}\s/)
+  return /^eslint-disable(?:-next-line|-line)?[\s,]*$/.test(names)
+}
+
+export function checkSuppressions(files, read) {
+  const failures = []
+  for (const file of files) {
+    if (path.posix.basename(file) === 'eslint-suppressions.json') {
+      failures.push(`${file}: do not suppress narrative comments. Delete the comment, encode the constraint in the code, or keep a comment with a source URL, then delete this file.`)
+      continue
+    }
+    if (file.endsWith('.md'))
+      continue
+    const source = read(file)
+    if (!flagCheckFiles.has(file)) {
+      for (const flag of new Set(source.match(suppressionFlag)))
+        failures.push(`${file}: do not pass ${flag}. Fix each ESLint error at its line instead of suppressing it.`)
+    }
+    const directives = sourceFile.test(file)
+      ? directivesIn(source)
+      : []
+    if (file.endsWith('.vue') && directives.some(disablesEveryRule))
+      failures.push(`${file}: name the rule in each eslint-disable comment, as in \`<!-- eslint-disable-next-line <rule> -->\`. A comment without a rule name turns off every rule.`)
+    if (directives.some(directive => /kioku\/no-narrative-comment|eslint-comments\//.test(directive)))
+      failures.push(`${file}: do not turn off kioku/no-narrative-comment or an eslint-comments rule in a comment. Delete the narrative comment, or give it a source URL.`)
+  }
+  return failures
+}
+
 export function checkSecretRulesDocumented(read) {
   const ids = [
     ...read('packages/worker/src/secrets/rules.ts').matchAll(/^\s+id: '([\w-]+)'/gm),
@@ -295,7 +339,7 @@ function main() {
   const files = [
     ...tracked,
     ...untracked,
-  ].filter(file => file && existsSync(path.join(root, file)))
+  ].filter(file => file && statSync(path.join(root, file), { throwIfNoEntry: false })?.isFile())
   const read = file => readFileSync(path.join(root, file), 'utf8')
   function isIgnored(file, trackedOnly = true) {
     try {
@@ -319,6 +363,7 @@ function main() {
     ...checkDashboardHtml(files, read),
     ...checkSecretRulesDocumented(read),
     ...checkWorkflowPermissions(files, read),
+    ...checkSuppressions(files, read),
   ]
   if (failures.length) {
     console.error(failures.join('\n'))

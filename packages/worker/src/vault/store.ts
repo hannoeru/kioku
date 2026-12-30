@@ -404,8 +404,6 @@ export class VaultStore {
     }
   }
 
-  // A tombstone for each version's content, so no old version can come back. A note that the deleted note superseded is
-  // active again (or stays archived) as a new version; a note that superseded the deleted note loses the dangling link.
   hardDelete(note: Note, actor: Actor, reason: string, versionHashes: string[]): { job: IndexJob, undone: Committed[] } {
     const now = new Date().toISOString()
     const paths = this.db.selectDistinct({ path: sql<string>`json_extract(${noteVersions.frontmatterJson}, '$.path')` }).from(noteVersions).where(eq(noteVersions.noteId, note.id)).all().map(row => row.path).sort()

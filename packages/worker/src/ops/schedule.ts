@@ -1,6 +1,6 @@
 export const TICK_MS = 15 * 60_000
-// More than the longest wait for the next run: after a change from UTC+14 to UTC-12, the next run can be 3 days and 2 hours away.
-const SEARCH_TICKS = (4 * 86_400_000) / TICK_MS
+const LONGEST_WAIT_ROUNDED_UP_MS = 4 * 86_400_000
+const SEARCH_TICKS = LONGEST_WAIT_ROUNDED_UP_MS / TICK_MS
 
 export interface NightlySchedule {
   backup_time: string

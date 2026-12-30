@@ -12,8 +12,7 @@ import { patConnection, text, tool } from './fixtures/mcp'
 import { indexVectors, storeVectors, vectorOf, withAi } from './fixtures/semantic'
 import { actor, created, holdJobs, note, openVault, rejection } from './fixtures/vault'
 
-// withAi changes env.AI for the whole isolate. A Queue consumer that indexed a write in the background at that time would call the
-// changed binding, and one that never answers hangs it. So the vault holds its index jobs, and a test drains them itself.
+/** withAi changes env.AI for the whole isolate. A Queue consumer that indexed a write in the background at that time would call the changed binding, and one that never answers hangs it. So the vault holds its index jobs, and a test drains them itself. https://developers.cloudflare.com/workers/testing/vitest-integration/test-apis/ */
 const held = new WeakMap<Connection, IndexJob[]>()
 
 async function writer(): Promise<Connection> {
@@ -69,10 +68,8 @@ function recordingAi(): { ai: { run: (model: string, input: { text: string[] }) 
   }
 }
 
-// About 500 tokens, so that the next heading starts a second chunk.
 const FILLER = 'Plain words fill this paragraph to reach the size. '.repeat(40).trim()
 
-// Stores the real chunks of the note body, each with the vector of one embedded text.
 async function indexChunks(note: Written, embedded: string[]): Promise<void> {
   const body = await runInDurableObject(vaultStub(env), async (_instance, state) =>
     state.storage.sql.exec<{ body: string }>('SELECT body FROM notes WHERE id = ?', note.id).one().body)
@@ -95,8 +92,6 @@ describe('memory_search with a plain query', () => {
     const connection = await writer()
     const { both, keywordOnly, vectorOnly } = await releaseNotes(connection)
     const result = await tool(connection, 'memory_search', { query: 'release steps' })
-    // both: rank 1 in the two BM25 lists (weight 1) and rank 2 in the vector list (weight 4), with k = 3.
-    // vectorOnly: rank 1 in the vector list only, 4/4, beats keywordOnly: rank 2 in the two BM25 lists, 2/5.
     expect(ids(result)).toEqual([both.id, vectorOnly.id, keywordOnly.id])
     expect(result.structuredContent.notice, 'keywordOnly has no vectors').toBe('1 note has no vectors yet, so search by meaning can miss it.')
   })
@@ -109,7 +104,6 @@ describe('memory_search with a plain query', () => {
     await indexVectors(both, ['Release steps for the CLI\nTag, build, publish.'])
     await indexChunks(vectorOnly, ['unrelated words', 'release steps'])
     const result = await tool(connection, 'memory_search', { query: 'release steps' })
-    // task: rank 2 in the two BM25 lists, 2/5, times (2.5 + 4) / 2.5 for the keyword weights 1, 1 and 0.5 and the vector weight 4, beats vectorOnly: 4/4.
     expect(ids(result)).toEqual([both.id, task.id, vectorOnly.id])
   })
 
@@ -293,7 +287,6 @@ describe('memory_search with typed searches', () => {
     const search = (order: string[]) => withAi(ai, () => tool(connection, 'memory_search', {
       searches: order.map(query => ({ type: 'vec', query })),
     }))
-    // Each vec list ranks its own note first and the other second, so only the position weight decides.
     expect(ids(await search(['first letter', 'second letter']))).toEqual([alpha.id, beta.id])
     expect(ids(await search(['second letter', 'first letter']))).toEqual([beta.id, alpha.id])
   })
