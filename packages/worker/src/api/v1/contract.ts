@@ -41,7 +41,6 @@ export interface ListNotesResponse {
   next_cursor: string | null
 }
 
-/** GET /api/v1/folders lists matching notes for the dashboard folder tree, at most FOLDERS_NOTES_MAX, with collection names and the total. https://github.com/hannoeru/kioku/blob/main/CONTEXT.md */
 export const foldersQuery = z.strictObject({
   status: noteStatusSchema.default('active'),
   type: noteTypeSchema.optional(),
@@ -69,7 +68,6 @@ export { CONSENT_PATH, consentDecisionBody, RECOVER_PATH, recoverBody, SIGN_IN_E
 
 export type { SnapshotKind, SnapshotSummary } from '../../ops/snapshot'
 
-/** GET /api/v1/graph returns matching notes as nodes and the links between them as edges, without duplicates or self links. `unresolved` lists each link target without a note and the returned notes that link to it. `nodes` keeps the most linked notes. Each of the two lists has at most GRAPH_NODES_MAX entries, and `truncated` is true when either limit left something out. https://github.com/hannoeru/kioku/blob/main/CONTEXT.md */
 export const graphQuery = z.strictObject({
   status: z.string().transform(value => value.split(',').filter(Boolean)).pipe(z.array(noteStatusSchema).min(1)).optional(),
   type: noteTypeSchema.optional(),
@@ -78,7 +76,6 @@ export const graphQuery = z.strictObject({
 })
 export type GraphResponse = Graph
 
-/** GET /api/v1/notes/:id returns the whole note with its links. Line ranges are an MCP read option only. https://github.com/hannoeru/kioku/blob/main/CONTEXT.md */
 export interface NoteResponse {
   note: Omit<ReadNote, 'lines'> & { lang: NoteLang | null }
 }
@@ -126,7 +123,6 @@ export const editNoteBody = z.strictObject({
 })
 export type EditNoteResponse = EditResult
 
-/** POST /api/v1/notes/:id/restore makes a new version whose title, type, tags, path, topic_key and body equal the chosen old version. https://github.com/hannoeru/kioku/blob/main/CONTEXT.md */
 export const restoreNoteBody = z.strictObject({
   version: versionSchema,
   if_version: versionSchema,
@@ -139,7 +135,6 @@ export const forgetNoteBody = z.strictObject({
 })
 export type ForgetNoteResponse = ForgetResult
 
-/** POST /api/v1/notes/:id/unarchive makes an archived note active again as a new version at its own path. 409 if the note is not archived, was superseded, or belongs to a collection that still exists, 404 if it was hard-deleted, and HTTP 200 with `status: "conflict"` and the current note when `if_version` is not the current version. https://github.com/hannoeru/kioku/blob/main/docs/tools.md */
 export const unarchiveNoteBody = z.strictObject({
   if_version: versionSchema,
 })
@@ -200,14 +195,12 @@ export interface ClientsResponse {
   clients: ClientSummary[]
 }
 
-/** GET /api/v1/status is the memory_status data, plus `updated_at` for each collection (the last create, sync or description change). https://github.com/hannoeru/kioku/blob/main/docs/tools.md */
 export interface StatusResponse {
   notes: Record<NoteStatus, number>
   waiting_for_vectors: number
   collections: Collection[]
 }
 
-/** GET /api/v1/drift is the latest reconcile report. https://github.com/hannoeru/kioku/blob/main/docs/operations.md */
 export interface DriftReport {
   checked_at: string | null
   notes: number
@@ -217,7 +210,6 @@ export interface DriftReport {
   repaired: number
 }
 
-/** GET /api/v1/health is the vault state. GET /api/health needs no sign-in and gives only `ok` and `trigram`. https://github.com/hannoeru/kioku/blob/main/docs/tools.md */
 export interface HealthResponse {
   ok: boolean
   fts: boolean
@@ -236,7 +228,6 @@ export const importBody = z.strictObject({
   })).min(1).max(IMPORT_BATCH_FILES),
   on_duplicate: z.enum(onDuplicateModes).default('return'),
 })
-/** Kioku export files keep their id, version, status and timestamps. A note whose id exists is unchanged when its content is equal and skipped as a duplicate otherwise. Import never rewrites a note. https://github.com/hannoeru/kioku/blob/main/docs/cli.md */
 export interface ImportResult {
   created: number
   unchanged: number
@@ -245,7 +236,6 @@ export interface ImportResult {
 
 export { FOLDERS_NOTES_MAX } from '../../vault/folders'
 export { GRAPH_NODES_MAX } from '../../vault/graph'
-/** GET /api/v1/snapshots lists every snapshot in R2, newest first. A nightly snapshot is `<YYYY-MM-DD>.zip`; a snapshot from POST /api/v1/snapshots is `<YYYY-MM-DD>T<HHMMSS>Z.zip`. GET /api/v1/snapshots/:name returns application/zip as an attachment. POST /api/v1/snapshots answers 201. https://github.com/hannoeru/kioku/blob/main/docs/backups.md */
 export interface SnapshotsResponse {
   snapshots: SnapshotSummary[]
 }
@@ -254,10 +244,8 @@ export interface CreateSnapshotResponse {
 }
 
 export type { BackupSettings, GithubBackupRun, GithubBackupStatus, GithubTarget, SnapshotRetention } from '../../vault/settings'
-/** GET /api/v1/backups is the backup settings and the GitHub backup state. `set_up` is false when the Worker has no GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY. PATCH /api/v1/backups returns BackupsResponse; `github: null` stops the GitHub backup. POST /api/v1/backups/github runs one backup now and answers 409 when it is not set up, has no repository or is already running. https://github.com/hannoeru/kioku/blob/main/docs/backups.md */
 export interface BackupsResponse {
   settings: BackupSettings
-  /** The first quarter hour at which the nightly job runs with these settings. https://github.com/hannoeru/kioku/blob/main/docs/backups.md */
   nightly: { next_run_at: string }
   github: GithubBackupStatus & { set_up: boolean }
 }

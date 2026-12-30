@@ -63,7 +63,6 @@ function median(values: number[]): number {
   return sorted[Math.floor(sorted.length / 2)]!
 }
 
-/** Writes 1,200 notes and 6,000 chunk vectors, so it runs only on request: pnpm bench:scan. https://github.com/hannoeru/kioku/blob/main/package.json */
 describe.runIf(import.meta.env.MODE === 'bench')('vector scan cost', () => {
   for (const chunks of [1000, 5000]) {
     it(`reads each chunk row of the eligible notes once for ${chunks} chunks, and reports the time`, { timeout: 120_000 }, async () => {

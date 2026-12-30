@@ -70,6 +70,7 @@ const noElapsedTime = {
   },
 }
 
+const ownFileLink = /https?:\/\/(?:(?:www\.)?github\.com\/hannoeru\/kioku\/(?:blob|tree|raw|blame|edit)|raw\.githubusercontent\.com\/hannoeru\/kioku)\//gi
 const allowedComment = /https?:\/\/|TODO\(#\d+\)|#__PURE__|^\/\s*<reference(?=\s|>)|^(?:eslint-disable(?:-next-line|-line)?|eslint-enable|@ts-(?:check|expect-error|ignore|nocheck)|@vitest-environment)(?=\s|$)|^(?:SPDX-License-Identifier|@license|Copyright)(?=[:\s]|$)/
 
 const noNarrativeComment = {
@@ -78,7 +79,7 @@ const noNarrativeComment = {
     docs: { description: 'Code comments are limited to links, directives, issue references and license headers.' },
     schema: [],
     messages: {
-      narrative: 'Delete this comment, or make the code say it with a clear name. Keep a comment only for a constraint the code cannot express, and give it a link to the source (an issue, a bug, the documentation), or write TODO(#<issue>).',
+      narrative: 'Delete this comment, or make the code say it with a clear name. Keep a comment only for a constraint the code cannot express, and give it a link to the source (an issue, a bug, the upstream documentation), or write TODO(#<issue>). A link to a file in this repository does not count.',
     },
   },
   create(context) {
@@ -89,7 +90,7 @@ const noNarrativeComment = {
           ...(node.templateBody?.comments ?? []),
         ]
         for (const comment of comments) {
-          if (comment.type !== 'Shebang' && !allowedComment.test(comment.value.trim()))
+          if (comment.type !== 'Shebang' && !allowedComment.test(comment.value.replace(ownFileLink, '').trim()))
             context.report({ loc: comment.loc, messageId: 'narrative' })
         }
       },
