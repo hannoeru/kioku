@@ -86,6 +86,7 @@ export default antfu({
   ignores: ['**/*.md/**'],
   plugins: { kioku },
   rules: {
+    'kioku/no-detached-jsdoc': 'error',
     'kioku/no-narrative-comment': 'error',
   },
 }, {
