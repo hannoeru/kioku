@@ -1,4 +1,5 @@
 import type { RunOptions, Session } from './session.ts'
+import { z } from 'zod'
 import { CommandError, formatCommand } from './session.ts'
 
 export interface CfCallOptions {
@@ -44,6 +45,24 @@ export function createCf(session: Session, target: CfTarget): Cf {
   }
 }
 
+const errorRecord = z.object({
+  error: z.object({
+    errors: z.array(z.object({
+      code: z.number().optional(),
+    })).default([]),
+  }),
+})
+
+function apiErrorCodes(stderr: string): (number | undefined)[] {
+  const lastLine = stderr.trim().split('\n').at(-1)!
+  try {
+    return errorRecord.parse(JSON.parse(lastLine)).error.errors.map(error => error.code)
+  }
+  catch {
+    return []
+  }
+}
+
 export function isApiError(error: unknown, code: number): boolean {
-  return error instanceof CommandError && error.result.stderr.includes(`[${code}]`)
+  return error instanceof CommandError && apiErrorCodes(error.result.stderr).includes(code)
 }
