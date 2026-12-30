@@ -70,6 +70,7 @@ const noElapsedTime = {
   },
 }
 
+const ownFileLink = /https?:\/\/(?:(?:www\.)?github\.com\/hannoeru\/kioku\/(?:blob|tree|raw|blame|edit)|raw\.githubusercontent\.com\/hannoeru\/kioku)\//gi
 const allowedComment = /https?:\/\/|TODO\(#\d+\)|#__PURE__|^\/\s*<reference(?=\s|>)|^(?:eslint-disable(?:-next-line|-line)?|eslint-enable|@ts-(?:check|expect-error|ignore|nocheck)|@vitest-environment)(?=\s|$)|^(?:SPDX-License-Identifier|@license|Copyright)(?=[:\s]|$)/
 
 const noNarrativeComment = {
@@ -78,15 +79,128 @@ const noNarrativeComment = {
     docs: { description: 'Code comments are limited to links, directives, issue references and license headers.' },
     schema: [],
     messages: {
-      narrative: 'Delete this comment, or make the code say it with a clear name. Keep a comment only for a constraint the code cannot express, and give it a link to the source (an issue, a bug, the documentation), or write TODO(#<issue>).',
+      narrative: 'Delete this comment, or make the code say it with a clear name. Keep a comment only for a constraint the code cannot express, and give it a link to the source (an issue, a bug, the upstream documentation), or write TODO(#<issue>). A link to a file in this repository does not count.',
     },
   },
   create(context) {
     return {
-      Program() {
-        for (const comment of context.sourceCode.getAllComments()) {
-          if (comment.type !== 'Shebang' && !allowedComment.test(comment.value.trim()))
+      Program(node) {
+        const comments = [
+          ...context.sourceCode.getAllComments(),
+          ...(node.templateBody?.comments ?? []),
+        ]
+        for (const comment of comments) {
+          if (comment.type !== 'Shebang' && !allowedComment.test(comment.value.replace(ownFileLink, '').trim()))
             context.report({ loc: comment.loc, messageId: 'narrative' })
+        }
+      },
+    }
+  },
+}
+
+function isJsDoc(comment) {
+  return comment.type === 'Block' && comment.value.startsWith('*') && comment.value !== '*'
+}
+
+const documentableTypes = new Set([
+  'AccessorProperty',
+  'BreakStatement',
+  'ClassDeclaration',
+  'ContinueStatement',
+  'DebuggerStatement',
+  'DoWhileStatement',
+  'ExportAllDeclaration',
+  'ExportDefaultDeclaration',
+  'ExportNamedDeclaration',
+  'ExportSpecifier',
+  'ExpressionStatement',
+  'ForInStatement',
+  'ForOfStatement',
+  'ForStatement',
+  'FunctionDeclaration',
+  'IfStatement',
+  'ImportDeclaration',
+  'ImportDefaultSpecifier',
+  'ImportNamespaceSpecifier',
+  'ImportSpecifier',
+  'LabeledStatement',
+  'MethodDefinition',
+  'Property',
+  'PropertyDefinition',
+  'ReturnStatement',
+  'StaticBlock',
+  'SwitchStatement',
+  'ThrowStatement',
+  'TryStatement',
+  'TSAbstractAccessorProperty',
+  'TSAbstractMethodDefinition',
+  'TSAbstractPropertyDefinition',
+  'TSCallSignatureDeclaration',
+  'TSConstructSignatureDeclaration',
+  'TSDeclareFunction',
+  'TSEnumDeclaration',
+  'TSEnumMember',
+  'TSExportAssignment',
+  'TSImportEqualsDeclaration',
+  'TSIndexSignature',
+  'TSInterfaceDeclaration',
+  'TSMethodSignature',
+  'TSModuleDeclaration',
+  'TSNamedTupleMember',
+  'TSNamespaceExportDeclaration',
+  'TSParameterProperty',
+  'TSPropertySignature',
+  'TSTypeAliasDeclaration',
+  'TSTypeParameter',
+  'VariableDeclaration',
+  'VariableDeclarator',
+  'WhileStatement',
+  'WithStatement',
+])
+
+function isDocumentable(node) {
+  return documentableTypes.has(node.type)
+    || (node.type === 'SpreadElement' && node.parent.type === 'ObjectExpression')
+    || (node.parent?.type !== 'TSTypeParameterInstantiation' && Boolean(node.parent?.params?.includes(node)))
+}
+
+function startWithDecorators(node) {
+  return Math.min(node.range[0], ...(node.decorators ?? []).map(decorator => decorator.range[0]))
+}
+
+function isDetached(comment, sourceCode, documentableStarts) {
+  let previous = comment
+  let next
+  do {
+    next = sourceCode.getTokenAfter(previous, { includeComments: true })
+    if (!next || next.loc.start.line - previous.loc.end.line > 1 || isJsDoc(next))
+      return true
+    previous = next
+  } while (next.type === 'Block' || next.type === 'Line')
+  return !documentableStarts.has(next.range[0])
+}
+
+const noDetachedJsdoc = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'A JSDoc block is directly before a statement or a declaration.' },
+    schema: [],
+    messages: {
+      detached: 'Put this JSDoc block directly before the statement or declaration that it describes, or delete it. Only comments that are not JSDoc can be between them, and no blank line. A member, a parameter and an import or export specifier count as declarations. An expression, a type, a bare block, a `case` and a closing token do not. Write a file header as /* */.',
+    },
+  },
+  create(context) {
+    const { sourceCode } = context
+    const documentableStarts = new Set()
+    return {
+      '*': (node) => {
+        if (isDocumentable(node))
+          documentableStarts.add(startWithDecorators(node))
+      },
+      'Program:exit': () => {
+        for (const comment of sourceCode.getAllComments()) {
+          if (isJsDoc(comment) && isDetached(comment, sourceCode, documentableStarts))
+            context.report({ loc: comment.loc, messageId: 'detached' })
         }
       },
     }
@@ -95,6 +209,7 @@ const noNarrativeComment = {
 
 export default {
   rules: {
+    'no-detached-jsdoc': noDetachedJsdoc,
     'no-elapsed-time': noElapsedTime,
     'no-narrative-comment': noNarrativeComment,
   },

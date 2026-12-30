@@ -27,7 +27,6 @@ export interface EvalQuery {
   kind: QueryKind
   query: string
   relevant: string[]
-  // The typed searches that an agent could write for the query. They are written from the query alone, without the wording of the notes.
   searches: SubSearch[]
 }
 

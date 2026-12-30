@@ -22,16 +22,12 @@ export interface ApiError {
   message: string
 }
 
-// GET /session
 export interface SessionResponse {
   login: string
   githubId: number
   csrfToken: string
 }
 
-// POST /session/sign-out -> 204 and an expired __Host-kioku_session cookie.
-
-// GET /notes
 export const listNotesQuery = z.strictObject({
   path_prefix: pathPrefixSchema.optional(),
   type: noteTypeSchema.optional(),
@@ -45,8 +41,6 @@ export interface ListNotesResponse {
   next_cursor: string | null
 }
 
-// GET /folders. Lightweight list of matching notes (up to FOLDERS_NOTES_MAX) for the dashboard folder tree,
-// with the vault's collection names and the total count of matching notes.
 export const foldersQuery = z.strictObject({
   status: noteStatusSchema.default('active'),
   type: noteTypeSchema.optional(),
@@ -55,7 +49,6 @@ export const foldersQuery = z.strictObject({
 })
 export type FoldersResponse = FoldersResult
 
-// GET /search
 export const searchNotesQuery = z.strictObject({
   q: searchQuerySchema,
   type: noteTypeSchema.optional(),
@@ -75,9 +68,6 @@ export { CONSENT_PATH, consentDecisionBody, RECOVER_PATH, recoverBody, SIGN_IN_E
 
 export type { SnapshotKind, SnapshotSummary } from '../../ops/snapshot'
 
-// GET /graph. The notes that match the filters (active by default) as nodes, and the links between them as edges,
-// without duplicates and self links. status is one status or a comma-separated list. Above GRAPH_NODES_MAX notes the most linked
-// stay and truncated is true. unresolved lists each link target without a note and the returned notes that link to it.
 export const graphQuery = z.strictObject({
   status: z.string().transform(value => value.split(',').filter(Boolean)).pipe(z.array(noteStatusSchema).min(1)).optional(),
   type: noteTypeSchema.optional(),
@@ -86,12 +76,10 @@ export const graphQuery = z.strictObject({
 })
 export type GraphResponse = Graph
 
-// GET /notes/:id. The whole note with its links; line ranges are an MCP read option only.
 export interface NoteResponse {
   note: Omit<ReadNote, 'lines'> & { lang: NoteLang | null }
 }
 
-// GET /notes/:id/versions
 export interface VersionSummary {
   version: number
   created_at: string
@@ -103,7 +91,6 @@ export interface VersionsResponse {
   versions: VersionSummary[]
 }
 
-// GET /notes/:id/versions/:version
 export interface NoteVersionResponse {
   version: {
     version: number
@@ -118,7 +105,6 @@ export interface NoteVersionResponse {
   }
 }
 
-// POST /notes
 export const createNoteBody = z.strictObject({
   title: titleSchema,
   body: z.string(),
@@ -131,37 +117,29 @@ export const createNoteBody = z.strictObject({
 })
 export type CreateNoteResponse = WriteResult
 
-// PATCH /notes/:id
 export const editNoteBody = z.strictObject({
   if_version: versionSchema,
   ops: editOpsSchema,
 })
 export type EditNoteResponse = EditResult
 
-// POST /notes/:id/restore
-// Makes a new version whose title, type, tags, path, topic_key and body equal the chosen old version.
 export const restoreNoteBody = z.strictObject({
   version: versionSchema,
   if_version: versionSchema,
 })
 export type RestoreNoteResponse = EditResult
 
-// POST /notes/:id/forget
 export const forgetNoteBody = z.strictObject({
   mode: z.enum(forgetModes),
   reason: forgetReasonSchema,
 })
 export type ForgetNoteResponse = ForgetResult
 
-// POST /notes/:id/unarchive
-// Makes an archived note active again as a new version, at its own path. 409 for a note that is not archived or was superseded,
-// 404 for a hard-deleted note, and status conflict with the current note when if_version is not the current version.
 export const unarchiveNoteBody = z.strictObject({
   if_version: versionSchema,
 })
 export type UnarchiveNoteResponse = UnarchiveResult
 
-// GET /audit
 export const auditQuery = z.strictObject({
   note_id: z.ulid().optional(),
   cursor: listCursorSchema.optional(),
@@ -182,7 +160,6 @@ export interface AuditResponse {
   next_cursor: string | null
 }
 
-// GET /tokens, POST /tokens, DELETE /tokens/:id
 export interface TokenSummary {
   id: string
   name: string
@@ -205,7 +182,6 @@ export interface CreateTokenResponse {
   record: TokenSummary
 }
 
-// GET /clients, DELETE /clients/:clientId (revokes every grant of the client and records it as revoked)
 export interface ClientSummary {
   clientId: string
   clientName: string | null
@@ -219,14 +195,12 @@ export interface ClientsResponse {
   clients: ClientSummary[]
 }
 
-// GET /status: the memory_status data, and updated_at for each collection (the last create, sync or description change).
 export interface StatusResponse {
   notes: Record<NoteStatus, number>
   waiting_for_vectors: number
   collections: Collection[]
 }
 
-// GET /drift (latest reconcile report)
 export interface DriftReport {
   checked_at: string | null
   notes: number
@@ -236,7 +210,6 @@ export interface DriftReport {
   repaired: number
 }
 
-// GET /health: the state of the vault. GET /api/health (no sign-in) gives only ok and trigram.
 export interface HealthResponse {
   ok: boolean
   fts: boolean
@@ -245,10 +218,6 @@ export interface HealthResponse {
   last_snapshot_at: string | null
 }
 
-// GET /export: application/zip, the same file as the PAT endpoint /api/export.
-// POST /import (session) and POST /api/import (personal access token with memory:write).
-// A batch is at most IMPORT_BATCH_FILES files and IMPORT_REQUEST_MAX_BYTES of JSON. A file larger than IMPORT_FILE_MAX_BYTES is skipped as invalid.
-// The server detects the format of each file: Kioku note files, basic-memory notes or plain Obsidian notes.
 export const IMPORT_BATCH_FILES = 50
 export const IMPORT_FILE_MAX_BYTES = 128 * 1024
 export const IMPORT_REQUEST_MAX_BYTES = 8 * 1024 * 1024
@@ -259,7 +228,6 @@ export const importBody = z.strictObject({
   })).min(1).max(IMPORT_BATCH_FILES),
   on_duplicate: z.enum(onDuplicateModes).default('return'),
 })
-// Kioku export files keep their id, version, status and timestamps. A note whose id exists is unchanged when its content is equal and skipped as a duplicate otherwise; import never rewrites a note.
 export interface ImportResult {
   created: number
   unchanged: number
@@ -268,29 +236,20 @@ export interface ImportResult {
 
 export { FOLDERS_NOTES_MAX } from '../../vault/folders'
 export { GRAPH_NODES_MAX } from '../../vault/graph'
-// GET /snapshots: every snapshot in R2, newest first. A nightly snapshot is <YYYY-MM-DD>.zip, a snapshot taken from
-// POST /snapshots is <YYYY-MM-DD>T<HHMMSS>Z.zip.
 export interface SnapshotsResponse {
   snapshots: SnapshotSummary[]
 }
-// POST /snapshots -> 201
 export interface CreateSnapshotResponse {
   snapshot: SnapshotSummary
 }
-// GET /snapshots/:name: application/zip as an attachment.
 
-// GET /backups: the backup settings and the state of the GitHub backup. `set_up` is false when the Worker has no
-// GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY.
 export type { BackupSettings, GithubBackupRun, GithubBackupStatus, GithubTarget, SnapshotRetention } from '../../vault/settings'
 export interface BackupsResponse {
   settings: BackupSettings
-  // The first quarter hour at which the nightly job runs with these settings.
   nightly: { next_run_at: string }
   github: GithubBackupStatus & { set_up: boolean }
 }
-// PATCH /backups -> BackupsResponse. `github: null` stops the GitHub backup.
 export const updateBackupsBody = backupSettingsPatchSchema
-// POST /backups/github: one backup run now. 409 when it is not set up, has no repository or is already running.
 export interface GithubBackupResponse {
   run: GithubBackupRun
 }
