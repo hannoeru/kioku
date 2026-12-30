@@ -158,7 +158,7 @@ export class BackupState {
     return next
   }
 
-  /** Synchronous, so two ticks that call it at the same time cannot both get a date. https://github.com/hannoeru/kioku/blob/main/docs/backups.md */
+  /** Synchronous, so two ticks that call it at the same time cannot both get a date. https://developers.cloudflare.com/durable-objects/best-practices/rules-of-durable-objects/ */
   claimNightly(at: number): string | null {
     const date = dueDate(at, this.settings(), this.storage.kv.get<string>(NIGHTLY_DATE_KEY) ?? null)
     if (date !== null)

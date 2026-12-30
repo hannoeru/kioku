@@ -26,7 +26,6 @@ export interface ModeReport {
   negative: NegativeScore
 }
 
-/** Every third query of each kind, for checks that the ranking was not tuned on. https://github.com/hannoeru/kioku/blob/main/docs/eval.md */
 export function holdOut(all: EvalQuery[]): { tune: EvalQuery[], heldOut: EvalQuery[] } {
   const seen = new Map<QueryKind, number>()
   const tune: EvalQuery[] = []

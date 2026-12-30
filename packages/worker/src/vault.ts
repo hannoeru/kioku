@@ -34,7 +34,7 @@ import { listFolders } from './vault/folders'
 import { buildGraph } from './vault/graph'
 import { auditPage, versionSummaries } from './vault/history'
 import { importNoteInputSchema } from './vault/import'
-import { applyDerivedInputSchema, auditInputSchema, contextInputSchema, editInputSchema, foldersInputSchema, forgetInputSchema, graphInputSchema, listInputSchema, noteIdSchema, readInputSchema, restoreInputSchema, searchInputSchema, unarchiveInputSchema, unarchiveManyInputSchema, versionSchema, writeInputSchema } from './vault/inputs'
+import { applyDerivedInputSchema, auditInputSchema, contextInputSchema, editInputSchema, foldersInputSchema, forgetInputSchema, graphInputSchema, INVALID_INPUT, listInputSchema, noteIdSchema, readInputSchema, restoreInputSchema, searchInputSchema, unarchiveInputSchema, unarchiveManyInputSchema, versionSchema, writeInputSchema } from './vault/inputs'
 import { actorSchema, NOTE_BODY_MAX_BYTES } from './vault/model'
 import { GLOB_NOTES_MAX, globMatcher, SKIPPED_PATHS_MAX, sliceBody } from './vault/read'
 import { buildContext, listNotes, noteLinks, searchVault } from './vault/recall'
@@ -132,7 +132,7 @@ const MEMORY_URL = 'memory://'
 function parse<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
   const result = schema.safeParse(value)
   if (!result.success)
-    throw new Error(`invalid input: ${z.prettifyError(result.error)}`)
+    throw new Error(`${INVALID_INPUT} ${z.prettifyError(result.error)}`)
   return result.data
 }
 
@@ -298,13 +298,12 @@ export class VaultDurableObject extends DurableObject<Env> {
     ])
   }
 
-  /** A forget or un-archive reason goes into the audit summary and the tombstone, so a secret in it fails the call. https://github.com/hannoeru/kioku/blob/main/docs/secret-scanning.md */
-  private rejectReason(actor: Actor, op: RejectedOp, noteId: string | null, reason: string | undefined): void {
+  private rejectSecretInReason(actor: Actor, op: RejectedOp, noteId: string | null, reason: string | undefined): void {
     const rejected = reason === undefined
       ? undefined
       : this.rejectTexts(actor, op, noteId, [reason])
     if (rejected)
-      throw new Error(`invalid input: reason: ${rejected.message}`)
+      throw new Error(`${INVALID_INPUT} reason: ${rejected.message}`)
   }
 
   private rejectTexts(actor: Actor, op: RejectedOp, noteId: string | null, texts: string[]): SecretRejection | undefined {
@@ -669,7 +668,7 @@ export class VaultDurableObject extends DurableObject<Env> {
   async forget(actor: Actor, input: ForgetInput): Promise<ForgetResult> {
     const who = parse(actorSchema, actor)
     const { ids, mode, reason } = parse(forgetInputSchema, input)
-    this.rejectReason(who, mode, ids.length === 1
+    this.rejectSecretInReason(who, mode, ids.length === 1
       ? ids[0]!
       : null, reason)
     const versionHashes = new Map<string, string[]>()
@@ -711,11 +710,10 @@ export class VaultDurableObject extends DurableObject<Env> {
     }
   }
 
-  /** An archived note becomes active again as a new version. Its path is still its own, because a path is unique over every status. A superseded note stays out: the note that replaced it is the current one. https://github.com/hannoeru/kioku/blob/main/docs/tools.md */
   async unarchive(actor: Actor, input: UnarchiveInput): Promise<UnarchiveResult> {
     const who = parse(actorSchema, actor)
     const { id, if_version, reason } = parse(unarchiveInputSchema, input)
-    this.rejectReason(who, 'unarchive', id, reason)
+    this.rejectSecretInReason(who, 'unarchive', id, reason)
     const note = this.store.byId(id)
     const refusal = this.unarchiveRefusal(id, note)
     if (refusal !== undefined)
@@ -735,7 +733,7 @@ export class VaultDurableObject extends DurableObject<Env> {
   async unarchiveMany(actor: Actor, input: UnarchiveManyInput): Promise<{ results: UnarchiveOutcome[] }> {
     const who = parse(actorSchema, actor)
     const { ids, reason } = parse(unarchiveManyInputSchema, input)
-    this.rejectReason(who, 'unarchive', ids.length === 1
+    this.rejectSecretInReason(who, 'unarchive', ids.length === 1
       ? ids[0]!
       : null, reason)
     const jobs: IndexJob[] = []
