@@ -265,7 +265,7 @@ describe('connectBuilds', () => {
 describe('build token registration with the installed cf', () => {
   it('sends the token to Workers Builds and keeps it out of argv and output', async () => {
     const { f, cf } = setup()
-    const value = `quote" 'single' $(id) \`id\` \\ $HOME`
+    const value = `${NEW_TOKEN_VALUE}" 'single' $(id) \`id\` \\ $HOME`
     f.cf('user tokens create', { id: 'new-token-id', value })
     const api = await cloudflareApi(() => ({
       status: 200,
@@ -285,8 +285,8 @@ describe('build token registration with the installed cf', () => {
         body: { build_token_name: 'kioku build token', build_token_secret: value, cloudflare_token_id: 'new-token-id' },
       },
     ])
-    expect(f.calls.flatMap(c => c.args).join(' ')).not.toContain(value)
-    expect(f.output.join('\n')).not.toContain(value)
+    expect(f.calls.flatMap(c => c.args).join(' ')).not.toContain(NEW_TOKEN_VALUE)
+    expect(f.output.join('\n')).not.toContain(NEW_TOKEN_VALUE)
     expect(f.cfCalls().find(c => c.startsWith('builds workers create'))).toContain('"build_token_uuid":"new-uuid"')
   })
 
