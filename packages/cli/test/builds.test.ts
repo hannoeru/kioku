@@ -1,8 +1,15 @@
+import type { AddressInfo } from 'node:net'
 import type { Call } from './fakes.ts'
-import { existsSync, readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { json } from 'node:stream/consumers'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { connectBuilds } from '../src/builds.ts'
 import { createCf } from '../src/cf.ts'
+import { findCheckout } from '../src/init.ts'
+import { run } from '../src/terminal.ts'
 import { ACCOUNT, apiError, fake, ok, REPO_ROOT } from './fakes.ts'
 
 const repo = {
@@ -36,7 +43,7 @@ const NEW_TOKEN_VALUE = 'created-token-value'
 function captureBuildTokenFile(f: ReturnType<typeof fake>) {
   const seen: { path?: string, content?: unknown } = {}
   f.cf('builds tokens create', (call: Call) => {
-    seen.path = call.args.at(-1)!.slice(1)
+    seen.path = call.args[call.args.indexOf('--body:file') + 1]!
     seen.content = JSON.parse(readFileSync(seen.path, 'utf8'))
     return ok({ build_token_uuid: 'new-uuid' })
   })
@@ -65,6 +72,39 @@ function setup() {
     f,
     cf: createCf(f.session, { bin: '/bin/cf', cwd: REPO_ROOT, accountId: ACCOUNT.id }),
   }
+}
+
+async function cloudflareApi(respond: (body: unknown) => { status: number, body: unknown }) {
+  const requests: { method?: string, url?: string, body: unknown }[] = []
+  const server = createServer(async (request, response) => {
+    const body = await json(request)
+    requests.push({ method: request.method, url: request.url, body })
+    const reply = respond(body)
+    response.writeHead(reply.status, { 'content-type': 'application/json' }).end(JSON.stringify(reply.body))
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  onTestFinished(() => {
+    server.close()
+  })
+  return { requests, origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}` }
+}
+
+function installedCf(origin: string) {
+  const { cfBin, worker } = findCheckout(REPO_ROOT)
+  const home = mkdtempSync(join(tmpdir(), 'kioku-cf-home-'))
+  onTestFinished(() => rmSync(home, { recursive: true, force: true }))
+  return (call: Call) => run(cfBin, call.args, {
+    cwd: worker,
+    env: {
+      ...call.options.env,
+      HOME: home,
+      XDG_CONFIG_HOME: home,
+      NO_PROXY: '127.0.0.1',
+      CF_SEND_TELEMETRY: 'false',
+      CLOUDFLARE_API_BASE_URL: origin,
+      CLOUDFLARE_API_TOKEN: 'test-credential',
+    },
+  })
 }
 
 function body(call: string): unknown {
@@ -191,7 +231,7 @@ describe('connectBuilds', () => {
     }))
     let file: { path: string, content: unknown } | undefined
     f.cf('builds tokens create', (call: Call) => {
-      const path = call.args.at(-1)!.slice(1)
+      const path = call.args[call.args.indexOf('--body:file') + 1]!
       file = {
         path,
         content: JSON.parse(readFileSync(path, 'utf8')),
@@ -219,5 +259,63 @@ describe('connectBuilds', () => {
     ])
     f.cf('builds repos connections replace', apiError(12000, 'No installation'))
     await expect(connectBuilds(f.session, cf, options)).rejects.toThrow(/Install the Cloudflare Workers and Pages GitHub App on octocat/)
+  })
+})
+
+describe('build token registration with the installed cf', () => {
+  it('sends the token to Workers Builds and keeps it out of argv and output', async () => {
+    const { f, cf } = setup()
+    const value = `${NEW_TOKEN_VALUE}" 'single' $(id) \`id\` \\ $HOME`
+    f.cf('user tokens create', { id: 'new-token-id', value })
+    const api = await cloudflareApi(() => ({
+      status: 200,
+      body: {
+        success: true,
+        errors: [],
+        messages: [],
+        result: { build_token_uuid: 'new-uuid' },
+      },
+    }))
+    f.cf('builds tokens create', installedCf(api.origin))
+    await connectBuilds(f.session, cf, options)
+    expect(api.requests).toEqual([
+      {
+        method: 'POST',
+        url: '/accounts/acc123/builds/tokens',
+        body: { build_token_name: 'kioku build token', build_token_secret: value, cloudflare_token_id: 'new-token-id' },
+      },
+    ])
+    expect(f.calls.flatMap(c => c.args).join(' ')).not.toContain(NEW_TOKEN_VALUE)
+    expect(f.output.join('\n')).not.toContain(NEW_TOKEN_VALUE)
+    expect(f.cfCalls().find(c => c.startsWith('builds workers create'))).toContain('"build_token_uuid":"new-uuid"')
+  })
+
+  it('masks the token and deletes its file when the API error repeats the token', async () => {
+    const { f, cf } = setup()
+    const api = await cloudflareApi(body => ({
+      status: 400,
+      body: {
+        success: false,
+        errors: [
+          { code: 12000, message: `Bad token ${JSON.stringify(body)}` },
+        ],
+        messages: [],
+        result: null,
+      },
+    }))
+    f.cf('builds tokens create', installedCf(api.origin))
+    const error = await connectBuilds(f.session, cf, options).then(() => undefined, (error: Error) => error)
+    const printed = f.session.masker.apply(error!.message)
+    expect(printed).toContain('Bad token')
+    expect(printed).toContain('***')
+    expect(printed).toContain('API token new-token-id exists, but Workers Builds did not register it')
+    expect(printed).not.toContain(NEW_TOKEN_VALUE)
+    expect([
+      ...f.output,
+      ...f.warnings,
+    ].join('\n')).not.toContain(NEW_TOKEN_VALUE)
+    const { args } = f.calls.find(c => c.args.join(' ').startsWith('builds tokens create'))!
+    expect(args.join(' ')).not.toContain(NEW_TOKEN_VALUE)
+    expect(existsSync(args.at(-1)!)).toBe(false)
   })
 })

@@ -1,14 +1,17 @@
+import type { AddressInfo } from 'node:net'
 import { Buffer } from 'node:buffer'
 import { spawnSync } from 'node:child_process'
 import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
-import { describe, expect, it } from 'vitest'
+import { json } from 'node:stream/consumers'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { decodeVector, DIMENSIONS, encodeVector, keepOnly, textKey } from '../src/cache.ts'
 import { replaceResults, RESULTS_END, RESULTS_START } from '../src/docs.ts'
 import { parseEvalOutput } from '../src/markers.ts'
-import { BATCH_SIZE, embedAll, parseEmbedOutput } from '../src/workers-ai.ts'
+import { BATCH_SIZE, cfEmbed, embedAll, parseEmbedOutput } from '../src/workers-ai.ts'
 
 const MODEL = '@cf/qwen/qwen3-embedding-0.6b'
 
@@ -103,6 +106,48 @@ describe('workers AI output', () => {
     })
     expect(sizes).toEqual([BATCH_SIZE, BATCH_SIZE, 1])
     expect(vectors.map(([value]) => value)).toEqual(texts.map(Number))
+  })
+})
+
+describe('embedding with the installed cf', () => {
+  it('sends the texts to the model as the request body', async () => {
+    const bodies: unknown[] = []
+    const server = createServer(async (request, response) => {
+      if (request.method === 'POST')
+        bodies.push(await json(request))
+      response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+        success: true,
+        errors: [],
+        messages: [],
+        result: {
+          data: [vector, vector],
+        },
+      }))
+    })
+    await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
+    const home = await mkdtemp(join(tmpdir(), 'kioku-cf-home-'))
+    onTestFinished(async () => {
+      vi.unstubAllEnvs()
+      server.close()
+      await rm(home, { recursive: true, force: true })
+    })
+    const { port } = server.address() as AddressInfo
+    for (const [name, value] of Object.entries({
+      HOME: home,
+      XDG_CONFIG_HOME: home,
+      NO_PROXY: '127.0.0.1',
+      CF_SEND_TELEMETRY: 'false',
+      CLOUDFLARE_API_BASE_URL: `http://127.0.0.1:${port}`,
+      CLOUDFLARE_API_TOKEN: 'test-credential',
+      CLOUDFLARE_ACCOUNT_ID: 'acc123',
+    }))
+      vi.stubEnv(name, value)
+    const texts = ['line "one"\nline $(two)', '東京']
+    const cfBinary = resolve(import.meta.dirname, '../../worker/node_modules/.bin/cf')
+    expect(await cfEmbed(cfBinary, MODEL)(texts)).toEqual([vector, vector])
+    expect(bodies).toContainEqual(expect.objectContaining({
+      input: { text: texts },
+    }))
   })
 })
 

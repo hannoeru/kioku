@@ -734,6 +734,7 @@ describe('audit', () => {
 
 describe('hybrid search through REST and MCP', () => {
   it('gives the same order and scores for the same query', async () => {
+    await holdJobs(openVault())
     const session = await dashboard()
     const word = unique()
     const both = await createNote(session, `Release steps ${word}`, 'Tag, build, publish.')

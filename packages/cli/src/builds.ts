@@ -121,8 +121,8 @@ async function registerBuildToken(session: Session, cf: Cf, token: ApiToken): Pr
       'builds',
       'tokens',
       'create',
-      '--body',
-      `@${path}`,
+      '--body:file',
+      path,
     ]))
     return session.dryRun
       ? '<build token uuid>'
