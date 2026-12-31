@@ -43,7 +43,7 @@ const NEW_TOKEN_VALUE = 'created-token-value'
 function captureBuildTokenFile(f: ReturnType<typeof fake>) {
   const seen: { path?: string, content?: unknown } = {}
   f.cf('builds tokens create', (call: Call) => {
-    seen.path = call.args.at(-1)!.slice(1)
+    seen.path = call.args[call.args.indexOf('--body:file') + 1]!
     seen.content = JSON.parse(readFileSync(seen.path, 'utf8'))
     return ok({ build_token_uuid: 'new-uuid' })
   })
@@ -231,7 +231,7 @@ describe('connectBuilds', () => {
     }))
     let file: { path: string, content: unknown } | undefined
     f.cf('builds tokens create', (call: Call) => {
-      const path = call.args.at(-1)!.slice(1)
+      const path = call.args[call.args.indexOf('--body:file') + 1]!
       file = {
         path,
         content: JSON.parse(readFileSync(path, 'utf8')),

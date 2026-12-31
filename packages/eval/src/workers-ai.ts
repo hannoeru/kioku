@@ -31,8 +31,8 @@ export function cfEmbed(cfBinary: string, model: string): Embed {
         'ai',
         'run',
         model,
-        '--body',
-        `@${body}`,
+        '--body:file',
+        body,
       ], {
         cwd: dir,
         maxBuffer: 256 * 1024 * 1024,
